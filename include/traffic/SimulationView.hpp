@@ -83,6 +83,10 @@ private:
     void addLight(Vec2 a,Vec2 b,bool permissive=false,Vec2 allowedA={},Vec2 allowedB={},Vec2 outDirection={},int anchorNode=-1);
     void setGreenCompletionTarget(TrafficLight& light,int node);
     void applyNormalTr(int junction,double seconds);
+    void setNormalLightGroup(int index,int junction,int group);
+    void linkConnectedLights(int junction);
+    void lightGroupEditor();
+    void lightPopup();
     double normalTrDraft_=20;
     void cancelPendingLine();
     void syncSignalMask();

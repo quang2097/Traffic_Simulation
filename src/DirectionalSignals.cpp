@@ -1,4 +1,5 @@
 #include "traffic/NodeGraph.hpp"
+#include "traffic/Geometry.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -34,7 +35,10 @@ Vec2 TrafficLight::controlledDirection() const {
     return d*(1/std::max(1e-9,length(d)));
 }
 bool TrafficLight::controlsDirection(Vec2 travel) const {
-    auto d=controlledDirection();return d.x*travel.x+d.y*travel.y>1e-9;
+    auto d=controlledDirection();
+    // Direction must be independent of step length: collision clipping can
+    // produce sub-nanometre steps, which must not creep through a red light.
+    return d.x*travel.x+d.y*travel.y>1e-9*length(travel);
 }
 bool TrafficLight::controlsMovement(Vec2 from,Vec2 to) const {
     auto d=controlledDirection();
@@ -42,6 +46,14 @@ bool TrafficLight::controlsMovement(Vec2 from,Vec2 to) const {
     // A stop line governs the approaching front, never a departing vehicle's
     // rear sweep. This matters when an IN vehicle curves away beside the line.
     return offset.x*d.x+offset.y*d.y<=1e-8 && controlsDirection(to-from);
+}
+bool TrafficLight::isClearingStopLine(const Footprint& body) const {
+    auto polygon=corners(body);
+    if(!geometry::intersectsLine(polygon,a,b))return false;
+    // A collision-limited step can stop within the line-contact tolerance.
+    // Only actual penetration, not that near-contact, grants clearance on red.
+    auto beyond=controlledDirection()*1e-6;
+    return geometry::intersectsLine(polygon,a+beyond,b+beyond);
 }
 RoadSignalGeometry roadSignalAtNode(const NodeGraph& graph,int road,int node){
     const auto& r=graph.connections.at(road);int direction=r.to==node?0:r.from==node && r.roadType==2?1:-1;

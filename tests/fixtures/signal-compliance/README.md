@@ -1,0 +1,11 @@
+# Native stop-line contact regression
+
+These are the user's `custom-map3.png` and `seven-lane-routing4.nodes` with the saved network signal companion, supplied on 2026-11-30. The map and network signal companions were identical. Scale: 1 metre per pixel.
+
+All four lights have permissive red-turn exits and a 20-second shared Tr. The original Native implementation let some mixed-profile vehicles move through red/Tr after a collision-limited step touched a stop line within geometric tolerance. Both braking and movement mistakenly considered any line contact an already-entered vehicle. An absolute direction threshold also ignored sufficiently small forward steps, allowing repeated collision-clipped steps to creep through a red barrier. The regression therefore uses actual body entry beyond contact tolerance and verifies direction checks at very small movement scales.
+
+`SignalComplianceTests.cpp` checks body entry under the original phases and permission rules, using simple cars and seeded Vietnamese mixed traffic. Tr crossings are forbidden; permitted red turns remain valid. Synthetic cases separately verify that contact stays stopped and genuinely entered vehicles can clear, with all four line orientations covered.
+
+The `routes` case exercises every reachable destination individually with a 4 m car. All twelve allowed trips, including the four outer-lane right turns, must finish with recovery and automatic deletion disabled, remain on the road mask, and respect red/Tr signals. It covers short station fragments, circular junction entry with the rear still on the incoming road, and compact turning curves. Signal checks run at the Native internal 0.01 s step so a phase change between two internal steps is observed correctly.
+
+The `routes-truck` and `routes-bus` cases exercise six admitted 8 m truck routes and three admitted 10 m bus routes, respectively (both 2.4 m wide). They verify the junction-to-road handoff near the permitted-exit lines: a long vehicle's rear must retain the junction envelope while its centre follows the outgoing road, including across short station fragments. Each trip must finish without deletion or recovery, stay on the road mask, and obey red/Tr rules. Other heavy-vehicle approaches that reject these fixed profiles at spawn are outside these regression cases.

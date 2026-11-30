@@ -137,6 +137,7 @@ void SimulationView::roadSignalPopup(){
         const char* toward=std::abs(direction.x)>std::abs(direction.y)?(direction.x>0?"right":"left"):(direction.y>0?"down":"up");
         ImGui::Text("OUT toward %s: obeys signal",toward);ImGui::TextDisabled("IN travels the reverse way: passes red");
         if(ImGui::Button("Reverse controlled direction",ImVec2(-1,0))){lights_[selectedLight_].outDirection=lights_[selectedLight_].controlledDirection()*-1;simulation_.setTrafficLights(lights_);}
+        lightGroupEditor();
     }
     ImGui::BeginDisabled(nodeLights.empty());
     if(ImGui::Button("Draw allowed exit",ImVec2(-1,0)) && !lights_.empty()){

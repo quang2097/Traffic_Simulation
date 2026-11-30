@@ -195,7 +195,7 @@ bool Simulation::advanceTug(Entity& e,double dt) {
     auto permitted=[&](const Footprint& to) {
         if(blockedByLight(from,to,e) || !feasible(from,to,mover,true,false)) return false;
         double pad; auto sweep=geometry::swept(from,to,pad);
-        for(const auto& light:lights_) if(lightStops(light,e) && !geometry::intersectsLine(corners(from),light.a,light.b) &&
+        for(const auto& light:lights_) if(lightStops(light,e) && !light.isClearingStopLine(from) &&
             geometry::distance(sweep,{light.a,light.b})<.1+pad &&
             geometry::distance(corners(to),{light.a,light.b})<=geometry::distance(corners(from),{light.a,light.b})+1e-10) return false;
         return true;

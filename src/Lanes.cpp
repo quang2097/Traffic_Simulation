@@ -211,6 +211,15 @@ bool Simulation::fitsLaneRoute(const Footprint& f,const Entity& e) const {
     if(e.inOpenJunction) {
         for(auto p:corners(f)) {
             bool inside=length(p-e.junctionCenter)<=e.junctionRadius+e.length+2;
+            // Circular junctions need not contain the entire entry row. Keep
+            // the incoming road available while the rear bumper clears it,
+            // including short road fragments on either side of a station.
+            for(std::size_t stage=e.networkStage;!inside && stage>0;) {
+                const int id=e.networkRoute[--stage];const auto& entry=lanes_[id];
+                if(entry.openJunction>=0 || entry.internalJunction>=0 || entry.roadGroup<0)break;
+                for(std::size_t i=1;i<entry.points.size();++i)
+                    if(distance(p,entry.points[i-1],entry.points[i])<=laneWidthAt(id,p)*.5+std::min(.05,map_.metersPerPixel*.5)) {inside=true;break;}
+            }
             if(!inside && e.networkStage+1<e.networkRoute.size()) {
                 const auto& exit=lanes_[e.networkRoute[e.networkStage+1]];
                 for(std::size_t i=1;i<exit.points.size();++i) {
@@ -223,8 +232,17 @@ bool Simulation::fitsLaneRoute(const Footprint& f,const Entity& e) const {
         return true;
     }
     if(e.laneRoute.empty()) return true;
+    // The road controller takes over at the vehicle's centre. A long vehicle
+    // can still have its rear in the junction, even after passing a short
+    // station fragment. Preserve that junction's envelope during the merge.
+    const DirectedLane* departingJunction=nullptr;
+    for(std::size_t stage=e.networkStage;stage>0 && stage<=e.networkRoute.size();) {
+        const auto& previous=lanes_[e.networkRoute[--stage]];
+        if(previous.openJunction>=0){departingJunction=&previous;break;}
+        if(previous.internalJunction>=0 || previous.roadGroup<0)break;
+    }
     for(auto p:corners(f)) {
-        bool inside=false;
+        bool inside=departingJunction && length(p-departingJunction->junctionCenter)<=departingJunction->junctionRadius+e.length+2;
         for(int id:e.laneRoute) {
             const auto& lane=lanes_[id];
             if(lane.openJunction>=0 && length(p-lane.junctionCenter)<=lane.junctionRadius+e.length+2) inside=true;

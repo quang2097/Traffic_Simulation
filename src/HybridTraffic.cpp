@@ -26,7 +26,9 @@ Vec2 along(const std::vector<Vec2>& points,double distance,Vec2& direction) {
 MotionPath crossingPath(const Map& map,const std::vector<DirectedLane>& lanes,const Entity& e,const Entity& target,double buffer,bool unrestricted=false) {
     Vec2 forward{std::cos(e.heading),std::sin(e.heading)},out=target.exitDirection;
     double turn=std::abs(angleDelta(e.heading,std::atan2(out.y,out.x)));
-    double lead=!e.junctionEntryCleared && (turn>.05 || std::abs(e.lateralOffset)>.01)?e.length*1.5+1:0;
+    // Clear the rear bumper before steering. An arbitrary multi-body lead
+    // overshoots the turn on short approaches around a small circular junction.
+    double lead=!e.junctionEntryCleared && (turn>.05 || std::abs(e.lateralOffset)>.01)?e.length*.5+.2:0;
     // Stop lines on neighboring lanes may be staggered. Clear the farthest
     // nearby parallel row with the rear bumper before starting any turn.
     if(lead>0) for(const auto& lane:lanes) if(lane.roadGroup>=0 && lane.openJunction<0 &&
@@ -41,7 +43,9 @@ MotionPath crossingPath(const Map& map,const std::vector<DirectedLane>& lanes,co
     double distance=length(end-a),best=1e100;
     MotionPath chosen;
     for(double factor:{.25,.4,.55,.75,1.,1.4,2.}) {
-        double handle=std::max(e.length*1.2,distance*factor);
+        // Sample compact curves as well as wide ones; curvature is checked
+        // below, so a long minimum handle must not rule out legal tight turns.
+        double handle=std::max(e.length*.4,distance*factor);
         Vec2 b=a+forward*handle,c=end-out*handle;
         MotionPath trial;trial.points={e.center};trial.headings={e.heading};
         auto previous=e.footprint(); bool valid=true; double total=0,rotation=0;
@@ -195,7 +199,15 @@ bool Simulation::installNetworkStage(Entity& e,std::size_t stage) {
             double margin=e.length*.5+.2;
             while(guide.size()>1) { auto d=guide.back()-guide[guide.size()-2]; double n=length(d); if(n>margin+.1) { guide.back()=guide.back()-unit(d)*margin; break; } margin-=n; guide.pop_back(); }
         }
-        if(guide.size()<2) return false;
+        if(guide.size()<2) {
+            // A station can leave less road than the bumper setback. Stay at
+            // this actual pose and let the junction plan provide the motion;
+            // rejecting the fragment would strand the trip at its entrance.
+            if(stage+1>=e.networkRoute.size() || (lanes_[e.networkRoute[stage+1]].openJunction<0 && lanes_[e.networkRoute[stage+1]].internalJunction<0))return false;
+            candidate.goal=e.center;candidate.path={e.center};candidate.pathHeadings={e.heading};candidate.maneuvers.clear();candidate.next=1;candidate.segmentProgress=0;
+            candidate.admissionPlan={};candidate.reservationEnd=0;candidate.following=false;candidate.cooperativeRecovery=false;++candidate.routeRevision;
+            e=std::move(candidate);return true;
+        }
         if(flow_.sublanes && std::abs(candidate.lateralOffset)>.01 && lane.roadGroup>=0) {
             double tail=0;
             bool freeExit=stage+1==e.networkRoute.size() || lanes_[e.networkRoute[stage+1]].openJunction>=0 || lanes_[e.networkRoute[stage+1]].internalJunction>=0;

@@ -348,6 +348,7 @@ struct TrafficLight {
     Vec2 controlledDirection() const;
     bool controlsDirection(Vec2 travel) const;
     bool controlsMovement(Vec2 from,Vec2 to) const;
+    bool isClearingStopLine(const Footprint& body) const;
     LightPhase phase(double simulationSeconds) const;
     double trRemaining(double simulationSeconds) const;
 };

@@ -25,13 +25,23 @@ struct SimulationViewTestAccess {
         auto east=west;east.id=2;east.a.x=east.b.x=320;east.outDirection={-1,0};
         auto north=west;north.id=3;north.a={235,180};north.b={265,180};north.outDirection={0,1};
         auto south=north;south.id=4;south.a.y=south.b.y=320;south.outDirection={0,-1};
-        view.lights_={west,east,north,south};view.selectedLight_=0;view.simulation_.setTrafficLights(view.lights_);view.applyNormalTr(1,20);render(view);
+        view.lights_={west,east,north,south};view.selectedLight_=0;view.simulation_.setTrafficLights(view.lights_);view.linkConnectedLights(1);view.applyNormalTr(1,20);render(view);
         require(!view.running_,"Applying normal Tr did not pause traffic");
         for(const auto& light:view.simulation_.trafficLights())require(light.normalTr.active && light.trSeconds==20,"Shared Tr did not include every connected light");
         require(view.lights_[0].trGroup==view.lights_[1].trGroup && view.lights_[0].trGroup!=view.lights_[2].trGroup,"Normal Tr did not group opposing approaches");
         for(int i=0;i<50;++i)view.advanceTick(.1);auto before=view.simulation_.trafficLights()[0].trRemaining(view.simulation_.seconds());render(view);
         require(before>0 && std::abs(view.simulation_.trafficLights()[0].trRemaining(view.simulation_.seconds())-before)<1e-6,"Rendering normal Tr restarted the clearance clock");
         view.applyNormalTr(1,0);render(view);for(const auto& light:view.simulation_.trafficLights())require(!light.normalTr.active && light.redSeconds==west.redSeconds,"Disabling Tr did not restore independent manual timings");
+        view.setNormalLightGroup(1,-1,0);view.setNormalLightGroup(2,1,0);view.applyNormalTr(1,7);render(view);
+        require(view.lights_[1].trJunction==-1 && !view.lights_[1].normalTr.active,"Applying shared Tr relinked an explicitly independent light");
+        require(view.lights_[2].trGroup==0 && view.lights_[2].normalTr.greenStart==view.lights_[0].normalTr.greenStart,"Manual group assignment was replaced by direction-based grouping");
+        view.setNormalLightGroup(1,1,1);require(view.lights_[1].trSeconds==7 && view.lights_[1].normalTr.active,"Joining an active cycle did not inherit its Tr");
+        view.setNormalLightGroup(1,-1,0);
+        for(int frame=0;frame<3;++frame){ImGui::NewFrame();ImGui::Begin("Light popup test");ImGui::OpenPopup("Traffic light settings");view.lightPopup();ImGui::End();ImGui::Render();}
+        auto& stack=ImGui::GetCurrentContext()->OpenPopupStack;auto* popup=stack.empty()?nullptr:stack.back().Window;require(popup && popup->Active,"Selecting a light did not render its group popup");
+        require(ImGui::TableFindByID(popup->GetID("Linked members")),"Light popup has no editable group membership table");
+        view.simulation_.saveTrafficLights("ui-linked-groups.signals");view.simulation_.loadTrafficLights("ui-linked-groups.signals");
+        require(view.simulation_.trafficLights()[1].trJunction==-1 && view.simulation_.trafficLights()[2].trGroup==0 && view.simulation_.trafficLights()[0].trSeconds==7,"Explicit group membership did not persist");
     }
     static void deleteVehicle(SimulationView& view){
         view.source_=Map(100,60,std::vector<Tile>(6000,Tile::Road));view.graph_={};view.lights_.clear();view.reset();view.running_=false;view.automatic_=false;

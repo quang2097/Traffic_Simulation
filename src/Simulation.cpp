@@ -415,7 +415,7 @@ bool Simulation::reserveManeuver(Entity& e,const PathManeuver& maneuver) {
 bool Simulation::blockedByLight(const Footprint& from,const Footprint& to,const Entity& entity) const {
     double padding; auto sweep=geometry::swept(from,to,padding);
     for(const auto& light:lights_) if(light.phase(seconds_)!=LightPhase::Green && light.controlsMovement(from.center,to.center) && !routePermitsRed(entity,light) &&
-       !geometry::intersectsLine(corners(from),light.a,light.b) &&
+       !light.isClearingStopLine(from) &&
        geometry::distance(sweep,{light.a,light.b})<=padding+1e-8) return true;
     return false;
 }

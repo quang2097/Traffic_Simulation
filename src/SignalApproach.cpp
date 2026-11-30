@@ -54,7 +54,7 @@ int Simulation::closestStoppingLight(const Entity& e,double* routeDistance,Vec2*
     }
     for(std::size_t k=0;k<lights_.size();++k) {
         const auto& light=lights_[k];
-        if(light.phase(seconds_)==LightPhase::Green || routePermitsRed(e,light) || geometry::intersectsLine(corners(e.footprint()),light.a,light.b)) continue;
+        if(light.phase(seconds_)==LightPhase::Green || routePermitsRed(e,light) || light.isClearingStopLine(e.footprint())) continue;
         double walked=0; Vec2 line=light.b-light.a;
         for(std::size_t i=1;i<route.size();++i) {
             Vec2 start=route[i-1].center,delta=route[i].center-start;
