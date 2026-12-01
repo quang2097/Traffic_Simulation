@@ -59,8 +59,8 @@ NodeGraph signalRoad(){NodeGraph g;g.explicitDestinations=true;for(Vec2 p:std::v
 void signalTest(bool sumo){
     auto g=signalRoad();auto lanes=compileRoads(g).lanes;Map map(280,200,std::vector<Tile>(56000,Tile::Road));Simulation sim(map,42);sim.setLanes(lanes);sim.setTrafficFlowSettings({true,true,.25,.1});sim.setStuckVehicleSettings({false,30,false,60});
     auto p=defaultProfiles()[2];p.length.stdDev=p.width.stdDev=0;p.motion.speedStdDev=p.motion.accelerationStdDev=0;sim.setProfile(VehicleKind::Car,p);
-    auto geometry=roadSignalAtNode(g,0,1);require(geometry.outDirection.x>.99,"Road signal is not aligned with travel");require(std::abs((geometry.b-geometry.a).x)<1e-8,"Road signal is not perpendicular");require(length(geometry.b-geometry.a)>7,"Two-way signal does not span both travel directions");
-    TrafficLight light;light.a={140,90};light.b={140,110};light.outDirection={1,0};light.anchorNode=1;light.greenSeconds=1;light.yellowSeconds=1;light.redSeconds=1000;light.offsetSeconds=2;sim.setTrafficLights({light});
+    auto geometry=roadSignalAtNode(g,0,1);require(geometry.outDirection.x>.99,"Road signal is not aligned with incoming travel");require(std::abs((geometry.b-geometry.a).x)<1e-8,"Road signal is not perpendicular");require(std::abs(length(geometry.b-geometry.a)-3.5)<1e-8,"Two-way signal must span only the incoming carriageway");
+    TrafficLight light;light.a=geometry.a;light.b=geometry.b;light.outDirection=geometry.outDirection;light.anchorNode=1;light.greenSeconds=1;light.yellowSeconds=1;light.redSeconds=1000;light.offsetSeconds=2;sim.setTrafficLights({light});
     require(light.controlsDirection({1,0}) && !light.controlsDirection({-1,0}),"Direction filter does not separate IN/OUT");
     require(light.controlsMovement({130,100},{131,100}) && !light.controlsMovement({150,100},{149,100}),"IN movement was treated as a controlled approach");
     require(!light.controlsMovement({141,100},{142,101}),"A departing vehicle can be stopped by its rear sweeping the line");

@@ -25,11 +25,19 @@ Node IDs appear in dark, bordered **N-number badges**, with white text at a fixe
 
 ## Directional signals
 
-**Place signal node on road** inserts a station on its longitudinal guide. In its **Signals** tab, choose the OUT approach and click **Create perpendicular light**. Select the node's light before **Draw allowed exit**; its permission line remains linked to that particular light and never acts as a trip destination.
+**Place signal node on road** inserts a station on its longitudinal guide. In its **Signals** tab, choose the OUT approach, select **Timers on this approach** (1–3), and click **Apply road timers**. The maximum is the number of lanes. Lane 1 is leftmost facing travel. With two timers, choose the last lane of timer 1; with three, choose the last lanes of timers 1 and 2. The remaining lanes use the final timer. Every group is consecutive and non-empty, and together they cover the entire approach.
 
-Each light shows two arrows on the right-hand side for its own travel direction, with IN/OUT written directly on their shafts. OUT obeys the phase and linked-exit permission; reverse IN passes this light on any color. Collision checks and other traffic rules still apply. **Reverse controlled direction** swaps them. Timing and detector controls remain in the Traffic lights workspace.
+Each timer creates a separate light covering its lane group. They run simultaneously, with independent green, yellow, red and offset settings in **Traffic lights**. For seven lanes, boundaries 2 and 5 produce groups 1–2, 3–5 and 6–7. Applying again replaces this approach's previous stop lines, keeps the retained timers' settings in order, and pauses traffic. New timers initially copy the first timer's durations and offset. Use **Edit timings and detectors** to select and configure each light. Existing linked junction groups can still synchronize selected timers when desired.
 
-Signal nodes near a free-junction boundary do not extend physical lane ribbons into the free area. The fitted stop line reflects the road width at creation; adjust or recreate it after changing widths.
+Select the node's light before **Draw allowed exit**; its permission line remains linked to that particular light and never acts as a trip destination. Save the network or PNG with its `.signals` companion to retain the timer count, lane ranges and timings. Reapply road timers after changing lane counts or widths.
+
+To coordinate lane timers across roads, open **Linked light groups**, choose the same **Linked junction**, and click **Add group** for each extra group you need (up to 64). The membership table lists every light and its lane range; assign lights that should turn green together to the same group. Set **Green for every group**, **Yellow for every group**, and **Tr: all-red between groups**, then **Apply fixed-time rotation**. These fixed durations apply to every assigned physical light at that junction.
+
+Groups rotate in number order: one group green, that group's yellow, every group red for the full **Tr**, then the next group green. Empty groups consume no time. Red durations are calculated and independent offsets are ignored during shared rotation, so they cannot create overlapping greens or shorten clearance. **Individual group timing** and **Apply individual group times** allow different group durations with the same rotation rule. Independent red/offset values are preserved for when the shared cycle is disabled. Existing group assignments survive **Link connected lights**; assignments and timings are saved in `.signals`. Earlier builds support only groups 1 and 2.
+
+The **INCOMING** arrow sits upstream of the stop line and points with traffic entering the signal's node. On a one-way road, one timer can span all lanes; on a two-way road, the stop line spans only the carriageway entering that node. Outgoing lanes remain outside its span. Road-bound lights derive their direction from the chosen incoming approach; select the other incoming road to control the opposite approach. Manually drawn lights retain **Reverse controlled direction**. Timing and detector controls remain in the Traffic lights workspace.
+
+Signal nodes near a free-junction boundary do not extend physical lane ribbons into the free area. Road-bound lights refit when the network resets or their saved signals are loaded. Older anchored lights refit when their road can be identified unambiguously. Timings, light identities, lane ranges and linked group assignments are preserved. Reapply road timers after changing lane counts.
 
 ## Priorities and defaults
 
@@ -39,7 +47,7 @@ Optional sublane filtering, smooth mixed traffic, RTS refresh, signal spreading,
 
 ## Files and checks
 
-Networks save as **.nodes version 11**; signals remain version 4. Versions 1–10 still load. Old connections preserve their old target direction, lane numbers and priority; opening the editor displays their corresponding entry-node addresses, and applying stores explicit target-road identities. Old files still need manual exits where they had none. Earlier application builds cannot read version 11.
+Networks save as **.nodes version 11**; signals save as **.signals version 7**. Older network and signal files still load. Old connections preserve their old target direction, lane numbers and priority; opening the editor displays their corresponding entry-node addresses, and applying stores explicit target-road identities. Old files still need manual exits where they had none. Earlier application builds cannot read the new file versions.
 
 The seven-lane example remains available under File -> Examples. Its existing rules are preserved on import.
 

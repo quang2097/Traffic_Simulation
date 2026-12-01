@@ -312,6 +312,7 @@ struct SumoBackend::Impl {
                 for(auto& light:s.lights_){auto mid=(light.a+light.b)*.5;
                     if(!light.controlsDirection(lane.points.back()-lane.points[lane.points.size()-2]))continue;
                     if(light.anchorNode>=0 && graph.junctionAt(light.anchorNode)!=edges[link.in].to)continue;
+                    if(light.signalRoad>=0 && (light.signalRoad!=lane.roadGroup || lane.roadLane+1<light.firstLane || lane.roadLane+1>light.lastLane))continue;
                     if(!crosses(lane.points,light.a,light.b) && length(mid-lane.points.back())>std::max(3.,lane.width))continue;
                     manual=true;bool permit=light.permissive && light.trRemaining(s.seconds_)<0 && crosses(link.shape,light.allowedA,light.allowedB);
                     auto p=light.phase(s.seconds_);char next=permit?'g':p==LightPhase::Red?'r':p==LightPhase::Yellow?'y':'g';

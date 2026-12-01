@@ -53,6 +53,9 @@ struct NodeGraph {
 struct CompiledRoads { std::vector<DirectedLane> lanes; std::vector<int> originNodes; };
 struct RoadSignalGeometry { Vec2 a,b,outDirection; };
 RoadSignalGeometry roadSignalAtNode(const NodeGraph& graph,int road,int node);
+RoadSignalGeometry roadSignalLaneRange(const NodeGraph& graph,int road,int node,int firstLane,int lastLane);
+bool fitRoadSignals(const NodeGraph& graph,std::vector<TrafficLight>& lights);
+std::vector<TrafficLight> roadSignalTimers(const NodeGraph& graph,const std::vector<TrafficLight>& lights,int road,int node,const std::vector<int>& laneEnds);
 int connectedSignalJunction(const NodeGraph& graph,const TrafficLight& light);
 std::vector<int> parseNumberList(const std::string& text,int minimum,int maximum);
 CompiledRoads compileRoads(const NodeGraph& graph);

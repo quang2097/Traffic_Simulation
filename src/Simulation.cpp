@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <queue>
 #include <stdexcept>
 #include <unordered_map>
@@ -120,6 +121,9 @@ LightPhase TrafficLight::phase(double seconds) const {
         double elapsed=seconds-normalTr.epoch;
         if(elapsed<normalTr.guard)return normalTr.guardYellow?LightPhase::Yellow:LightPhase::Red;
         double t=std::fmod(elapsed-normalTr.guard,normalTr.cycle);if(t<0)t+=normalTr.cycle;
+        // Linked groups use one junction clock. Independent offsets must not
+        // shift a green into another group's turn or shorten Tr.
+        if(trRemaining(seconds)>=0)return LightPhase::Red;
         if(t>=normalTr.greenStart && t<normalTr.greenStart+normalTr.green)return LightPhase::Green;
         if(t>=normalTr.greenStart+normalTr.green && t<normalTr.greenStart+normalTr.green+normalTr.yellow)return LightPhase::Yellow;
         return LightPhase::Red;
@@ -194,6 +198,8 @@ void Simulation::setTrafficLights(std::vector<TrafficLight> lights) {
     std::vector<std::uint64_t> identities;
     for(auto& light:lights) {
         if(!finite(light.outDirection) || light.anchorNode< -1)throw std::invalid_argument("Invalid signal direction or anchor");
+        if(light.signalRoad< -1 || (light.signalRoad>=0 && (light.anchorNode<0 || light.firstLane<1 || light.lastLane<light.firstLane || light.lastLane>32)) ||
+           (light.signalRoad<0 && (light.firstLane!=0 || light.lastLane!=0)))throw std::invalid_argument("Invalid signal lane range");
         if(light.completionJunction< -1 || !finite(light.completionCenter) || !std::isfinite(light.completionRadius) || light.completionRadius<=0 || light.completionRadius>500 ||
            (light.completeJunctionOnGreen && (light.completionJunction<0 || !map_.contains(map_.pixel(light.completionCenter)))))
             throw std::invalid_argument("Choose a valid junction and clearing radius for green completion");
@@ -217,7 +223,7 @@ void Simulation::setTrafficLights(std::vector<TrafficLight> lights) {
         validate(light.redSeconds,.1,3600,"Invalid red duration");
         validate(light.trSeconds,0,3600,"Invalid normal-light Tr duration");
         if(light.trSeconds>0 && !light.enabled)throw std::invalid_argument("Disable shared Tr before disabling a linked light");
-        if(light.trJunction< -1 || light.trGroup<0 || light.trGroup>1 || (light.trSeconds>0 && light.trJunction<0))throw std::invalid_argument("Assign the shared Tr junction and group");
+        if(light.trJunction< -1 || light.trGroup<0 || light.trGroup>=maximumSignalGroups || (light.trSeconds>0 && light.trJunction<0))throw std::invalid_argument("Assign a valid shared Tr junction and group (1-64)");
         validate(light.offsetSeconds,0,10800,"Invalid phase offset");
         validate(light.queueWindowSeconds,.1,3600,"Queue window must be 0.1-3600 seconds");
         validate(light.queueThresholdPercent,0,100,"Queue threshold must be 0-100 percent");
@@ -237,6 +243,15 @@ void Simulation::setTrafficLights(std::vector<TrafficLight> lights) {
            !map_.contains(map_.pixel(light.allowedA)) || !map_.contains(map_.pixel(light.allowedB))))
             throw std::invalid_argument("Linked exit must have valid endpoints inside the map");
     }
+    // One offset per linked group, including older files whose member offsets
+    // differed while the shared controller ignored them. Lowest identity wins
+    // consistently when loading or reordering those files.
+    std::map<std::pair<int,int>,std::pair<std::uint64_t,double>> groupOffsets;
+    for(const auto& light:lights)if(light.trJunction>=0 && !light.externallyControlled && !light.suspendNormalTr){
+        auto key=std::make_pair(light.trJunction,light.trGroup);auto entry=groupOffsets.find(key);
+        if(entry==groupOffsets.end() || light.id<entry->second.first)groupOffsets[key]={light.id,light.offsetSeconds};
+    }
+    for(auto& light:lights)if(light.trJunction>=0 && !light.externallyControlled && !light.suspendNormalTr)light.offsetSeconds=groupOffsets.at({light.trJunction,light.trGroup}).second;
     for(auto& e:entities_) if(e.signalLight!=-1) {
         e.signalLight=-2;
         for(std::size_t i=0;i<lights.size();++i)

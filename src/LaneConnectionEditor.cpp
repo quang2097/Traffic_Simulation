@@ -123,20 +123,53 @@ void SimulationView::roadSignalPopup(){
     auto approaches=arriving(graph_,selectedNode_);if(approaches.empty()){ImGui::TextUnformatted("Connect an incoming road first.");return;}
     int selected=0;for(std::size_t i=0;i<approaches.size();++i)if(approaches[i].first==signalRoad_)selected=static_cast<int>(i);
     auto label=[&](int i){auto pair=approaches[i];auto& road=graph_.connections[pair.first];return "Node "+std::to_string(pair.second?road.to:road.from)+" -> "+std::to_string(selectedNode_);};
-    ImGui::TextUnformatted("OUT approach (obeys this light)");ImGui::SetNextItemWidth(-1);
+    ImGui::TextUnformatted("Incoming approach (toward this node)");ImGui::SetNextItemWidth(-1);
     if(ImGui::BeginCombo("##Controlled approach",label(selected).c_str())){for(std::size_t i=0;i<approaches.size();++i)if(ImGui::Selectable(label(static_cast<int>(i)).c_str(),i==static_cast<std::size_t>(selected)))selected=static_cast<int>(i);ImGui::EndCombo();}
     signalRoad_=approaches[selected].first;
-    if(ImGui::Button("Create perpendicular light",ImVec2(-1,0))){try{auto line=roadSignalAtNode(graph_,signalRoad_,selectedNode_);addLight(line.a,line.b,false,{},{},line.outDirection,selectedNode_);selectedLight_=static_cast<int>(lights_.size())-1;status_="Directional road signal added.";}catch(const std::exception& e){status_=e.what();}}
+    int laneCount=graph_.directionalLaneCount(signalRoad_,approaches[selected].second);
+    if(signalDraftRoad_!=signalRoad_ || signalDraftNode_!=selectedNode_){
+        signalDraftRoad_=signalRoad_;signalDraftNode_=selectedNode_;
+        std::vector<int> ends;for(const auto& light:lights_)if(light.signalRoad==signalRoad_ && light.anchorNode==selectedNode_)ends.push_back(light.lastLane);
+        std::sort(ends.begin(),ends.end());signalTimerCount_=std::clamp(static_cast<int>(ends.size()),1,3);
+        signalFirstEnd_=ends.size()>1?ends[0]:std::max(1,laneCount/3);
+        signalSecondEnd_=ends.size()>2?ends[1]:std::max(2,2*laneCount/3);
+    }
+    ImGui::BeginDisabled(trainingRecorder_.active() || policyTiming_.active() || holdTiming_.active());
+    signalTimerCount_=std::clamp(signalTimerCount_,1,std::min(3,laneCount));
+    ImGui::SliderInt("Timers on this approach",&signalTimerCount_,1,std::min(3,laneCount),"%d",ImGuiSliderFlags_AlwaysClamp);
+    if(signalTimerCount_>=2){
+        signalFirstEnd_=std::clamp(signalFirstEnd_,1,laneCount-signalTimerCount_+1);
+        ImGui::SliderInt("Timer 1: last lane (n)",&signalFirstEnd_,1,laneCount-signalTimerCount_+1,"%d",ImGuiSliderFlags_AlwaysClamp);
+    }
+    if(signalTimerCount_==3){
+        signalSecondEnd_=std::clamp(signalSecondEnd_,signalFirstEnd_+1,laneCount-1);
+        ImGui::SliderInt("Timer 2: last lane (m)",&signalSecondEnd_,signalFirstEnd_+1,laneCount-1,"%d",ImGuiSliderFlags_AlwaysClamp);
+    }
+    std::vector<int> ends;
+    if(signalTimerCount_>=2)ends.push_back(signalFirstEnd_);
+    if(signalTimerCount_==3)ends.push_back(signalSecondEnd_);
+    ends.push_back(laneCount);
+    int first=1;for(std::size_t i=0;i<ends.size();++i){ImGui::Text("Timer %zu: lanes %d-%d",i+1,first,ends[i]);first=ends[i]+1;}
+    ImGui::TextWrapped("Lane 1 is leftmost facing travel. Timers run simultaneously; edit each light's green, yellow, red and offset in Traffic lights.");
+    if(ImGui::Button("Apply road timers",ImVec2(-1,0))){try{
+        auto next=roadSignalTimers(graph_,lights_,signalRoad_,selectedNode_,ends);
+        simulation_.setTrafficLights(next);lights_=simulation_.trafficLights();
+        selectedLight_=static_cast<int>(lights_.size()-ends.size());syncSignalMask();
+        running_=false;accumulator_=0;stepBatch_.cancel();
+        status_="Road timers applied; traffic paused. Edit each timer in Traffic lights and save the network to keep the lane groups.";
+    }catch(const std::exception& e){status_=e.what();}}
+    ImGui::EndDisabled();
     std::vector<int> nodeLights;for(std::size_t i=0;i<lights_.size();++i)if(lights_[i].anchorNode==selectedNode_)nodeLights.push_back(static_cast<int>(i));
     if(!nodeLights.empty()){
         if(std::find(nodeLights.begin(),nodeLights.end(),selectedLight_)==nodeLights.end())selectedLight_=nodeLights.front();
-        auto selectedLabel="L"+std::to_string(selectedLight_);
+        auto lightLabel=[&](int i){const auto& l=lights_[i];auto text="L"+std::to_string(i);if(l.signalRoad>=0)text+=" | lanes "+std::to_string(l.firstLane)+"-"+std::to_string(l.lastLane);return text;};
+        auto selectedLabel=lightLabel(selectedLight_);
         ImGui::Spacing();ImGui::SeparatorText("Selected light");ImGui::SetNextItemWidth(-1);
-        if(ImGui::BeginCombo("##Node light",selectedLabel.c_str())){for(int i:nodeLights){auto text="L"+std::to_string(i);if(ImGui::Selectable(text.c_str(),i==selectedLight_))selectedLight_=i;}ImGui::EndCombo();}
+        if(ImGui::BeginCombo("##Node light",selectedLabel.c_str())){for(int i:nodeLights){auto text=lightLabel(i);if(ImGui::Selectable(text.c_str(),i==selectedLight_))selectedLight_=i;}ImGui::EndCombo();}
         auto direction=lights_[selectedLight_].controlledDirection();
         const char* toward=std::abs(direction.x)>std::abs(direction.y)?(direction.x>0?"right":"left"):(direction.y>0?"down":"up");
-        ImGui::Text("OUT toward %s: obeys signal",toward);ImGui::TextDisabled("IN travels the reverse way: passes red");
-        if(ImGui::Button("Reverse controlled direction",ImVec2(-1,0))){lights_[selectedLight_].outDirection=lights_[selectedLight_].controlledDirection()*-1;simulation_.setTrafficLights(lights_);}
+        ImGui::Text("Incoming traffic toward %s: obeys signal",toward);
+        if(lights_[selectedLight_].signalRoad<0 && ImGui::Button("Reverse controlled direction",ImVec2(-1,0))){lights_[selectedLight_].outDirection=lights_[selectedLight_].controlledDirection()*-1;simulation_.setTrafficLights(lights_);}
         lightGroupEditor();
     }
     ImGui::BeginDisabled(nodeLights.empty());

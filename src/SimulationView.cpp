@@ -134,6 +134,7 @@ void SimulationView::refreshMap(bool pauseTraffic,bool importSignals) {
     }
 }
 void SimulationView::syncSignalMask() {
+    if(fitRoadSignals(graph_,lights_)){simulation_.setTrafficLights(lights_);lights_=simulation_.trafficLights();}
     for(auto& tile:source_.tiles) if(tile==Tile::Signal) tile=Tile::Road;
     for(const auto& light:lights_)
         source_.paintStroke(light.a,light.b,Tile::Signal,source_.metersPerPixel*.6);
@@ -149,6 +150,7 @@ void SimulationView::addLight(Vec2 a,Vec2 b,bool permissive,Vec2 allowedA,Vec2 a
     status_="Light added. Adjust its timings live in Traffic lights; click again to add another.";
 }
 void SimulationView::reset() {
+    signalDraftRoad_=-1;signalDraftNode_=-1;
     runSeed_=seed_;resultRunId_=newSimulationRunId();
     stopTraining("reset");waitTracker_.reset();
     if(policyTiming_.active()) { policyTiming_.stop(lights_);++policyEpoch_;policyStatus_="Policy control stopped because the simulation was reset."; }
@@ -173,6 +175,7 @@ void SimulationView::reset() {
     simulation_.setCollisionWorkers(static_cast<unsigned>(collisionWorkers_));
     for(int i=0;i<vehicleKindCount;++i) simulation_.setProfile(static_cast<VehicleKind>(i),profiles_[i]);
     for(auto& light:lights_)if(light.completionJunction>=0 && light.completionJunction<static_cast<int>(graph_.nodes.size()))light.completionCenter=graph_.nodes[light.completionJunction].position;
+    fitRoadSignals(graph_,lights_);
     simulation_.setTrafficLights(lights_);
     lights_=simulation_.trafficLights();
     try {
@@ -554,13 +557,22 @@ void SimulationView::applyNormalTr(int junction,double seconds){
     for(std::size_t i=0;i<lights_.size();++i)lights_[i]=simulation_.trafficLights()[i];
     running_=false;accumulator_=0;stepBatch_.cancel();status_="Shared normal-light Tr updated; traffic paused. Press Play to continue.";
 }
+void SimulationView::applyFixedNormalCycle(int junction,double green,double yellow,double clearance){
+    auto next=lights_;
+    for(auto& light:next)if(light.trJunction==junction){
+        if(!light.enabled)throw std::runtime_error("Enable every linked light before starting fixed-time rotation");
+        light.greenSeconds=green;light.yellowSeconds=yellow;light.trSeconds=clearance;
+    }
+    simulation_.setTrafficLights(next);for(std::size_t i=0;i<lights_.size();++i)lights_[i]=simulation_.trafficLights()[i];
+    running_=false;accumulator_=0;stepBatch_.cancel();status_="Fixed-time rotation applied: one green group, yellow, all-red Tr, then the next group. Press Play to continue.";
+}
 void SimulationView::setNormalLightGroup(int index,int junction,int group){
     auto next=lights_;auto& light=next.at(index);
     double tr=light.trJunction==junction?light.trSeconds:0;
     light.trJunction=junction;light.trGroup=group;light.trSeconds=junction>=0?tr:0;
     if(junction>=0){
         for(std::size_t i=0;i<next.size();++i)if(static_cast<int>(i)!=index && next[i].trJunction==junction && next[i].trSeconds>0){light.trSeconds=next[i].trSeconds;break;}
-        for(std::size_t i=0;i<next.size();++i)if(static_cast<int>(i)!=index && next[i].trJunction==junction && next[i].trGroup==group){light.greenSeconds=next[i].greenSeconds;light.yellowSeconds=next[i].yellowSeconds;break;}
+        for(std::size_t i=0;i<next.size();++i)if(static_cast<int>(i)!=index && next[i].trJunction==junction && next[i].trGroup==group){light.greenSeconds=next[i].greenSeconds;light.yellowSeconds=next[i].yellowSeconds;light.redSeconds=next[i].redSeconds;light.offsetSeconds=next[i].offsetSeconds;break;}
     }
     if(light.trSeconds>0 && !light.enabled)throw std::runtime_error("Enable this light before joining an active shared cycle");
     simulation_.setTrafficLights(next);
@@ -576,13 +588,25 @@ void SimulationView::linkConnectedLights(int junction){
         light.trJunction=junction;light.trSeconds=tr;
         if(tr>0 && !light.enabled)throw std::runtime_error("Enable every linked light before using shared Tr");
     }
+    std::map<int,TrafficLight> timing;
+    for(auto& light:next)if(light.trJunction==junction){
+        auto entry=timing.emplace(light.trGroup,light);
+        if(!entry.second){const auto& leader=entry.first->second;light.greenSeconds=leader.greenSeconds;light.yellowSeconds=leader.yellowSeconds;light.redSeconds=leader.redSeconds;light.offsetSeconds=leader.offsetSeconds;}
+    }
     simulation_.setTrafficLights(next);for(std::size_t i=0;i<lights_.size();++i)lights_[i]=simulation_.trafficLights()[i];
-    running_=false;accumulator_=0;stepBatch_.cancel();status_="Connected lights linked. Adjust Group 1 / Group 2 below, then apply shared Tr.";
+    running_=false;accumulator_=0;stepBatch_.cancel();status_="Connected lights linked. Assign each light to a group below, then apply the shared cycle.";
+}
+void SimulationView::setNormalGroupTiming(int junction,int group,double green,double yellow,double red,double offset){
+    auto next=lights_;
+    for(auto& light:next)if(light.trJunction==junction && light.trGroup==group){
+        light.greenSeconds=green;light.yellowSeconds=yellow;light.redSeconds=red;light.offsetSeconds=offset;
+    }
+    simulation_.setTrafficLights(next);for(std::size_t i=0;i<lights_.size();++i)lights_[i]=simulation_.trafficLights()[i];
 }
 void SimulationView::lightGroupEditor(){
     if(selectedLight_<0 || selectedLight_>=static_cast<int>(lights_.size()))return;
     ImGui::SeparatorText("Linked light groups");
-    ImGui::TextWrapped("Lights in the same group turn green together. Groups 1 and 2 take turns, with shared all-red Tr between them.");
+    ImGui::TextWrapped("One group gets green at a time. It finishes yellow, all groups stay red for the full Tr, then the next group gets green. Lights in the same group switch together; empty groups are skipped.");
     ImGui::BeginDisabled(trainingRecorder_.active() || policyTiming_.active() || holdTiming_.active());
     auto apply=[&](int index,int junction,int group){try{setNormalLightGroup(index,junction,group);}catch(const std::exception& error){status_=error.what();}};
     auto& selected=lights_[selectedLight_];
@@ -598,30 +622,63 @@ void SimulationView::lightGroupEditor(){
         if(connected>=0){auto text="Link lights at connected junction N"+std::to_string(connected);if(ImGui::Button(text.c_str())){try{linkConnectedLights(connected);}catch(const std::exception& error){status_=error.what();}}}
         ImGui::TextWrapped("Choose a junction to assign this light manually, or link the connected lights together.");
     }else{
+        bool shared=false;for(const auto& member:lights_)if(member.trJunction==junction && member.trSeconds>0)shared=true;
+        int& groupCount=normalGroupChoices_[junction];groupCount=std::max(2,groupCount);
+        for(const auto& member:lights_)if(member.trJunction==junction)groupCount=std::max(groupCount,member.trGroup+1);
+        ImGui::BeginDisabled(groupCount>=maximumSignalGroups);
+        if(ImGui::Button("Add group"))++groupCount;
+        ImGui::EndDisabled();ImGui::SameLine();ImGui::Text("%d groups available",groupCount);
         if(ImGui::BeginTable("Linked members",2,ImGuiTableFlags_Borders|ImGuiTableFlags_RowBg)){
             ImGui::TableSetupColumn("Light");ImGui::TableSetupColumn("Group");ImGui::TableHeadersRow();
             for(std::size_t i=0;i<lights_.size();++i){auto& member=lights_[i];ImGui::PushID(static_cast<int>(i));ImGui::TableNextRow();ImGui::TableNextColumn();
                 ImGui::Text("L%zu%s",i,static_cast<int>(i)==selectedLight_?" (selected)":"");
+                if(member.signalRoad>=0)ImGui::TextDisabled("Road %d: lanes %d-%d",member.signalRoad,member.firstLane,member.lastLane);
                 ImGui::TableNextColumn();
                 std::string current=member.trJunction==junction?"Group "+std::to_string(member.trGroup+1):member.trJunction<0?"Independent":"Junction N"+std::to_string(member.trJunction);
                 ImGui::SetNextItemWidth(-1);
                 if(ImGui::BeginCombo("##Group",current.c_str())){
                     if(ImGui::Selectable("Independent",member.trJunction<0))apply(static_cast<int>(i),-1,member.trGroup);
-                    for(int g=0;g<2;++g){auto text="Group "+std::to_string(g+1);if(ImGui::Selectable(text.c_str(),member.trJunction==junction && member.trGroup==g))apply(static_cast<int>(i),junction,g);}
+                    for(int g=0;g<groupCount;++g){auto text="Group "+std::to_string(g+1);if(ImGui::Selectable(text.c_str(),member.trJunction==junction && member.trGroup==g))apply(static_cast<int>(i),junction,g);}
                     ImGui::EndCombo();
                 }
                 ImGui::PopID();
             }
             ImGui::EndTable();
         }
+        if(ImGui::CollapsingHeader("Individual group timing")){
+            ImGui::TextWrapped("Use these durations if groups need different green times. During rotation, red is calculated and independent offsets are ignored.");
+            std::map<int,std::size_t> leaders;for(std::size_t i=0;i<lights_.size();++i)if(lights_[i].trJunction==junction)leaders.emplace(lights_[i].trGroup,i);
+            for(const auto& [group,index]:leaders){
+                const auto timing=lights_[index];double green=timing.greenSeconds,yellow=timing.yellowSeconds,red=timing.redSeconds,offset=timing.offsetSeconds;
+                ImGui::PushID(group);
+                auto text="Group "+std::to_string(group+1);
+                if(ImGui::TreeNodeEx("##Group timing",group==selected.trGroup?ImGuiTreeNodeFlags_DefaultOpen:0,"%s",text.c_str())){
+                    bool changed=typedDouble("Group green (s)",&green,.1,3600,"%.3f");
+                    changed|=typedDouble("Group yellow (s)",&yellow,0,3600,"%.3f");
+                    ImGui::BeginDisabled(shared);
+                    changed|=typedDouble("Group red (s)",&red,.1,3600,"%.3f");
+                    changed|=typedDouble("Group offset (s)",&offset,0,10800,"%.3f");
+                    ImGui::EndDisabled();
+                    if(changed){try{setNormalGroupTiming(junction,group,green,yellow,red,offset);}catch(const std::exception& error){status_=error.what();}}
+                    if(!shared)ImGui::Text("Cycle: %.3f s",green+yellow+red);
+                    else if(timing.normalTr.active)ImGui::Text("Base green start: %.3f s | cycle: %.3f s",timing.normalTr.greenStart,timing.normalTr.cycle);
+                    ImGui::TreePop();
+                }
+                ImGui::PopID();
+            }
+        }
         if(ImGui::Button("Link connected lights")){try{linkConnectedLights(junction);}catch(const std::exception& error){status_=error.what();}}
-        typedDouble("Tr: shared all-red (s)",&normalTrDraft_,.1,3600,"%.3f");
-        if(ImGui::Button("Apply shared cycle")){try{applyNormalTr(junction,normalTrDraft_);}catch(const std::exception& error){status_=error.what();}}
+        ImGui::SeparatorText("Fixed-time group rotation");
+        typedDouble("Green for every group (s)",&normalFixedGreen_,.1,3600,"%.3f");
+        typedDouble("Yellow for every group (s)",&normalFixedYellow_,0,3600,"%.3f");
+        typedDouble("Tr: all-red between groups (s)",&normalTrDraft_,.1,3600,"%.3f");
+        if(ImGui::Button("Apply fixed-time rotation")){try{applyFixedNormalCycle(junction,normalFixedGreen_,normalFixedYellow_,normalTrDraft_);}catch(const std::exception& error){status_=error.what();}}
+        if(ImGui::Button("Apply individual group times")){try{applyNormalTr(junction,normalTrDraft_);}catch(const std::exception& error){status_=error.what();}}
         if(selected.trSeconds>0){
             ImGui::Text("Configured Tr: %.1f s",selected.trSeconds);
             if(ImGui::Button("Disable shared cycle")){try{applyNormalTr(junction,0);}catch(const std::exception& error){status_=error.what();}}
         }
-        ImGui::TextWrapped("Only assigned lights join this cycle. Group changes pause traffic. Save the node network or map to keep the groups.");
+        ImGui::TextWrapped("Assign any light or lane timer to this junction. Groups rotate in number order. Applying pauses traffic. Save the network or map to keep these settings.");
     }
     ImGui::EndDisabled();
 }
@@ -953,20 +1010,26 @@ void SimulationView::controls() {
         }
         auto& light=lights_[selectedLight_];ImGui::BeginDisabled(light.trSeconds>0);bool edit=ImGui::Checkbox("Enabled",&light.enabled);ImGui::EndDisabled();
         if(light.anchorNode>=0)ImGui::Text("Road station: node %d",light.anchorNode);
+        if(light.signalRoad>=0)ImGui::Text("Road %d | lanes %d-%d",light.signalRoad,light.firstLane,light.lastLane);
         const auto actualLight=simulation_.trafficLights()[selectedLight_];
         auto phase=actualLight.phase(simulation_.seconds());ImGui::SameLine();
         ImGui::TextColored(phase==LightPhase::Red?ImVec4(1,.4f,.4f,1):phase==LightPhase::Yellow?ImVec4(1,.8f,.3f,1):ImVec4(.4f,1,.6f,1),"%s",phase==LightPhase::Red?"RED":phase==LightPhase::Yellow?"YELLOW":"GREEN");
         if(ImGui::CollapsingHeader("Travel direction",ImGuiTreeNodeFlags_DefaultOpen)) {
             auto d=light.controlledDirection();const char* toward=std::abs(d.x)>std::abs(d.y)?(d.x>0?"right":"left"):(d.y>0?"down":"up");
-            ImGui::Text("OUT toward %s: obeys signal",toward);ImGui::TextDisabled("IN: reverse direction passes red");
-            if(ImGui::Button("Reverse IN / OUT",ImVec2(-1,0))){light.outDirection=d*-1;edit=true;}
+            ImGui::Text("Incoming traffic toward %s: obeys signal",toward);
+            if(light.signalRoad>=0)ImGui::TextDisabled("Fitted to lanes entering the signal node");
+            else if(ImGui::Button("Reverse controlled direction",ImVec2(-1,0))){light.outDirection=d*-1;edit=true;}
         }
         auto duration=[&](const char* label,double& v,double low,double high) { return typedDouble(label,&v,low,high,"%.3f"); };
         if(ImGui::CollapsingHeader("Timing",ImGuiTreeNodeFlags_DefaultOpen)) {
         bool timing=duration("Green (s)",light.greenSeconds,.1f,3600);
-        timing|=duration("Yellow (s)",light.yellowSeconds,0,3600);edit|=timing;
-        if(timing && light.trSeconds>0)for(auto& other:lights_)if(other.trJunction==light.trJunction && other.trGroup==light.trGroup && other.trSeconds>0){other.greenSeconds=light.greenSeconds;other.yellowSeconds=light.yellowSeconds;}
-        if(light.trSeconds<=0){edit|=duration("Red (s)",light.redSeconds,.1f,3600);edit|=duration("Offset (s)",light.offsetSeconds,0,10800);}
+        timing|=duration("Yellow (s)",light.yellowSeconds,0,3600);
+        ImGui::BeginDisabled(light.trSeconds>0);
+        timing|=duration("Red (s)",light.redSeconds,.1f,3600);
+        timing|=duration("Offset (s)",light.offsetSeconds,0,10800);ImGui::EndDisabled();edit|=timing;
+        if(actualLight.normalTr.active)ImGui::TextWrapped("Shared rotation calculates red time and ignores independent offsets. Tr starts after yellow ends.");
+        if(light.trJunction>=0)ImGui::TextDisabled("Timing and offset apply to every light in this group.");
+        if(timing && light.trJunction>=0)for(auto& other:lights_)if(other.trJunction==light.trJunction && other.trGroup==light.trGroup){other.greenSeconds=light.greenSeconds;other.yellowSeconds=light.yellowSeconds;other.redSeconds=light.redSeconds;other.offsetSeconds=light.offsetSeconds;}
         if(actualLight.normalTr.active)ImGui::Text("Calculated red: %.1f s | cycle %.1f s",actualLight.normalTr.cycle-actualLight.normalTr.green-actualLight.normalTr.yellow,actualLight.normalTr.cycle);
         }
         lightGroupEditor();
@@ -1534,15 +1597,13 @@ void SimulationView::canvas() {
             draw->AddCircle(screen(light.a),9,IM_COL32(255,255,255,255),0,2);
             draw->AddCircle(screen(light.b),5,IM_COL32(255,255,255,255),0,2);
         }
-        auto direction=light.controlledDirection();Vec2 side{-direction.y,direction.x};auto middle=(light.a+light.b)*.5;
+        auto direction=light.controlledDirection();auto middle=(light.a+light.b)*.5;
         double displayUnit=map.metersPerPixel/std::max(.001f,scale);
         auto arrow=[&](Vec2 start,Vec2 end,ImU32 arrowColor){draw->AddLine(screen(start),screen(end),arrowColor,2);auto d=end-start;d=d*(1/std::max(1e-9,length(d)));auto base=end-d*(6*displayUnit);Vec2 cross{-d.y*3*displayUnit,d.x*3*displayUnit};draw->AddTriangleFilled(screen(end),screen(base+cross),screen(base-cross),arrowColor);};
         {
-            auto offset=side*(16*displayUnit);
-            arrow(middle-direction*(36*displayUnit)+offset,middle+direction*(36*displayUnit)+offset,color);
-            arrow(middle+direction*(36*displayUnit)-offset,middle-direction*(36*displayUnit)-offset,IM_COL32(100,235,150,240));
+            arrow(middle-direction*(52*displayUnit),middle-direction*(8*displayUnit),color);
             auto tag=[&](Vec2 point,const char* text,ImU32 tint){auto at=screen(point);auto size=ImGui::CalcTextSize(text);at.x-=size.x*.5;at.y-=size.y*.5;draw->AddRectFilled(ImVec2(at.x-3,at.y-2),ImVec2(at.x+size.x+3,at.y+size.y+2),IM_COL32(16,21,29,235),3);draw->AddText(at,tint,text);};
-            tag(middle+offset,"OUT",color);tag(middle-offset,"IN",IM_COL32(100,235,150,255));
+            tag(middle-direction*(32*displayUnit),"INCOMING",color);
         }
         auto queue=simulation_.trafficLightQueueStatus(light.id);
         char label[48]; std::snprintf(label,sizeof(label),"L%zu | queue %d",i,queue.qualityLine);

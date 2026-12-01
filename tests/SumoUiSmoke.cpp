@@ -19,6 +19,21 @@ void render(traffic::SimulationView& view,double seconds=0){
 }
 namespace traffic {
 struct SimulationViewTestAccess {
+    static void laneTimers(SimulationView& view){
+        loadEditorFixture(view);view.selectedNode_=1;view.signalRoad_=0;
+        view.lights_=roadSignalTimers(view.graph_,{},0,1,{2,5,7});
+        view.simulation_.setTrafficLights(view.lights_);view.lights_=view.simulation_.trafficLights();view.selectedLight_=0;
+        auto identity=view.lights_[0].id;view.lights_[0].outDirection=view.lights_[0].outDirection*-1;view.syncSignalMask();
+        require(view.lights_[0].controlledDirection().x>.99 && view.lights_[0].id==identity,"Road-light refit did not restore incoming direction while preserving identity");
+        auto panel=[&](){ImGui::NewFrame();ImGui::Begin("Road timer test");view.roadSignalPopup();ImGui::End();ImGui::Render();};
+        panel();
+        require(view.signalTimerCount_==3 && view.signalFirstEnd_==2 && view.signalSecondEnd_==5,"Road timer controls did not load saved lane boundaries");
+        view.signalFirstEnd_=100;view.signalSecondEnd_=-1;panel();
+        require(view.signalFirstEnd_==5 && view.signalSecondEnd_==6,"Road timer controls allowed empty or overlapping lane groups");
+        view.signalTimerCount_=2;panel();require(view.signalTimerCount_==2,"Road timer controls did not accept two timers");
+        view.workspace_=2;render(view);
+        view.reset();require(view.signalDraftRoad_==-1,"Reset kept a stale road timer draft");
+    }
     static void normalTr(SimulationView& view){
         loadEditorFixture(view);view.workspace_=2;view.automatic_=false;view.laneExitsReady_=true;
         TrafficLight west;west.id=1;west.a={180,235};west.b={180,265};west.outDirection={1,0};west.anchorNode=1;
@@ -42,6 +57,28 @@ struct SimulationViewTestAccess {
         require(ImGui::TableFindByID(popup->GetID("Linked members")),"Light popup has no editable group membership table");
         view.simulation_.saveTrafficLights("ui-linked-groups.signals");view.simulation_.loadTrafficLights("ui-linked-groups.signals");
         require(view.simulation_.trafficLights()[1].trJunction==-1 && view.simulation_.trafficLights()[2].trGroup==0 && view.simulation_.trafficLights()[0].trSeconds==7,"Explicit group membership did not persist");
+        view.setNormalLightGroup(1,1,2);view.setNormalLightGroup(2,1,5);render(view);
+        require(view.normalGroupChoices_[1]>=6,"Group picker did not expose saved groups above two");
+        require(view.lights_[1].normalTr.greenStart<view.lights_[2].normalTr.greenStart,"Additional groups did not run in number order");
+        auto saved=view.lights_[2].trGroup;view.linkConnectedLights(1);
+        require(view.lights_[2].trGroup==saved,"Link connected lights replaced a manually assigned extra group");
+        auto tr=view.lights_[0].trSeconds;
+        view.setNormalGroupTiming(1,0,view.lights_[0].greenSeconds,view.lights_[0].yellowSeconds,view.lights_[0].redSeconds,17);
+        view.setNormalLightGroup(1,1,0);
+        require(view.lights_[0].offsetSeconds==17 && view.lights_[1].offsetSeconds==17 && view.lights_[0].trSeconds==tr,"Group timing failed to synchronize offsets or changed Tr");
+        auto currentEpoch=view.lights_[0].normalTr.epoch;
+        view.setNormalGroupTiming(1,0,view.lights_[0].greenSeconds,view.lights_[0].yellowSeconds,view.lights_[0].redSeconds,9);
+        require(view.lights_[0].offsetSeconds==9 && view.lights_[1].offsetSeconds==9 && view.lights_[0].normalTr.epoch==currentEpoch,"Group offset edit changed the clock or missed a group member");
+        for(int i=0;i<4;++i){view.lights_[i].trGroup=i;view.lights_[i].offsetSeconds=i*11;}
+        for(int i=0;i<4;++i){auto extra=view.lights_[i];extra.id=100+i;view.lights_.push_back(extra);}
+        view.simulation_.setTrafficLights(view.lights_);view.running_=true;view.applyFixedNormalCycle(1,6,2,3);
+        require(!view.running_,"Applying fixed rotation did not pause traffic");
+        for(const auto& l:view.lights_)require(l.greenSeconds==6 && l.yellowSeconds==2 && l.trSeconds==3 && l.normalTr.cycle==44,"Fixed rotation did not set every group and physical light");
+        double start=view.lights_[0].normalTr.epoch+view.lights_[0].normalTr.guard;
+        for(int group=0;group<4;++group)for(const auto& l:view.lights_)require((l.phase(start+group*11+4)==LightPhase::Green)==(l.trGroup==group),"Fixed-time UI allowed overlapping groups or respected independent offsets");
+        view.simulation_.saveTrafficLights("ui-fixed-rotation.signals");view.simulation_.loadTrafficLights("ui-fixed-rotation.signals");
+        require(view.simulation_.trafficLights().size()==8 && view.simulation_.trafficLights()[7].trGroup==3 && view.simulation_.trafficLights()[7].normalTr.cycle==44,"Fixed multi-group cycle did not survive save/load");
+        render(view);
     }
     static void deleteVehicle(SimulationView& view){
         view.source_=Map(100,60,std::vector<Tile>(6000,Tile::Road));view.graph_={};view.lights_.clear();view.reset();view.running_=false;view.automatic_=false;
@@ -281,10 +318,11 @@ int main(int argc,char** argv){
         unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);
         std::string mode=argc>1?argv[1]:"sumo";
         {
-            traffic::SimulationView view(nullptr,mode=="native" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="training" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
+            traffic::SimulationView view(nullptr,mode=="native" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="training" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
             if(mode=="policy"){require(argc==4,"Policy UI test requires Python and ONNX paths");traffic::SimulationViewTestAccess::policy(view,argv[2],argv[3]);}
             else if(mode=="policy-masked"){require(argc==4,"Masked policy UI test requires Python and weights paths");traffic::SimulationViewTestAccess::policy(view,argv[2],argv[3],true);}
             else if(mode=="normal-tr")traffic::SimulationViewTestAccess::normalTr(view);
+            else if(mode=="lane-timers")traffic::SimulationViewTestAccess::laneTimers(view);
             else if(mode=="policy-select"){require(argc==4,"Policy selection test requires Python and ONNX paths");traffic::SimulationViewTestAccess::policySelection(view,argv[2],argv[3]);}
             else if(mode=="training")traffic::SimulationViewTestAccess::training(view);
             else if(mode=="results")traffic::SimulationViewTestAccess::results(view);

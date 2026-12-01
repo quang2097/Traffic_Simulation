@@ -83,11 +83,14 @@ private:
     void addLight(Vec2 a,Vec2 b,bool permissive=false,Vec2 allowedA={},Vec2 allowedB={},Vec2 outDirection={},int anchorNode=-1);
     void setGreenCompletionTarget(TrafficLight& light,int node);
     void applyNormalTr(int junction,double seconds);
+    void applyFixedNormalCycle(int junction,double green,double yellow,double clearance);
+    double normalFixedGreen_=10,normalFixedYellow_=2;
     void setNormalLightGroup(int index,int junction,int group);
     void linkConnectedLights(int junction);
     void lightGroupEditor();
     void lightPopup();
     double normalTrDraft_=20;
+    void setNormalGroupTiming(int junction,int group,double green,double yellow,double red,double offset);
     void cancelPendingLine();
     void syncSignalMask();
     void advanceTick(double seconds);
@@ -107,6 +110,9 @@ private:
     std::string turnError_;
     std::vector<int> highlightedExitNodes_;
     int signalRoad_=-1;
+    std::map<int,int> normalGroupChoices_;
+    int signalTimerCount_=1,signalFirstEnd_=1,signalSecondEnd_=2;
+    int signalDraftRoad_=-1,signalDraftNode_=-1;
     int nodePopupTab_=-1;
     bool placingRoadSignal_=false;
     bool validateRun();
