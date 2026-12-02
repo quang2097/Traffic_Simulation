@@ -72,6 +72,15 @@ double Simulation::carFollowingSpeed(Entity& e) const {
         for(std::size_t i=e.next;i<e.path.size();++i){remaining+=length(e.path[i]-previous);previous=e.path[i];}
         cap=std::min(cap,safeFollowingSpeed(remaining,0,e.deceleration,e.deceleration,drivingStep_,drivingStep_));
     }
+    // Every candidate follows the same current path. Build its segment geometry
+    // lazily, extending only as far as a candidate's original braking horizon.
+    // Keep segment and candidate order unchanged, including equal-speed ties.
+    struct Segment { Vec2 start,forward,side; double span,travelled; };
+    std::vector<Segment> segments;
+    std::size_t next=e.next;
+    Vec2 previous=e.center;
+    double travelled=0;
+    const double horizonBase=e.speed*e.tau+brakingDistance(e.speed,e.deceleration,drivingStep_)+e.length;
     auto consider=[&](const DrivingObservation& other) {
         if(other.id==e.id) return;
         bool routeLeader=true;
@@ -80,28 +89,34 @@ double Simulation::carFollowingSpeed(Entity& e) const {
             for(std::size_t stage=e.networkStage;stage<std::min(e.networkRoute.size(),e.networkStage+3);++stage)if(e.networkRoute[stage]==other.lane)routeLeader=true;
             if(e.onJunction() && other.junction==e.activeJunction && e.networkStage+1<e.networkRoute.size() && other.exit==e.networkRoute[e.networkStage+1])routeLeader=true;
         }
-        double horizon=std::max(15.,e.speed*e.tau+brakingDistance(e.speed,e.deceleration,drivingStep_)+e.length+other.body.length);
+        double horizon=std::max(15.,horizonBase+other.body.length);
         if(length(other.body.center-e.center)>horizon+other.body.width) return;
-        Vec2 previous=e.center;double travelled=0,best=std::numeric_limits<double>::infinity(),leaderSpeed=0;
-        for(std::size_t i=e.next;i<e.path.size() && travelled<horizon;++i) {
-            Vec2 delta=e.path[i]-previous;double span=length(delta);
-            if(span<1e-9){previous=e.path[i];continue;}
-            Vec2 forward=delta*(1/span),side{-forward.y,forward.x},offset=other.body.center-previous;
+        if(next<e.path.size() && segments.capacity()==0)segments.reserve(std::min<std::size_t>(64,e.path.size()-next));
+        for(;next<e.path.size() && travelled<horizon;++next) {
+            Vec2 delta=e.path[next]-previous;double span=length(delta);
+            if(span<1e-9){previous=e.path[next];continue;}
+            Vec2 forward=delta*(1/span),side{-forward.y,forward.x};
+            segments.push_back({previous,forward,side,span,travelled});
+            travelled+=span;previous=e.path[next];
+        }
+        double best=std::numeric_limits<double>::infinity(),leaderSpeed=0;
+        Vec2 otherForward{std::cos(other.body.heading),std::sin(other.body.heading)};
+        for(const auto& segment:segments) {
+            if(segment.travelled>=horizon)break;
+            const auto forward=segment.forward,side=segment.side,offset=other.body.center-segment.start;
             double along=offset.x*forward.x+offset.y*forward.y;
-            Vec2 otherForward{std::cos(other.body.heading),std::sin(other.body.heading)};
             double alignment=forward.x*otherForward.x+forward.y*otherForward.y;
             double lengthExtent=std::abs(alignment)*other.body.length*.5+std::abs(forward.x*(-otherForward.y)+forward.y*otherForward.x)*other.body.width*.5;
             double widthExtent=std::abs(side.x*otherForward.x+side.y*otherForward.y)*other.body.length*.5+std::abs(alignment)*other.body.width*.5;
-            if(along>=-lengthExtent && along<=span+lengthExtent && travelled+along>.02 &&
+            if(along>=-lengthExtent && along<=segment.span+lengthExtent && segment.travelled+along>.02 &&
                 std::abs(offset.x*side.x+offset.y*side.y)<e.width*.5+widthExtent+.005) {
                 // Crossing traffic is handled by junction admission. A stopped
                 // body actually on this path is still a stationary obstacle.
                 if((alignment>.5 && routeLeader) || other.speed<=stoppedSpeedThreshold) {
-                    double gap=travelled+along-e.length*.5-lengthExtent;
+                    double gap=segment.travelled+along-e.length*.5-lengthExtent;
                     if(gap<best){best=gap;leaderSpeed=std::max(0.,other.speed*alignment);}
                 }
             }
-            travelled+=span;previous=e.path[i];
         }
         if(!std::isfinite(best)) return;
         double safe=safeFollowingSpeed(best-e.minGap,leaderSpeed,other.deceleration,e.deceleration,std::max(e.tau,drivingStep_),drivingStep_);
@@ -131,9 +146,14 @@ void Simulation::recordDrivingStatistics() {
         e.wasGapCompressed=e.gapCompressed;e.wasEmergencyBraking=e.emergencyBraking;e.wasContactLimited=e.contactLimited;
     }
     std::vector<std::pair<std::uint64_t,std::uint64_t>> now;
+    // Body dimensions are constant throughout this scan; avoid recalculating
+    // both diagonals for every pair while retaining the same exact broad phase.
+    std::vector<double> diagonals;
+    diagonals.reserve(entities_.size());
+    for(const auto& e:entities_)diagonals.push_back(std::hypot(e.length,e.width));
     for(std::size_t i=0;i<entities_.size();++i)for(std::size_t j=i+1;j<entities_.size();++j) {
         const auto& a=entities_[i];const auto& b=entities_[j];
-        if(length(a.center-b.center)>.5*(std::hypot(a.length,a.width)+std::hypot(b.length,b.width)))continue;
+        if(length(a.center-b.center)>.5*(diagonals[i]+diagonals[j]))continue;
         if(!geometry::violatesClearance(corners(a.footprint()),corners(b.footprint()),0))continue;
         std::pair<std::uint64_t,std::uint64_t> pair{std::min(a.id,b.id),std::max(a.id,b.id)};now.push_back(pair);
         if(std::find(previousPhysicalCollisions_.begin(),previousPhysicalCollisions_.end(),pair)==previousPhysicalCollisions_.end())++physicalCollisionEvents_;

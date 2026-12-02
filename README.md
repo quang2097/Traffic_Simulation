@@ -50,4 +50,4 @@ Native mode does not start a SUMO process. SUMO searches `SUMO_HOME`, `sumo-runt
 
 Use File for opening/saving PNG maps and .nodes networks. Keep their .signals companions together. The common vehicle profiles, independent spawn-node rates, light timings and detector controls work with the active implementation. The toolbar identifies that engine. Model-specific native controls appear only in its own simulation section.
 
-[UI and engine-selection guide](docs/DUAL_ENGINE_UI.md) · [SUMO backend](docs/SUMO_BACKEND.md) · [Earlier native documentation](docs/LEGACY_NATIVE_README.md)
+[UI and engine-selection guide](docs/DUAL_ENGINE_UI.md) · [SUMO backend](docs/SUMO_BACKEND.md) · [Performance benchmarks](docs/PERFORMANCE.md) · [Earlier native documentation](docs/LEGACY_NATIVE_README.md)

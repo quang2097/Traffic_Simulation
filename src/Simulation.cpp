@@ -276,6 +276,9 @@ bool Simulation::feasible(const Footprint& from,const Footprint& to,const Entity
     if(!fitsLaneRoute(from,e) || !fitsLaneRoute(to,e)) return false;
     if(e.changingLanes && !laneChangeAllowed(e.changingFrom,e.changingTo,from.center,to.center,std::hypot(e.length,e.width))) return false;
     if(traffic && (!e.escapingGridlock || e.escapeOverlap) && turnYieldBlocks(from,to,e)) return false;
+    if(!traffic) return true;
+    const double bodyRadius=.5*std::hypot(e.length,e.width);
+    const double travel=length(to.center-from.center);
     auto clear=[&](const Entity& other) {
         if(other.id==e.id) return true;
         if(e.escapeOverlap) return true;
@@ -291,17 +294,19 @@ bool Simulation::feasible(const Footprint& from,const Footprint& to,const Entity
         if(planningSignalBatch_ && planningSignalLight_>=0 && other.signalLight>=0 &&
            geometry::closerThan(sweep,corners({other.signalTarget,other.signalStopHeading,other.length,other.width}),gap+pad+.04)) return false;
         if(sameQueue && other.next<other.path.size() && length(other.signalTarget-other.center)>.25) return true;
-        Vec2 claimForward{std::cos(other.heading),std::sin(other.heading)};
-        auto beforeClaim=from.center-other.center,afterClaim=to.center-other.center;
-        double ahead=beforeClaim.x*claimForward.x+beforeClaim.y*claimForward.y;
-        bool clearingAhead=(ahead>.02 || (std::abs(ahead)<=.02 && e.id<other.id)) &&
-            std::cos(from.heading-other.heading)>.95 &&
-            afterClaim.x*claimForward.x+afterClaim.y*claimForward.y>ahead+1e-10;
         // A following merge must not reserve the leader's escape. Physical
         // body clearance still applies below; only the future claim is ignored.
-        if(!e.escapingGridlock && flow_.sublanes && !clearingAhead && !(e.cooperativeRecovery && !e.laneRoute.empty()) && other.reservesSublaneGap()) for(const auto& piece:other.sublaneReservation)
-            if(piece.end>=other.next && geometry::violatesClearance(sweep,piece.sweep,gap+pad+piece.padding)) return false;
-        double bound=.5*std::hypot(e.length,e.width)+.5*std::hypot(other.length,other.width)+gap+length(to.center-from.center)+pad;
+        if(!e.escapingGridlock && flow_.sublanes && !(e.cooperativeRecovery && !e.laneRoute.empty()) && other.reservesSublaneGap()) {
+            Vec2 claimForward{std::cos(other.heading),std::sin(other.heading)};
+            auto beforeClaim=from.center-other.center,afterClaim=to.center-other.center;
+            double ahead=beforeClaim.x*claimForward.x+beforeClaim.y*claimForward.y;
+            bool clearingAhead=(ahead>.02 || (std::abs(ahead)<=.02 && e.id<other.id)) &&
+                std::cos(from.heading-other.heading)>.95 &&
+                afterClaim.x*claimForward.x+afterClaim.y*claimForward.y>ahead+1e-10;
+            if(!clearingAhead) for(const auto& piece:other.sublaneReservation)
+                if(piece.end>=other.next && geometry::violatesClearance(sweep,piece.sweep,gap+pad+piece.padding)) return false;
+        }
+        double bound=bodyRadius+.5*std::hypot(other.length,other.width)+gap+travel+pad;
         if(length(from.center-other.center)<=bound && geometry::violatesClearance(sweep,corners(other.footprint()),gap+pad) &&
            !geometry::motionClearance(from,to,other.footprint(),gap,e.cooperativeRecovery)) return false;
         if(reservations && !e.escapingGridlock && !other.reservedTurn.empty() &&
@@ -310,25 +315,23 @@ bool Simulation::feasible(const Footprint& from,const Footprint& to,const Entity
            geometry::violatesClearance(sweep,other.reservedApproach,gap+pad+other.turnPadding)) return false;
         return true;
     };
-    if(traffic) {
-        // Small fleets use the serial early-out to avoid scheduling overhead.
-        if(collisionWorkers_>1 && entities_.size()>=32) {
-            std::vector<const Entity*> candidates;
-            for(const auto& other:entities_) if(other.id!=e.id) {
-                double gap=movementGap(e,other);
-                double bound=.5*std::hypot(e.length,e.width)+.5*std::hypot(other.length,other.width)+gap+length(to.center-from.center)+pad;
-                if((planningSignalBatch_ && other.signalLight>=0) || (other.changingLanes && other.laneChangeOrigin) || length(from.center-other.center)<=bound || (flow_.sublanes && other.reservesSublaneGap()) ||
-                   (reservations && (!other.reservedTurn.empty() || !other.reservedApproach.empty()))) candidates.push_back(&other);
-            }
-            if(candidates.size()>=8) {
-                ++parallelCollisionBatches_;
-                return detail::parallelAll(candidates.size(),collisionWorkers_,[&](std::size_t i) { return clear(*candidates[i]); });
-            }
-            for(const auto* other:candidates) if(!clear(*other)) return false;
-            return true;
+    // Small fleets use the serial early-out to avoid scheduling overhead.
+    if(collisionWorkers_>1 && entities_.size()>=32) {
+        std::vector<const Entity*> candidates;
+        for(const auto& other:entities_) if(other.id!=e.id) {
+            double gap=movementGap(e,other);
+            double bound=bodyRadius+.5*std::hypot(other.length,other.width)+gap+travel+pad;
+            if((planningSignalBatch_ && other.signalLight>=0) || (other.changingLanes && other.laneChangeOrigin) || length(from.center-other.center)<=bound || (flow_.sublanes && other.reservesSublaneGap()) ||
+               (reservations && (!other.reservedTurn.empty() || !other.reservedApproach.empty()))) candidates.push_back(&other);
         }
-        for(const auto& other:entities_) if(!clear(other)) return false;
+        if(candidates.size()>=8) {
+            ++parallelCollisionBatches_;
+            return detail::parallelAll(candidates.size(),collisionWorkers_,[&](std::size_t i) { return clear(*candidates[i]); });
+        }
+        for(const auto* other:candidates) if(!clear(*other)) return false;
+        return true;
     }
+    for(const auto& other:entities_) if(!clear(other)) return false;
     return true;
 }
 bool Simulation::blockedByManeuver(const Footprint& from,const Footprint& to,const Entity& e) const {
@@ -1043,19 +1046,20 @@ void Simulation::advance(double dt) {
     for(auto& e:entities_) advanceNetworkStage(e);
     for(std::size_t i=0;i<entities_.size();++i) {
         auto& e=entities_[i]; e.ageSeconds+=dt;
-        if(!e.reversing && length(e.center-before[i])>stoppedSpeedThreshold*dt)
+        const double displacement=length(e.center-before[i]);
+        if(!e.reversing && displacement>stoppedSpeedThreshold*dt)
             e.movingSinceRefresh+=dt;
         // Actual displacement also handles blocked/reversing vehicles and every
         // early-continue above, rather than trusting the requested speed.
-        if(length(e.center-before[i])<=stoppedSpeedThreshold*dt) {
+        if(displacement<=stoppedSpeedThreshold*dt) {
             e.stoppedSeconds+=dt; e.currentStopSeconds+=dt;
             e.longestStopSeconds=std::max(e.longestStopSeconds,e.currentStopSeconds);
         } else e.currentStopSeconds=0;
         // The deletion policy uses a tighter threshold than telemetry, so a
         // deliberately slow vehicle is not classified as a stuck blocker.
-        if(length(e.center-before[i])<=.01*dt) e.stuckSeconds+=dt;
+        if(displacement<=.01*dt) e.stuckSeconds+=dt;
         else e.stuckSeconds=0;
-        if(e.inOpenJunction && length(e.center-before[i])<=stoppedSpeedThreshold*dt)
+        if(e.inOpenJunction && displacement<=stoppedSpeedThreshold*dt)
             e.junctionStationarySeconds+=dt;
         else e.junctionStationarySeconds=0;
     }
