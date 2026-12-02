@@ -27,8 +27,8 @@ void SimulationView::stopPolicy(){
 }
 void SimulationView::pollPolicy(){
     // Preserve region settings by stable signal ID, including after reordering.
-    auto defaults=defaultSignalRegions(lights_);for(auto& region:defaults){auto old=std::find_if(policyRegions_.begin(),policyRegions_.end(),[&](const auto& r){return r.lightId==region.lightId;});if(old!=policyRegions_.end())region=*old;}policyRegions_=std::move(defaults);
-    policyObservation_=observeSignals(lights_,simulation_.entities(),policyRegions_);
+    auto defaults=defaultSignalRegions(lights_);for(auto& region:defaults){auto old=std::find_if(policyRegions_.begin(),policyRegions_.end(),[&](const auto& r){return r.lightId==region.lightId;});auto light=std::find_if(lights_.begin(),lights_.end(),[&](const auto& l){return l.id==region.lightId;});if(old!=policyRegions_.end() && (light->trJunction<0 || policyTiming_.active() || policyHoldEnabled_ || trainingRecorder_.active()))region=*old;}policyRegions_=std::move(defaults);
+    if(workspace_==6 || policyHoldEnabled_ || policyTiming_.active())policyObservation_=observeSignals(lights_,simulation_.entities(),policyRegions_);
     PolicyReply reply;
     if(policyRuntime_.poll(reply)){
         if(reply.kind==PolicyReply::Ready){policyAlgorithm_=reply.message;policyStatus_="Loaded "+reply.message+" policy. Assign groups and enable control.";}
@@ -110,7 +110,8 @@ void SimulationView::policyPanel(){
     ImGui::SetNextItemWidth(-1);if(ImGui::SliderFloat("##policy_clearance",&clearance,.5f,10,"All-red clearance: %.1f s") && std::isfinite(clearance))policyClearance_=std::clamp(clearance,.5f,10.f);
     ImGui::EndDisabled();
     bool enabled=std::all_of(lights_.begin(),lights_.end(),[](const auto& light){return light.enabled;});
-    bool ready=policyRuntime_.loaded() && !policyRuntime_.busy() && !holdTiming_.active() && lights_.size()<=4 && enabled && policyObservation_.mask[0]>0 && policyObservation_.mask[1]>0 && engineReady_;
+    bool twoGroups=std::all_of(policyRegions_.begin(),policyRegions_.end(),[](const auto& r){return r.group<2;});
+    bool ready=twoGroups && policyRuntime_.loaded() && !policyRuntime_.busy() && !holdTiming_.active() && lights_.size()<=4 && enabled && policyObservation_.mask[0]>0 && policyObservation_.mask[1]>0 && engineReady_;
     if(!policyTiming_.active() && !policyHoldEnabled_){
         ImGui::BeginDisabled(!ready);if(ImGui::Button("Enable policy control",ImVec2(-1,0))){try{if(policyRuntime_.trainingSchema()){holdTiming_.begin(lights_,policyRegions_,simulation_.seconds(),trainingMaxRed_,trainingTr_,trainingYellow_,trainingMinGreen_);policyHoldEnabled_=true;updateTraining();}else policyTiming_.begin(lights_,policyRegions_,simulation_.seconds(),policyYellow_,policyClearance_);simulation_.setTrafficLights(lights_);++policyEpoch_;policyNextDecision_=simulation_.seconds();policyStatus_="Policy enabled. Press Play to advance the simulation.";}catch(const std::exception& error){stopPolicy();policyStatus_=error.what();}}ImGui::EndDisabled();
         if(lights_.size()>4)ImGui::TextWrapped("Policy control supports at most four physical lights across two groups.");

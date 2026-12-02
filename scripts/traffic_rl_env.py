@@ -1,4 +1,4 @@
-"""Synchronous two-agent Native environment; no external gym dependency."""
+"""Synchronous Native environment for up to 64 groups; no gym dependency."""
 import json
 import subprocess
 from pathlib import Path
@@ -6,10 +6,10 @@ import numpy as np
 
 
 class TrafficLightEnv:
-    """Observation (2,14), per-group rewards (2,), global action 0/1/2.
+    """Observation (N,14), rewards (N,), actions 0..N-1 or N to hold.
 
-    0 requests group 1 green; 1 requests group 2 green; 2 holds the current
-    allocation. Yellow, the final all-red Tr and maximum red override actions.
+    Group indices request green; N holds the current allocation. For two
+    groups this preserves actions 0/1/2. Yellow and full Tr govern switches.
     reset/step use a live simulator, suitable for on-policy data collection.
     """
     def __init__(self, map_path, nodes_path, signals_path, output="build/training-data", **settings):
@@ -46,19 +46,28 @@ class TrafficLightEnv:
         if isinstance(action, (list, tuple, np.ndarray)):
             # For independent agents: 0=hold, 1=request my group's green.
             requests = np.asarray(action)
-            if requests.shape != (2,) or not np.isin(requests, [0, 1]).all():
-                raise ValueError("Expected two hold/request actions")
+            count = len(self.last["observation"])
+            if requests.shape != (count,) or not np.isin(requests, [0, 1]).all():
+                raise ValueError(f"Expected {count} hold/request actions")
+            active = self.last.get("active_groups", list(range(count)))
+            if any(requests[g] for g in range(count) if g not in active):
+                raise ValueError("Cannot request an empty group")
             agent_actions = [int(value) for value in requests]
             if requests.sum() == 0:
-                action = 2
+                action = count
             elif requests.sum() == 1:
                 action = int(requests.argmax())
             else:
                 phases = np.asarray(self.last["observation"])[:, 4]
                 green = np.flatnonzero(phases == 2)
-                action = 1 - int(green[0]) if len(green) else 0
-        if not isinstance(action, (int, np.integer)) or action not in (0, 1, 2):
-            raise ValueError("Action must be 0, 1, or 2")
+                candidates = [g for g in active if requests[g] and (not len(green) or g != int(green[0]))]
+                # Oldest red requested group wins; ties use group order.
+                ages = np.asarray(self.last["observation"])[:, 6]
+                action = max(candidates, key=lambda g: ages[g]) if candidates else count
+        count = len(self.last["observation"])
+        active = self.last.get("active_groups", list(range(count)))
+        if not isinstance(action, (int, np.integer)) or (action != count and action not in active):
+            raise ValueError(f"Request an occupied group index, or {count} to hold")
         suffix = "" if agent_actions is None else " " + " ".join(map(str, agent_actions))
         result = self._call(f"STEP {action}" + suffix)
         return (np.asarray(result["observation"], dtype=np.float32), np.asarray(result["rewards"], dtype=np.float32), bool(result["done"]), False, result)

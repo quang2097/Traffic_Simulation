@@ -16,15 +16,19 @@ std::vector<Vec2> clip(std::vector<Vec2> points,int axis,double bound,bool upper
 double offsetFor(double cycle,double phase,double now){double offset=std::fmod(phase-now,cycle);return offset<0?offset+cycle:offset;}
 }
 std::vector<SignalRegion> defaultSignalRegions(const std::vector<TrafficLight>& lights){
-    std::vector<SignalRegion> result;for(const auto& light:lights){auto d=light.controlledDirection();result.push_back({light.id,std::abs(d.x)>=std::abs(d.y)?0:1,30,0});}
+    std::vector<SignalRegion> result;for(const auto& light:lights){auto d=light.controlledDirection();result.push_back({light.id,light.trJunction>=0?light.trGroup:std::abs(d.x)>=std::abs(d.y)?0:1,30,0});}
     std::sort(result.begin(),result.end(),[](auto a,auto b){return a.lightId<b.lightId;});return result;
 }
+int signalGroupCount(const std::vector<SignalRegion>& regions){int count=2;for(const auto& r:regions){if(r.group<0 || r.group>=maximumSignalGroups)throw std::invalid_argument("Signal group must be 1-64");count=std::max(count,r.group+1);}return count;}
 SignalObservation observeSignals(const std::vector<TrafficLight>& lights,const std::vector<Entity>& vehicles,const std::vector<SignalRegion>& regions){
-    SignalObservation result;std::array<double,2> total{},occupied{};
+    auto all=observeSignalGroups(lights,vehicles,regions);SignalObservation result;for(int g=0;g<2;++g){result.density[g]=all.density[g];result.mask[g]=all.mask[g];}result.regions=std::move(all.regions);return result;
+}
+GroupSignalObservation observeSignalGroups(const std::vector<TrafficLight>& lights,const std::vector<Entity>& vehicles,const std::vector<SignalRegion>& regions){
+    int count=signalGroupCount(regions);GroupSignalObservation result;result.density.resize(count);result.mask.resize(count);std::vector<double> total(count),occupied(count);
     for(const auto& region:regions){
         auto found=std::find_if(lights.begin(),lights.end(),[&](const auto& l){return l.id==region.lightId;});
         if(found==lights.end() || !found->enabled)continue;
-        if(region.group<0 || region.group>=2 || !std::isfinite(region.depth) || region.depth<=0 || !std::isfinite(region.width) || region.width<0)throw std::invalid_argument("Invalid signal observation region");
+        if(!std::isfinite(region.depth) || region.depth<=0 || !std::isfinite(region.width) || region.width<0)throw std::invalid_argument("Invalid signal observation region");
         const auto& light=*found;auto forward=light.controlledDirection();Vec2 side{-forward.y,forward.x},middle=(light.a+light.b)*.5;
         double width=region.width>0?region.width:length(light.b-light.a);if(width<=0)throw std::invalid_argument("A signal region needs positive width");
         SignalDensity density;density.lightId=light.id;density.group=region.group;density.area=width*region.depth;
@@ -41,7 +45,7 @@ SignalObservation observeSignals(const std::vector<TrafficLight>& lights,const s
         density.occupiedArea=std::min(density.area,density.occupiedArea);density.density=density.occupiedArea/density.area;
         total[region.group]+=density.area;occupied[region.group]+=density.occupiedArea;result.regions.push_back(std::move(density));
     }
-    for(int group=0;group<2;++group)if(total[group]>0){result.mask[group]=1;result.density[group]=std::clamp(occupied[group]/total[group],0.,1.);}
+    for(int group=0;group<count;++group)if(total[group]>0){result.mask[group]=1;result.density[group]=std::clamp(occupied[group]/total[group],0.,1.);}
     return result;
 }
 void SignalTimingController::begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double yellow,double clearance){

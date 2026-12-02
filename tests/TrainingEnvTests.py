@@ -12,6 +12,35 @@ from traffic_rl_env import TrafficLightEnv
 
 
 class TrainingEnvTests(unittest.TestCase):
+    def test_four_and_maximum_groups_and_mixed_append(self):
+        fixture = ROOT / "tests/fixtures/directional-signals"
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary) / "mixed"
+            self.run_episode(output)  # Existing schema-2 run.
+            many = ROOT / "tests/fixtures/signal-compliance"
+            for layout, count in [("0,1,2,3", 4), ("0,21,42,63", 64)]:
+                with TrafficLightEnv(many / "custom-map3.png", many / "seven-lane-routing4.nodes", many / "seven-lane-routing4.nodes.signals", output,
+                                     groups=layout, duration=12, decision_interval=1, max_red=120, tr=2, yellow=1,
+                                     min_green=1, min_rate=.02, max_rate=.1) as env:
+                    observation, info = env.reset(seed=73)
+                    self.assertEqual(observation.shape, (count, 14))
+                    self.assertEqual(info["group_count"], count)
+                    done = False
+                    saw_last_green = False
+                    while not done:
+                        requests = [0] * count
+                        requests[-1] = 1
+                        observation, rewards, done, _, info = env.step(requests)
+                        self.assertEqual(rewards.shape, (count,))
+                        self.assertLessEqual((observation[:, 4] == 2).sum(), 1)
+                        saw_last_green |= observation[-1, 4] == 2
+                    self.assertTrue(saw_last_green)
+                records = [json.loads(line) for line in (output / "transitions.jsonl").read_text().splitlines()]
+                self.assertEqual(records[-1]["schema"], 3)
+                self.assertEqual(len(records[-1]["observation"]), count * 14)
+                self.assertEqual(len(records[-1]["agent_actions"]), count)
+                self.assertEqual(records[-1]["action"], count - 1)
+
     def test_partial_reset_and_close_finish_episode_boundaries(self):
         fixture = ROOT / "tests/fixtures/directional-signals"
         with tempfile.TemporaryDirectory() as temporary:

@@ -144,6 +144,12 @@ struct SimulationViewTestAccess {
         for(int step=0;step<50;++step)view.advanceTick(.1);view.stopTraining();render(view);
         auto appended=read(combined);require(secondDirectory!=directory && appended.size()>before.size() && appended.substr(0,before.size())==before,"Training UI append overwrote the existing dataset");
         require(read(std::filesystem::u8path(directory)/"transitions.jsonl")==original && appended.find("\"seed\":72")!=std::string::npos,"Training UI append lost per-run identity or modified old records");
+        for(std::size_t i=0;i<view.lights_.size();++i){view.lights_[i].trJunction=0;view.lights_[i].trGroup=static_cast<int>(i);}
+        view.simulation_.setTrafficLights(view.lights_);view.startTraining();view.simulationDisplay_=false;
+        auto hiddenStart=view.simulation_.seconds();render(view,.1);require(view.simulation_.seconds()>hiddenStart,"Hidden training display stopped physics");
+        require(view.trainingSnapshot().groups.size()==view.lights_.size() && view.holdTiming_.groups().size()==view.lights_.size(),"Training UI collapsed configured groups");
+        view.stopTraining();view.simulationDisplay_=true;render(view);
+        require(read(combined).find("\"schema\":3")!=std::string::npos,"Multi-group UI recording did not append alongside old two-group data");
     }
     static void policySelection(SimulationView& view,const char* python,const char* weights){
         view.workspace_=6;view.running_=false;view.policyRuntime_.load(python,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",weights,"Auto");
@@ -220,6 +226,11 @@ struct SimulationViewTestAccess {
         require(view.elapsed_>.5,"Simulation clock did not advance");
         require(view.spawned_>0,"Selected engine did not spawn vehicles");
         require((view.sumo_!=nullptr)==(view.engine_==SimulationEngine::Sumo),"Engine selection did not attach the right controller");
+        auto time=view.simulation_.seconds();auto visibleVertices=ImGui::GetDrawData()->TotalVtxCount;view.simulationDisplay_=false;
+        for(int frame=0;frame<5;++frame)render(view,.1);
+        require(view.simulation_.seconds()>time && view.running_,"Hiding the simulation display paused or reset the simulation");
+        require(ImGui::GetDrawData()->TotalVtxCount<visibleVertices,"Hidden display still rendered the simulation canvas");
+        time=view.simulation_.seconds();view.simulationDisplay_=true;render(view,.1);require(view.simulation_.seconds()>time,"Restoring display stopped physics");
     }
     static void switching(SimulationView& view){
         auto tiles=view.source_.tiles;auto nodes=view.graph_.nodes.size(),roads=view.graph_.connections.size();auto speed=view.profiles_[2].motion.speedMean;

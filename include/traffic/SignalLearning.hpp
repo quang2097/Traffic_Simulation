@@ -20,6 +20,9 @@ struct SignalObservation {
     std::vector<SignalDensity> regions;
 };
 std::vector<SignalRegion> defaultSignalRegions(const std::vector<TrafficLight>& lights);
+int signalGroupCount(const std::vector<SignalRegion>& regions);
+struct GroupSignalObservation {std::vector<double> density,mask;std::vector<SignalDensity> regions;};
+GroupSignalObservation observeSignalGroups(const std::vector<TrafficLight>& lights,const std::vector<Entity>& vehicles,const std::vector<SignalRegion>& regions);
 SignalObservation observeSignals(const std::vector<TrafficLight>& lights,const std::vector<Entity>& vehicles,const std::vector<SignalRegion>& regions);
 
 // Two agents choose green durations. A common cycle supplies yellow and

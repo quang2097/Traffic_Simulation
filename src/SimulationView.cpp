@@ -200,7 +200,7 @@ void SimulationView::advanceTick(double seconds) {
         if(trainingRecorder_.active() && simulation_.seconds()+1e-9>=trainingNextDecision_){
             auto next=trainingSnapshot();if(next.time>trainingPrevious_.time+1e-9)trainingRecorder_.transition(trainingPrevious_,trainingAction_,next,false,trainingForced_);
             trainingPrevious_=next;trainingForced_=false;
-            if(trainingRandomActions_){int draw=std::uniform_int_distribution<int>(0,9)(trainingRandom_);trainingAction_=draw<6?-1:draw<8?0:1;}
+            if(trainingRandomActions_){int draw=std::uniform_int_distribution<int>(0,9)(trainingRandom_);const auto& groups=holdTiming_.groups();trainingAction_=draw<6?-1:groups[std::uniform_int_distribution<std::size_t>(0,groups.size()-1)(trainingRandom_)];}
             holdTiming_.request(trainingAction_);trainingNextDecision_=simulation_.seconds()+trainingDecisionInterval_;
         }
         if(holdTiming_.update(lights_,simulation_.seconds()))simulation_.setTrafficLights(lights_);trainingForced_=trainingForced_ || holdTiming_.forced();
@@ -283,6 +283,7 @@ void SimulationView::frame(double realSeconds) {
     ImGui::SameLine(); if(ImGui::Button("Fit view")) { mapZoom_=1; mapPan_={}; }
     ImGui::SameLine();ImGui::TextDisabled("%s | %.1f s",engine_==SimulationEngine::Native?"Native":"SUMO",elapsed_);
     ImGui::SameLine();if(ImGui::Button("User manual (F1)"))manualOpen_=true;
+    ImGui::SameLine();ImGui::Checkbox("Simulation display",&simulationDisplay_);
     ImGui::Separator();
     const float panelHeight=std::max(100.f,ImGui::GetContentRegionAvail().y-28);
     ImGui::BeginChild("Controls",ImVec2(350,panelHeight),ImGuiChildFlags_Borders);
@@ -320,8 +321,8 @@ void SimulationView::frame(double realSeconds) {
     if(editorMode_==7) ImGui::TextColored(ImVec4(.3f,.9f,1,1),"Permissive light: click %s %s",linkedStage_==0?"stop-line":"allowed-exit",linePending_?"end":"start");
     if(editorMode_==8) ImGui::TextColored(ImVec4(1,.7f,.3f,1),"Queue detector for L%d: click %s (Esc cancels)",linkedLight_,linePending_?"end":"start");
     }
-    canvas();
-    if(showInspector_) {
+    if(simulationDisplay_)canvas();else{ImGui::TextWrapped("Simulation display is off. Physics, signal control, statistics and recording continue. Turn Simulation display on to resume drawing.");ImGui::Dummy(ImVec2(0,120));}
+    if(showInspector_ && simulationDisplay_) {
         ImGui::BeginChild("Inspector",ImVec2(0,inspectorHeight),ImGuiChildFlags_Borders);inspector();ImGui::EndChild();
     }
     ImGui::EndChild();

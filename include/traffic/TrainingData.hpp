@@ -13,10 +13,10 @@ struct QueueFeatures {
     WaitSummary wait;
 };
 struct WaitEpisode {std::uint64_t episode=0,vehicle=0,light=0;int group=0,bursts=0;double firstStop=0,end=0,wait=0;std::string outcome;};
-struct TrainingSnapshot {double time=0,totalWait=0;std::array<double,2> totalWaitByGroup{};std::array<QueueFeatures,2> groups;std::map<std::uint64_t,QueueFeatures> lights;};
+struct TrainingSnapshot {double time=0,totalWait=0;std::vector<double> totalWaitByGroup=std::vector<double>(2);std::vector<QueueFeatures> groups=std::vector<QueueFeatures>(2);std::map<std::uint64_t,QueueFeatures> lights;};
 const char* queueCategoryName(int category);
 constexpr int trainingFeatureCount=14;
-std::array<double,trainingFeatureCount*2> trainingFeatures(const TrainingSnapshot& snapshot);
+std::vector<double> trainingFeatures(const TrainingSnapshot& snapshot);
 class SignalWaitTracker {
 public:
     void reset();
@@ -33,7 +33,7 @@ private:
     TrainingSnapshot snapshot_;
     double previousTime_=0,totalWait_=0;
     bool initialized_=false;
-    std::array<double,2> waitByGroup_{};
+    std::vector<double> waitByGroup_=std::vector<double>(2);
     std::uint64_t nextEpisode_=1;
 };
 // Hold a green indefinitely until requested otherwise or a red deadline wins.
@@ -43,7 +43,8 @@ class HoldSignalController {
 public:
     void begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double maxRed=60,double tr=8,double yellow=3,double minGreen=5);
     bool update(std::vector<TrafficLight>& lights,double now);
-    void request(int group); // -1 = hold, 0/1 = request that group's green.
+    void request(int group); // -1 = hold; otherwise request an occupied group.
+    const std::vector<int>& groups() const {return groups_;}
     void stop(std::vector<TrafficLight>& lights);
     bool active() const {return active_;}
     int greenGroup() const {return stage_==0?current_:-1;}
@@ -53,7 +54,8 @@ private:
     std::vector<TrafficLight> original_;
     std::vector<SignalRegion> regions_;
     double maxRed_=60,tr_=8,yellow_=3,minGreen_=5,stageStart_=0,greenStart_=0,lastNow_=0;
-    std::array<double,2> redSince_{},deadline_{-1,-1};
+    std::vector<double> redSince_,deadline_;
+    std::vector<int> groups_;
     int stage_=2,current_=0,target_=0,requested_=-1;
     bool active_=false,forced_=false;
     void paint(std::vector<TrafficLight>& lights,double now);
@@ -77,16 +79,16 @@ private:
 };
 class TrainingRecorder {
 public:
-    void open(const std::string& directory,std::uint32_t seed,const QueueConfig& queue,const DemandConfig& demand,double maxRed,double tr,double yellow,double clearance);
+    void open(const std::string& directory,std::uint32_t seed,const QueueConfig& queue,const DemandConfig& demand,double maxRed,double tr,double yellow,double clearance,int groupCount=2);
     void sample(const TrainingSnapshot& snapshot);
     void waits(const std::vector<WaitEpisode>& episodes);
     void demand(const std::vector<DemandEvent>& events);
     void spawn(double now,int node,double rate,bool inserted);
-    void transition(const TrainingSnapshot& state,int requested,const TrainingSnapshot& next,bool done,bool forced,std::array<int,2> agentActions={-1,-1});
+    void transition(const TrainingSnapshot& state,int requested,const TrainingSnapshot& next,bool done,bool forced,std::vector<int> agentActions={});
     void close();
     bool active() const {return groups_.is_open();}
     const std::string& directory() const {return directory_;}
 private:
-    std::string directory_;std::ofstream groups_,lights_,waits_,rates_,spawns_,transitions_;std::uint32_t seed_=0;
+    std::string directory_;std::ofstream groups_,lights_,waits_,rates_,spawns_,transitions_;std::uint32_t seed_=0;int groupCount_=2;
 };
 }

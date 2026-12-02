@@ -77,6 +77,7 @@ private:
     std::string policyStatus_="Load an exported policy to control two synchronized signal groups.",policyAlgorithm_;
     const char* editorActionLabel() const;
     void canvas();
+    bool simulationDisplay_=true;
     void inspector();
     void deleteSelectedVehicle();
     void refreshMap(bool pauseTraffic,bool importSignals=false);
