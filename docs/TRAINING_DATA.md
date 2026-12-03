@@ -1,14 +1,18 @@
 # Queue and wait data for traffic-light reinforcement learning
 
-Use **Training data** in `build/traffic_training_ui.exe` to collect from a map you design. For many episodes without rendering, use `build/traffic_training.exe`. For agent-controlled rollouts, use `scripts/traffic_rl_env.py`.
+**New default:** schema 5 uses five queue-class/controller features per group, including a configurable **Tg (5 s)** countdown before yellow. Use the [practical RL guide](PRACTICAL_RL.md) for recording, CQL/Double-DQN training, live fine-tuning, export and evaluation. The 14-feature traffic-v2 contract below is retained as an explicit legacy format.
 
-This adds data collection and a live environment, not a trainer or trained policy weights.
+Use **Training data** in `build/traffic_classification.exe` to collect from a map you design. For many episodes without rendering, use `build/traffic_training.exe`. For agent-controlled rollouts, use `scripts/traffic_rl_env.py`.
+
+Stage 1 CQL excludes `forced_switch: true` rows before normalization and learning, while raw records preserve them for auditing. Camera presets support 25 m (10/20 m class cutoffs) and 50 m (15/35 m), synchronized in metadata, camera CSV and named signal fields. Match the configured range to your physical ROI.
+
+The practical workflow includes a trainer and model export; no traffic performance is assumed until held-out evaluation.
 
 ## Record from the app
 
 1. Load/design a map, mark spawn nodes and destinations, and assign every lane's exits. Assign your physical lights and lane timers to up to 64 synchronized control groups. Saved linked groups are used automatically; camera group assignments can be edited in Training data.
 2. Open **Training data**. Set the camera's maximum upstream range and the short/moderate queue cutoffs in metres. Set each light's group; camera width follows the stop line unless a custom region width was configured in RL controller.
-3. Set the maximum red hold, yellow time, final all-red **Tr**, minimum green and decision interval.
+3. Set the maximum red hold, green countdown **Tg**, yellow time, final all-red **Tr**, minimum green and decision interval.
 4. Configure independent random spawn rates: seed, minimum/maximum vehicles per second, rate-change intervals, and quiet-period probability.
 5. Select your dataset folder. Leave **Append to existing dataset** enabled to add runs, or disable it to require a new empty folder. Click **Start recording and run**. This resets vehicles to the selected seed. Each run gets a unique subfolder containing its original CSVs, transitions and scenario snapshots.
 6. **Stop and finish dataset** finalizes the terminal transition, marks uncrossed waits as censored, and restores manual light timings and the original node spawn rates. A map/network/engine reset or closing the app also finishes the current run.
@@ -19,7 +23,7 @@ Random hold/switch exploration generates actions without requiring trained weigh
 
 Select the same dataset folder each time and enable **Append to existing dataset**. **Stop and finish dataset** finalizes the episode and adds its records to `<dataset>/transitions.jsonl`. Closing/resetting the app also finalizes an active run. The combined file is published only after the run finishes; the run's own files are written during recording.
 
-Each new combined record has a `session_id` matching its run subfolder. Simulation times, vehicle IDs and wait-episode IDs remain local to that run. Terminal `done` records preserve episode boundaries. Two-group runs retain schema 2 and 28 features. Larger runs use schema 3 with `group_count`, `14 * group_count` observation values, and one reward/agent-action per group. Each record identifies its dimensions, so two-group and larger runs can share the append file; filter or pad them appropriately in your trainer. Read the **root combined file once** when training; also recursively reading the run files would duplicate those records. Look up each run's `metadata.json`, CSVs and map/network snapshots in its `session_id` folder.
+Each new combined record has a `session_id` matching its run subfolder. Simulation times, vehicle IDs and wait-episode IDs remain local to that run. Terminal `done` records preserve episode boundaries. Practical runs use schema 5 with `5 * group_count` features and masks. With practical mode disabled, two-group runs retain schema 2 and 28 features, while larger legacy runs use schema 3 with `group_count`, `14 * group_count` observation values, and one reward/agent-action per group. Each record identifies its dimensions, so two-group and larger runs can share the append file; filter or pad them appropriately in your trainer. Read the **root combined file once** when training; also recursively reading the run files would duplicate those records. Look up each run's `metadata.json`, CSVs and map/network snapshots in its `session_id` folder.
 
 An existing single-run folder can also be selected: its transition bytes and metadata are preserved, and new run folders are added beneath it. Original legacy combined rows may lack `session_id`; newly appended rows have it. If an older dataset has only episode subfolders, their finished transitions are included when its combined file is first created. Do not manually delete the combined file to add runs; choose that same folder and append.
 
@@ -27,26 +31,27 @@ Only one recorder can publish to a dataset at once. Incompatible, incomplete or 
 
 ## Hold, forced switch, and Tr
 
-The hold controller does not run a repeating green-duration cycle. The model can continue holding the current allocation. Requesting another occupied group starts a switch once minimum green is satisfied. The red-age threshold prioritizes the group that has waited longest, even if actions keep requesting hold/current green. With many groups, minimum green, yellow and full Tr still complete before the next green; an infeasible maximum-red target cannot truncate them.
+The hold controller does not run a repeating green-duration cycle. The model can continue holding the current allocation. Requesting another occupied group starts the committed green Tg countdown once minimum green is satisfied; yellow follows Tg. The red-age threshold prioritizes the group that has waited longest, even if actions keep requesting hold/current green. With many groups, minimum green, yellow and full Tr still complete before the next green; an infeasible maximum-red target cannot truncate them.
 
 ```mermaid
 flowchart LR
-    A[Current group green / other group red] -->|Request or maximum red reached| B[Current group yellow]
+    A[Current group green / other group red] -->|Request or maximum red reached| TG[Remain green for Tg]
+    TG --> B[Current group yellow]
     B --> C[Both groups red for the full Tr]
     C --> D[Waiting group green]
 ```
 
 **Tr is the final all-red clearance at the end of the waiting group's red phase.** It starts after the previous green group's yellow finishes. No request can cancel or restart an in-progress yellow/Tr transition. After Tr completes, the waiting group receives green. Both physical lights belonging to a group always receive the same held phase.
 
-The maximum-red setting is the threshold to *begin* the forced switch, not a promise to release the red at that exact instant. Red can therefore last up to that threshold plus yellow plus Tr, rounded up by the physics step. The controller requires `maximum red >= Tr + minimum green` so mandatory clearance and minimum service fit together. Boundaries are processed in simulation time; a step spanning a boundary can lengthen clearance but cannot shorten Tr. Pausing does not advance timers.
+The maximum-red setting is the threshold to *begin* the forced switch, not a promise to release the red at that exact instant. Red can therefore last up to that threshold plus Tg plus yellow plus Tr, rounded up by the physics step. The controller requires `maximum red >= Tr + minimum green` so mandatory clearance and minimum service fit together. Boundaries are processed in simulation time; a step spanning a boundary can lengthen clearance but cannot shorten Tr. Pausing does not advance timers.
 
-Defaults: maximum red 60 s, yellow 3 s, Tr 8 s, minimum green 5 s, decision interval 5 s. All are configurable. Existing IN/OUT directions and permissive exit rules are preserved. Existing permissive red-turn vehicles may still use their allowed exits; normal vehicle conflict checks continue to apply.
+Defaults: maximum red 60 s, Tg 5 s, yellow 3 s, Tr 8 s, minimum green 5 s, decision interval 1 s. All are configurable. Existing IN/OUT directions and permissive exit rules are preserved. Existing permissive red-turn vehicles may still use their allowed exits; normal vehicle conflict checks continue to apply.
 
 The older density-v1 green-duration controller remains available for existing weights. The queue/wait environment uses the new hold/request contract.
 
 ## Camera-limited queues
 
-Only OUT-direction traffic in the upstream camera corridor is considered. The maximum range is configurable (default 80 m); bodies entirely outside it are not observed. A partially visible body at the camera edge is included and queue extent is capped at the camera range.
+Only OUT-direction traffic in the upstream camera corridor is considered. The maximum range is configurable (default 50 m in practical app/batch recording); bodies entirely outside it are not observed. A partially visible body at the camera edge is included and queue extent is capped at the camera range.
 
 The queue is the tracked waiting cohort, including vehicles rolling forward after an earlier stop until they clear the line. Length is the distance from the stop line to the furthest visible rear of that cohort. The camera-limit flag means a tracked rear touches the observation limit; it is not a claim that the entire real queue is visible. A queue beyond the camera limit cannot be distinguished from another longer queue through these observations.
 
@@ -101,7 +106,7 @@ The seed controls demand, vehicle sampling and exploration in a repeatable run. 
 
 Machine-readable groups are 0 and 1; the app labels these group 1 and group 2. Signal IDs are stable identities, not the zero-based `L` selection index.
 
-Random exploration data are rollouts, not expert actions. The default reward is **negative additional signal-wait seconds during that step**, with one reward per group and a global summed reward. Camera-invisible waits do not enter that reward. Arrival counts and spawn request/insertion counts are exposed by the live environment for experiments that need a different objective. No claim is made that this particular reward is sufficient for every traffic-control task.
+Random exploration data are rollouts, not expert actions. The legacy reward is **negative additional signal-wait seconds during that step**; the practical reward instead integrates camera-visible stopped counts and charges a configurable actual-switch penalty, with one reward per group and a global summed reward. Camera-invisible waits do not enter that reward. Arrival counts and spawn request/insertion counts are exposed by the live environment for experiments that need a different objective. No claim is made that this particular reward is sufficient for every traffic-control task.
 
 ## Generate many episodes without the UI
 
@@ -112,11 +117,11 @@ Random exploration data are rollouts, not expert actions. The default reward is 
   --signals "path\map.png.signals" `
   --output "build\training-data\experiment-01" `
   --episodes 100 --duration 600 --seed 42 `
-  --camera-range 80 --short-limit 20 --moderate-limit 60 `
-  --max-red 60 --tr 8 --yellow 3 --min-green 5 `
+  --camera-range 50 --short-limit 20 --moderate-limit 40 `
+  --max-red 60 --tg 5 --tr 8 --yellow 3 --min-green 5 `
   --min-rate 0.02 --max-rate 1.5 `
   --rate-change-min 10 --rate-change-max 40 --zero-probability 0.15 `
-  --decision-interval 5 --max-vehicles 500 --meters-per-pixel 1
+  --decision-interval 1 --max-vehicles 500 --meters-per-pixel 1
 ```
 
 Save the PNG/network/signals before starting this process. Native execution is headless and does not alter those inputs. Reusing `--output` appends to its combined `transitions.jsonl` by default, even across process restarts. Every episode gets a unique folder, including repeated seeds. Use `--append false` to require an empty output folder at the start of a batch; later episodes in that batch still join the same dataset. The Python adapter accepts `append=False` for the same behavior. For custom group membership, supply `--groups 0,1,1` with one value per signal sorted by stable ID. Group values may range from 0 to 63. Saved linked group assignments are used by default; unlinked horizontal/vertical OUT approaches fall back to groups 0/1. For maps at another physical scale, set `--meters-per-pixel` to their actual scale.
@@ -133,25 +138,26 @@ from traffic_rl_env import TrafficLightEnv
 with TrafficLightEnv(
     "path/map.png", "path/network.nodes", "path/map.png.signals",
     output="build/training-data/agent-run",
-    duration=600, decision_interval=5, camera_range=80,
-    max_red=60, tr=8, yellow=3, min_green=5,
+    duration=600, decision_interval=1, camera_range=50,
+    max_red=60, tg=5, tr=8, yellow=3, min_green=5,
     min_rate=0.02, max_rate=1.5,
 ) as env:
-    observations, info = env.reset(seed=42)  # float32 [N,14]
+    observations, info = env.reset(seed=42)  # float32 [N,8]
     done = False
     while not done:
         requests = trained_or_exploring_agents(observations)  # [0/1, 0/1]
-        observations, rewards, done, truncated, info = env.step(requests)
+        observations, rewards, terminated, truncated, info = env.step(requests)
+        done = terminated or truncated
         # rewards: float32 [2]; store this transition in your trainer.
 ```
 
-This adapter does not depend on Gym and does not claim a framework-specific multi-agent API. Connect its reset/step calls to the trainer you choose. Observations have shape `[N,14]` and rewards `[N]`, where N is the highest configured group index plus one (at least two for backward compatibility). Sparse group slots remain empty; `active_groups` in the response lists the valid requests. Flatten to `14*N` values when a centralized state is needed. The live process automatically records its transitions too.
+This adapter does not depend on Gym and does not claim a framework-specific multi-agent API. Connect its reset/step calls to the trainer you choose. Practical observations have shape `[N,8]` (legacy `[N,14]`) and rewards `[N]`, where N is the highest configured group index plus one (at least two for backward compatibility). Sparse group slots remain empty; `active_groups` in the response lists the valid requests. Flatten to `8*N` values (legacy `14*N`) when a centralized state is needed. The live process automatically records its transitions too.
 
 Per-agent actions are **0 = hold**, **1 = request my group's green**. If multiple agents request, the oldest-red requested non-green group wins; group order breaks ties. The controller still enforces minimum green, maximum red and non-cancellable yellow/Tr. All original agent requests and the selected global action are exported. Alternatively pass a single global action: **0..N-1 = request that occupied group**, **N = hold**. Two-group runs retain the original 0/1/2 action codes.
 
-Every step advances the requested decision interval, shortened at episode end. `info` includes time, forced-switch status, completed arrivals, active vehicles, requested/inserted spawn counts, and dataset directory. Reset creates a new simulator/episode; ending or resetting censors visits that did not cross.
+Practical steps advance at least the decision interval and coalesce committed Tg/yellow/Tr/minimum-service periods, shortened at episode end. Legacy mode keeps fixed-interval steps. `info` includes time, forced-switch status, completed arrivals, active vehicles, requested/inserted spawn counts, and dataset directory. Reset creates a new simulator/episode; ending or resetting censors visits that did not cross.
 
-## Traffic-v2 policy observation/export contract
+## Legacy traffic-v2 policy observation/export contract
 
 There are 14 raw features per agent, ordered as follows:
 

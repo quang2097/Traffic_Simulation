@@ -1,6 +1,42 @@
 # Traffic Lab — Native and SUMO
 
-**Fixed-time group rotation:** Click a light and open **Linked light groups**. Assign lights to groups at the same junction, set **Green for every group**, **Yellow for every group** and **Tr: all-red between groups**, then **Apply fixed-time rotation**. Only one group is green at a time. After its yellow ends, every group stays red for the full Tr before the next occupied group turns green. Supports up to 64 groups with multiple physical lights per group in Native and SUMO; save the map/network's `.signals` companion to keep settings. Independent offsets are ignored during rotation. [Normal Tr controls](docs/DUAL_ENGINE_UI.md#shared-tr-for-normal-traffic-lights).
+## Compile and run the latest version (Windows PowerShell)
+
+Requirements: CMake 3.20 or newer, Ninja and a C++17 compiler available on `PATH` (this checkout uses MSYS2 UCRT64 GCC). The ImGui submodule must be present at `libs/imgui`; if it is missing, run `git submodule update --init libs/imgui` first.
+
+Run these commands in PowerShell:
+
+```powershell
+Set-Location D:\whateveraboutit\Traffic_Simulation
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRAFFIC_BUILD_UI=ON -DTRAFFIC_UI_OUTPUT_NAME=traffic_policy7
+cmake --build build --target traffic_ui --parallel 4
+.\build\traffic_policy7.exe
+```
+
+Repeat the configure and build commands after source changes. The output is **`build/traffic_policy7.exe`**, containing all current features, including support for `traffic_policy (7).pt`. Use this executable for the features below; other executable names refer to earlier builds. Close a running copy before rebuilding it.
+
+To also build the batch runner and test executables, then run the checks:
+
+```powershell
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure -j 1
+```
+
+SUMO mode and SUMO checks also require the runtime. If it is not installed, run `powershell -ExecutionPolicy Bypass -File scripts/install-sumo.ps1`. For RL Python dependencies and interpreter setup, see [RL controller setup](docs/RL_CONTROLLER.md).
+
+## Features
+
+**traffic_policy (7).pt:** `build/traffic_policy7.exe` supports its 20-input, five-action export with a 256 → 256 → 128 trunk. Auto detection reads the exported layer widths/depth and preserves the trained graph, normalization and safety masks.
+
+**train (3).ipynb weights:** `build/traffic_notebook_weights.exe` auto-loads the current 20-input classifier export and the saved 56-input four-group dueling export, in TorchScript or ONNX. Existing normalization stays embedded; known metadata restores settings, while missing timers/camera settings stay configurable. [Loading and corrected export helper](docs/RL_CONTROLLER.md#train-3ipynb-exports).
+
+**Simulation testing:** Run `build/traffic_testing.exe` and open **Testing** for fixed-time, RL or paired comparisons in Native or SUMO. Set simulated duration and/or completed-vehicle limits, seed, repetitions, vehicle cap and proportional random spawn rates. Every run is retained in **Results**, with CSV export. [Testing guide](docs/SIMULATION_TESTING.md).
+
+**Dataset preparation:** Use `build/traffic_queue_mask.exe`. Voluntary requests require a red group with `queue_code > 0`, enforced in recording and model masks; all-empty groups yield hold-only. Maximum-red relief can still serve empty groups. Stage 1 CQL excludes forced-switch outcomes and reports excluded counts. Camera presets support 25 m (10/20 m cutoffs) and 50 m (15/35 m), with consistent named settings in exported files. Maximum-red and Tg/yellow/Tr safety remain enforced. [Details](docs/PRACTICAL_RL.md#stage-1-and-forced-safety-interventions).
+
+**Practical RL + Tg:** `build/traffic_classification.exe` adds a configurable green countdown (Tg, default 5 s) before yellow and full all-red Tr. New recordings use five queue-class/controller features per group, legal masks and duration-aware transitions. Includes CQL/Double-DQN training, live C++ fine-tuning, ONNX/TorchScript export and held-out evaluation. [Workflow and migration guide](docs/PRACTICAL_RL.md).
+
+**Fixed-time group rotation:** Click a light and open **Linked light groups**. Assign lights to groups at the same junction, set **Green for every group**, **Tg: green countdown before yellow**, **Yellow for every group** and **Tr: all-red between groups**, then **Apply fixed-time rotation**. Only one group is green at a time. After its base green, it remains green for the full Tg countdown before yellow. After yellow ends, every group stays red for the full Tr before the next occupied group turns green. Supports up to 64 groups with multiple physical lights per group in Native and SUMO; save the map/network's `.signals` companion to keep settings. Independent offsets are ignored during rotation. [Normal Tr controls](docs/DUAL_ENGINE_UI.md#shared-tr-for-normal-traffic-lights).
 
 **train (1).ipynb weights:** DuelingDQN also recognizes its embedded safety-mask model (`min_green_t`). Load the exported `traffic_policy.pt` with **Auto** or **DuelingDQN**, or its ONNX file with **DuelingDQN**. The exported yellow/Tr/minimum-green action mask is preserved. Match the supplied notebook's **Tr 20 s / yellow 3 s / minimum green 5 s** in Training data before enabling policy control. [Masked policy details](docs/RL_CONTROLLER.md#train-1ipynb-embedded-safety-mask-weights).
 
@@ -37,14 +73,7 @@ The C++/ImGui application includes both implementations. Open **Native simulatio
 - **Linked light groups → Add group** creates more synchronization groups (up to 64). Assign lights and lane timers from any road in the membership table, then **Apply fixed-time rotation**. Lights in a group turn green together; occupied groups take turns in number order with all-red Tr between them. Save the `.signals` companion to retain assignments.
 - **Individual group timing → Apply individual group times** supports different green/yellow durations for different groups while preserving exclusive rotation and full Tr. Independent red/offset settings remain stored for use when the shared cycle is disabled; they cannot shift a rotating group's green into another group's turn.
 
-```powershell
-# Needed only for SUMO mode if its runtime is not already installed:
-powershell -ExecutionPolicy Bypass -File scripts/install-sumo.ps1
-cmake -S . -B build -DTRAFFIC_UI_OUTPUT_NAME=traffic_semantic
-cmake --build build --target traffic_ui sumo_ui_smoke sumo_integration_tests lane_connection_tests semantic_lane_tests junction_priority_tests -j 4
-ctest --test-dir build --output-on-failure
-.\build\traffic_semantic.exe
-```
+See [Compile and run the latest version](#compile-and-run-the-latest-version-windows-powershell) above for build commands, the executable path and optional checks.
 
 Native mode does not start a SUMO process. SUMO searches `SUMO_HOME`, `sumo-runtime/sumo` beside the executable, then this project's `build/sumo-runtime/sumo`. A missing runtime does not silently switch engines: choose Native explicitly if desired. Python/pip is only the runtime installer; the running application and bridge are C++.
 

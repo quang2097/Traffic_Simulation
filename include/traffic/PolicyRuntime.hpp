@@ -11,6 +11,14 @@ struct PolicyReply {
     std::string message;
     std::array<double,2> green{};
     bool training=false;
+    bool practical=false;
+    bool classification=false;
+    bool legacyGroups=false;
+    int groups=2;
+    std::vector<int> requests;
+    double tg=5,minGreen=5,tr=8,yellow=3,maxRed=60,interval=1,camera=50;
+    double shortLimit=15,moderateLimit=35;
+    int timingMask=511; // Supplied metadata fields; missing notebook settings stay configured.
 };
 class PolicyRuntime {
 public:
@@ -19,15 +27,25 @@ public:
     void load(const std::string& python,const std::string& script,const std::string& weights,const std::string& algorithm);
     void request(const SignalObservation& observation);
     void requestTraining(const TrainingSnapshot& observation,std::array<double,2> mask);
+    void requestPractical(const TrainingSnapshot& observation);
     bool poll(PolicyReply& reply);
     void shutdown();
     bool busy() const {return pending_.valid();}
     bool loaded() const {return loaded_;}
     bool trainingSchema() const {return training_;}
+    bool practicalSchema() const {return practical_;}
+    bool classificationSchema() const {return classification_;}
+    bool legacyGroupSchema() const {return legacyGroups_;}
+    bool groupedSchema() const {return practical_ || legacyGroups_;}
+    int groupCount() const {return groups_;}
+    const PolicyReply& contract() const {return contract_;}
 private:
     struct Worker;
     std::shared_ptr<Worker> worker_;
     std::future<PolicyReply> pending_;
     bool loaded_=false,training_=false;
+    bool practical_=false,classification_=false,legacyGroups_=false;
+    int groups_=2;
+    PolicyReply contract_;
 };
 }

@@ -1,5 +1,7 @@
 # Two-agent traffic-light policy controller
 
+**Practical models:** the new `traffic_queue_class_v1` contract supports 5 inputs per group and 2–64 group slots. The model sidecar restores Tg (default 5 s), Tr, yellow, minimum green, decision interval and camera range. See [practical RL control and training](PRACTICAL_RL.md). The two-group contracts below remain supported for existing weights.
+
 Open **RL controller** in `build/traffic_rl.exe`. This is an inference integration for future trained policies, not a trainer or pretrained model collection.
 
 For camera-limited queue categories, phase ages, cumulative signal waits, held phases, final all-red **Tr**, randomized datasets and the live Python training environment, see [Training data and traffic-v2 policies](TRAINING_DATA.md). The updated application is `build/traffic_training_ui.exe`. The density/green-duration contract below remains available as legacy density-v1; traffic-v2 is selected explicitly in the policy sidecar.
@@ -144,3 +146,60 @@ ctest --test-dir build -R "signal_learning|policy_worker|editor_tools_and_manual
 Tests generate small synthetic policies in temporary directories; these are inference fixtures, not trained traffic policies. Tests cover real exported ONNX execution for all family identifiers, model-selection fallback, action tables, shape/NaN failures, native process transport, and the UI-to-policy-to-synchronized-lights path. Timing tests check two-group exclusion, paired phases, clearance and manual restoration. Density tests check body clipping, area weighting and IN-direction exclusion.
 
 References: [ONNX Runtime inference API](https://onnxruntime.ai/docs/api/python/api_summary.html), [PyTorch model saving/loading](https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html).
+
+## train (3).ipynb exports
+
+Open `build/traffic_notebook_weights.exe`, select **RL controller**, leave the
+model family on **Auto** (or select **DuelingDQN**) and load `traffic_policy.pt`
+or `traffic_policy.onnx`. This works with renamed downloads too. Assign the same
+number and meaning of signal groups as in training, then enable policy control.
+
+The notebook's current code and saved execution outputs describe different models:
+
+| Export | Four-group inputs | Preserved behavior |
+| --- | --- | --- |
+| Current classifier network | 20 (5/group) | Embedded `obs_scale`, clamping and Tg/yellow/Tr/minimum-green mask |
+| Saved earlier dueling run | 56 (14/group) | Embedded `obs_mean`/`obs_std`, original feature order and safety mask |
+
+TorchScript detection supports variable-width and variable-depth classifier trunks,
+including the `256 -> 256 -> 128` trunk in `traffic_policy (7).pt`, as well as
+the original `128 -> 128` export. It checks layer connectivity, head dimensions,
+finite weights and valid normalization/timer buffers. ONNX detection uses its raw `observation` input and
+`q_values` output dimensions. Input vectors are sent in their original order;
+normalization remains inside the exported network. The 56-input path uses the
+legacy schema-3 group features, not a padded classifier observation. Requests
+remain subject to the C++ queue-aware mask, maximum-red relief and full Tg,
+yellow and Tr pipeline. The current classifier contract uses the existing V5
+transport; variable-size legacy groups use V3 transport.
+
+Keep the matching `model_meta.json` beside the weights if it was exported. Group,
+input and action dimensions must agree. Known timers are restored; missing values
+keep the app's configured settings. A TorchScript minimum-green buffer can be
+read directly. The UI shows detected group/input counts and a reminder when
+metadata is incomplete. Confirm **Tg, yellow, Tr, minimum green, maximum red,
+camera range and queue cutoffs** in Training data before using such an export.
+Do not copy an unrelated export's metadata into the folder.
+
+### Corrected export helper
+
+The supplied notebook writes both model files before its metadata block. That
+block still references `profiles[0].tr_duration` and `obs_mean`/`obs_std`; the
+current classifier uses a metadata dictionary and `obs_scale` instead. Already
+written model files can load without that metadata. For future runs, replace the
+export cell with the helper below (make `scripts/export_notebook_weights.py`
+available in the notebook's Python path):
+
+```python
+from export_notebook_weights import export_notebook_weights
+result = export_notebook_weights(
+    q_net, data["meta"], cfg.output_dir, data["obs"][:16]
+)
+print(result)
+```
+
+The helper supports both model layouts, saves TorchScript/ONNX and a corrected
+`model_meta.json`, preserves actual normalization buffers, and checks numerical
+parity. When complete timing/camera metadata is supplied, it also creates a
+portable `.json` sidecar beside each model. Keep those sidecars together with
+the corresponding files. No notebook training or Colab cells are executed by the
+simulator when loading a model.

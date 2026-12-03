@@ -25,30 +25,52 @@ void SimulationView::stopPolicy(){
     ++policyEpoch_;
     policyHoldEnabled_=false;
 }
-void SimulationView::pollPolicy(){
+void SimulationView::applyPolicyMetadata(const PolicyReply& c,bool includeTg){
+    if(includeTg && (c.timingMask&1))trainingTg_=c.tg;
+    if(c.timingMask&2)trainingMinGreen_=c.minGreen;
+    if(c.timingMask&4)trainingTr_=c.tr;
+    if(c.timingMask&8)trainingYellow_=c.yellow;
+    if(c.timingMask&16)trainingMaxRed_=c.maxRed;
+    if(c.timingMask&32)policyInterval_=trainingDecisionInterval_=c.interval;
+    if(c.timingMask&64)queueConfig_.horizon=c.camera;
+    if(c.classification || c.legacyGroups){if(c.timingMask&128)queueConfig_.shortLimit=c.shortLimit;if(c.timingMask&256)queueConfig_.moderateLimit=c.moderateLimit;}
+}
+void SimulationView::enableLoadedPolicy(){
+    if(!policyRuntime_.loaded() || policyRuntime_.busy())throw std::runtime_error("Load a policy and wait for its worker before enabling control");
+    if(policyRuntime_.groupedSchema()){applyPolicyMetadata(policyRuntime_.contract(),false);waitTracker_.reset();}
+    if(policyRuntime_.trainingSchema()){
+        holdTiming_.begin(lights_,policyRegions_,simulation_.seconds(),trainingMaxRed_,trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_);policyHoldEnabled_=true;updateTraining();
+    }else policyTiming_.begin(lights_,policyRegions_,simulation_.seconds(),policyYellow_,policyClearance_,trainingTg_);
+    simulation_.setTrafficLights(lights_);++policyEpoch_;policyNextDecision_=simulation_.seconds();policyStatus_="Policy enabled. Press Play to advance the simulation.";
+}
+void SimulationView::pollPolicy(bool allowRequest){
     // Preserve region settings by stable signal ID, including after reordering.
     auto defaults=defaultSignalRegions(lights_);for(auto& region:defaults){auto old=std::find_if(policyRegions_.begin(),policyRegions_.end(),[&](const auto& r){return r.lightId==region.lightId;});auto light=std::find_if(lights_.begin(),lights_.end(),[&](const auto& l){return l.id==region.lightId;});if(old!=policyRegions_.end() && (light->trJunction<0 || policyTiming_.active() || policyHoldEnabled_ || trainingRecorder_.active()))region=*old;}policyRegions_=std::move(defaults);
-    if(workspace_==6 || policyHoldEnabled_ || policyTiming_.active())policyObservation_=observeSignals(lights_,simulation_.entities(),policyRegions_);
+    if(workspace_==6 || workspace_==9 || policyHoldEnabled_ || policyTiming_.active())policyObservation_=observeSignals(lights_,simulation_.entities(),policyRegions_);
     PolicyReply reply;
     if(policyRuntime_.poll(reply)){
-        if(reply.kind==PolicyReply::Ready){policyAlgorithm_=reply.message;policyStatus_="Loaded "+reply.message+" policy. Assign groups and enable control.";}
+        if(reply.kind==PolicyReply::Ready){policyAlgorithm_=reply.message;policyStatus_="Loaded "+reply.message+" policy. Assign groups and enable control.";
+            if(reply.practical || reply.legacyGroups){applyPolicyMetadata(reply,true);waitTracker_.reset();updateTraining();policyStatus_=reply.timingMask==511?"Loaded grouped policy; camera calibration and controller timers restored from its metadata.":"Loaded notebook policy. Available metadata restored; review Tg, yellow, Tr, maximum red and camera settings in Training data. Missing settings keep their configured values.";}}
         else if(reply.kind==PolicyReply::SelectModel){policySelectModel_=true;policyStatus_=reply.message;}
-        else if(reply.kind==PolicyReply::Error){stopPolicy();policyStatus_="Policy stopped: "+reply.message;}
+        else if(reply.kind==PolicyReply::Error){if(testActive_ && !testNextTrial_ && testPlan_[testTrial_].controller==TestController::RL)stopTesting("RL error: "+reply.message);else stopPolicy();policyStatus_="Policy stopped: "+reply.message;}
         else if(reply.kind==PolicyReply::HoldAction && holdTiming_.active() && policyHoldEnabled_ && policyRequestEpoch_==policyEpoch_){
-            int action=-1;if(reply.green[0]==1 && reply.green[1]==1)action=holdTiming_.greenGroup()<0?0:1-holdTiming_.greenGroup();else if(reply.green[0]==1)action=0;else if(reply.green[1]==1)action=1;trainingAction_=action;holdTiming_.request(action);policyStatus_="Hold/request action received; yellow and final Tr govern every switch.";
+            auto state=trainingSnapshot();int action=-1;
+            if(reply.requests.size()!=static_cast<std::size_t>(policyRuntime_.groupCount())){if(testActive_)stopTesting("RL error: wrong number of group requests");else stopPolicy();policyStatus_="Policy returned the wrong number of group requests.";}
+            else {for(int g=0;g<static_cast<int>(reply.requests.size());++g)if(reply.requests[g] && g!=holdTiming_.greenGroup() && (!policyRuntime_.groupedSchema() || state.actionMask[g])){if(action<0 || state.groups[g].redAge>state.groups[action].redAge)action=g;}
+                if(holdTiming_.decisionReady(simulation_.seconds())){trainingAction_=action;holdTiming_.request(action);}policyStatus_="Action received; committed Tg, yellow and full Tr govern every switch.";}
         }
         else if(reply.kind==PolicyReply::Action && policyTiming_.active() && policyRequestEpoch_==policyEpoch_){
             try{policyTiming_.queue(reply.green);policyStatus_="Policy timings received; apply at the next common cycle boundary.";}
             catch(const std::exception& error){stopPolicy();policyStatus_=error.what();}
         }
     }
-    if((policyTiming_.active() || (holdTiming_.active() && policyHoldEnabled_)) && policyRuntime_.loaded() && !policyRuntime_.busy() && simulation_.seconds()+1e-9>=policyNextDecision_){
-        policyRequestEpoch_=policyEpoch_;if(policyRuntime_.trainingSchema())policyRuntime_.requestTraining(trainingSnapshot(),policyObservation_.mask);else policyRuntime_.request(policyObservation_);policyNextDecision_=simulation_.seconds()+policyInterval_;
+    if(allowRequest && (policyTiming_.active() || (holdTiming_.active() && policyHoldEnabled_ && holdTiming_.decisionReady(simulation_.seconds()))) && policyRuntime_.loaded() && !policyRuntime_.busy() && simulation_.seconds()+1e-9>=policyNextDecision_){
+        policyRequestEpoch_=policyEpoch_;if(policyRuntime_.groupedSchema())policyRuntime_.requestPractical(trainingSnapshot());else if(policyRuntime_.trainingSchema())policyRuntime_.requestTraining(trainingSnapshot(),policyObservation_.mask);else policyRuntime_.request(policyObservation_);policyNextDecision_=simulation_.seconds()+policyInterval_;
     }
 }
 void SimulationView::policyPanel(){
     ImGui::SeparatorText("RL signal controller");
-    ImGui::TextWrapped("Two agents control synchronized signal groups. Traffic-v2 policies observe queues and cumulative waits and can hold phases; density-v1 policies retain green-duration control.");
+    ImGui::TextWrapped("Practical policies control up to 64 synchronized groups using queue classes and controller clocks (five inputs/group for new models). Legacy traffic-v2 and density-v1 weights remain supported.");
     auto load=[&](){
         stopPolicy();policyAlgorithm_.clear();policyStatus_="Loading and validating policy...";
         policyRuntime_.load(policyPython_,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",policyPath_,families[policyFamily_]);
@@ -61,6 +83,7 @@ void SimulationView::policyPanel(){
         ImGui::TextWrapped("Notebook export: select traffic_policy.pt and leave Model family on Auto. Its queue/wait inputs and three DQN actions are recognized automatically. ONNX exports also need their .data file when saved separately.");
         ImGui::TextWrapped("train.ipynb: Auto recognizes its dueling TorchScript export. For its ONNX export, choose DuelingDQN; Auto also runs it using the same joint DQN action contract. Normalization is already inside these exports.");
         ImGui::TextWrapped("train (1).ipynb is supported by DuelingDQN too, including its embedded safety mask. Match its Tr, yellow and minimum green in Training data; its supplied settings are 20 / 3 / 5 seconds.");
+        ImGui::TextWrapped("train (3).ipynb: Auto loads both the newer 20-input classifier model and the saved 56-input four-group model. Keep model_meta.json beside the export when available. Review missing timers and camera calibration in Training data.");
         ImGui::TextUnformatted("Model family");
         ImGui::SetNextItemWidth(-1);if(ImGui::Combo("##policy_family",&policyFamily_,families,familyCount))changed();
         ImGui::BeginDisabled(!policyPath_[0] || policyRuntime_.busy());
@@ -74,6 +97,11 @@ void SimulationView::policyPanel(){
         ImGui::EndDisabled();
         if(policyRuntime_.busy())ImGui::TextUnformatted("Policy worker is busy...");
         if(!policyAlgorithm_.empty())ImGui::Text("Loaded model: %s",policyAlgorithm_.c_str());
+        if(policyRuntime_.loaded() && policyRuntime_.groupedSchema()){
+            int features=policyRuntime_.legacyGroupSchema()?14:policyRuntime_.classificationSchema()?5:8;
+            ImGui::Text("Model input: %d groups x %d features = %d",policyRuntime_.groupCount(),features,policyRuntime_.groupCount()*features);
+            if(policyRuntime_.contract().timingMask!=511)ImGui::TextWrapped("Some timer/camera settings are absent from this export. Review the configured settings in Training data before enabling control.");
+        }
         ImGui::TextWrapped("%s",policyStatus_.c_str());
     }
     if(policySelectModel_){ImGui::OpenPopup("Choose policy model");policySelectModel_=false;}
@@ -90,7 +118,7 @@ void SimulationView::policyPanel(){
         for(auto& region:policyRegions_){ImGui::PushID(static_cast<int>(region.lightId));
             auto light=std::find_if(lights_.begin(),lights_.end(),[&](const auto& l){return l.id==region.lightId;});
             ImGui::Text("L%d (signal ID %llu)",static_cast<int>(light-lights_.begin()),static_cast<unsigned long long>(region.lightId));
-            const char* groups[]{"Group 1","Group 2"};ImGui::SetNextItemWidth(-1);ImGui::Combo("##signal_group",&region.group,groups,2);
+            ImGui::SetNextItemWidth(-1);int group=region.group+1;if(ImGui::InputInt("Group",&group))region.group=std::clamp(group-1,0,maximumSignalGroups-1);
             float depth=static_cast<float>(region.depth),width=static_cast<float>(region.width);
             ImGui::SetNextItemWidth(-1);if(ImGui::SliderFloat("##region_depth",&depth,5,150,"Upstream: %.1f m") && std::isfinite(depth))region.depth=std::clamp(depth,5.f,150.f);
             ImGui::SetNextItemWidth(-1);if(ImGui::SliderFloat("##region_width",&width,0,100,"Width: %.1f m (0 = stop line)") && std::isfinite(width))region.width=std::clamp(width,0.f,100.f);
@@ -111,15 +139,17 @@ void SimulationView::policyPanel(){
     ImGui::EndDisabled();
     bool enabled=std::all_of(lights_.begin(),lights_.end(),[](const auto& light){return light.enabled;});
     bool twoGroups=std::all_of(policyRegions_.begin(),policyRegions_.end(),[](const auto& r){return r.group<2;});
-    bool ready=twoGroups && policyRuntime_.loaded() && !policyRuntime_.busy() && !holdTiming_.active() && lights_.size()<=4 && enabled && policyObservation_.mask[0]>0 && policyObservation_.mask[1]>0 && engineReady_;
+    const bool practical=policyRuntime_.groupedSchema();
+    bool ready=policyRuntime_.loaded() && !policyRuntime_.busy() && !holdTiming_.active() && enabled && engineReady_ && (practical?signalGroupCount(policyRegions_)==policyRuntime_.groupCount():(twoGroups && lights_.size()<=4 && policyObservation_.mask[0]>0 && policyObservation_.mask[1]>0));
     if(!policyTiming_.active() && !policyHoldEnabled_){
-        ImGui::BeginDisabled(!ready);if(ImGui::Button("Enable policy control",ImVec2(-1,0))){try{if(policyRuntime_.trainingSchema()){holdTiming_.begin(lights_,policyRegions_,simulation_.seconds(),trainingMaxRed_,trainingTr_,trainingYellow_,trainingMinGreen_);policyHoldEnabled_=true;updateTraining();}else policyTiming_.begin(lights_,policyRegions_,simulation_.seconds(),policyYellow_,policyClearance_);simulation_.setTrafficLights(lights_);++policyEpoch_;policyNextDecision_=simulation_.seconds();policyStatus_="Policy enabled. Press Play to advance the simulation.";}catch(const std::exception& error){stopPolicy();policyStatus_=error.what();}}ImGui::EndDisabled();
-        if(lights_.size()>4)ImGui::TextWrapped("Policy control supports at most four physical lights across two groups.");
+        ImGui::BeginDisabled(!ready);if(ImGui::Button("Enable policy control",ImVec2(-1,0))){try{enableLoadedPolicy();}catch(const std::exception& error){stopPolicy();policyStatus_=error.what();}}ImGui::EndDisabled();
+        if(practical && signalGroupCount(policyRegions_)!=policyRuntime_.groupCount())ImGui::TextWrapped("This model needs exactly %d groups, matching its training layout.",policyRuntime_.groupCount());
+        else if(!practical && lights_.size()>4)ImGui::TextWrapped("Legacy policy control supports at most four physical lights across two groups.");
         else if(!enabled || !policyObservation_.mask[0] || !policyObservation_.mask[1])ImGui::TextWrapped("Enable every light and assign at least one to each group.");
     }else{
         if(ImGui::Button("Stop policy / restore manual timings",ImVec2(-1,0))){stopPolicy();policyStatus_="Manual timing restored.";}
         if(policyTiming_.active()){ImGui::Text("Next green: %.1f / %.1f s",policyTiming_.pending()[0],policyTiming_.pending()[1]);ImGui::Text("Next cycle in %.1f s",std::max(0.,policyTiming_.nextCycle()-simulation_.seconds()));}
-        else ImGui::TextWrapped("Hold/request control active. Camera, maximum red, yellow and Tr settings are in Training data.");
+        else {ImGui::TextWrapped("Hold/request control active. Camera, maximum red, Tg, yellow and Tr settings are in Training data.");auto state=trainingSnapshot();for(std::size_t g=0;g<state.groups.size();++g){if(state.groups[g].tgCountdown>=0)ImGui::Text("Group %zu Tg remaining: %.1f s",g+1,state.groups[g].tgCountdown);if(state.groups[g].countdown>=0)ImGui::Text("Group %zu Tr remaining: %.1f s",g+1,state.groups[g].countdown);}}
     }
 }
 }

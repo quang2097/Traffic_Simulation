@@ -16,7 +16,7 @@ int main(){try{
     SignalWaitTracker tracker;tracker.update(lights,cars,regions,0);tracker.update(lights,cars,regions,1);
     auto state=tracker.snapshot();need(state.groups.size()==64 && trainingFeatures(state).size()==896,"Observation truncated above two groups");
     need(state.groups[63].wait.count==1 && state.totalWaitByGroup[63]==1 && state.groups[63].density>0,"Last group's queue, reward or density was lost");
-    HoldSignalController controller;controller.begin(lights,regions,0,3600,1,.5,0);controller.update(lights,.5);controller.update(lights,1.5);double now=1.5;
+    HoldSignalController controller;controller.begin(lights,regions,0,3600,1,.5,0,0);controller.update(lights,.5);controller.update(lights,1.5);double now=1.5;
     for(int group=1;group<64;++group){
         controller.request(group);controller.update(lights,now);
         now+=.5;controller.update(lights,now);for(const auto& l:lights)need(l.phase(now)==LightPhase::Red,"A group bypassed all-red Tr");
@@ -24,7 +24,7 @@ int main(){try{
         for(const auto& l:lights)need((l.phase(now)==LightPhase::Green)==(l.trGroup==group),"Multiple physical groups green together");
     }
     controller.stop(lights);
-    HoldSignalController fair;fair.begin(lights,regions,0,3,1,.5,.2);std::vector<bool> served(64);
+    HoldSignalController fair;fair.begin(lights,regions,0,3,1,.5,.2,0);std::vector<bool> served(64);
     for(int tick=0;tick<3000;++tick){fair.update(lights,tick*.1);if(fair.greenGroup()>=0)served[fair.greenGroup()]=true;}
     for(bool value:served)need(value,"Expired red deadlines starved a group or skipped its minimum green");fair.stop(lights);
     auto folder=std::filesystem::temp_directory_path()/("multi-group-training-"+std::to_string(std::random_device{}()));

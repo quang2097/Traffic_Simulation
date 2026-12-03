@@ -7,8 +7,10 @@
 #include "traffic/TrainingData.hpp"
 #include "traffic/TrainingDataset.hpp"
 #include "traffic/SimulationResults.hpp"
+#include "traffic/SimulationTesting.hpp"
 #include <string>
 #include <map>
+#include <set>
 
 namespace traffic {
 enum class SimulationEngine { Native, Sumo };
@@ -37,10 +39,45 @@ private:
     char manualSearch_[128]{};
     void manual();
     void policyPanel();
-    void pollPolicy();
+    void pollPolicy(bool allowRequest=true);
     void stopPolicy();
     void trainingPanel();
+    void greenCountdownControl();
     void resultsPanel();
+    void testingPanel();
+    void testingResults(bool compact=false);
+    void startTesting();
+    void beginTestTrial();
+    void finishTestTrial(const std::string& reason,bool continuePlan=true);
+    void stopTesting(const std::string& reason);
+    void restoreTestSettings();
+    void spawnTestDemand();
+    void exportTestResults();
+    void enableLoadedPolicy();
+    void applyPolicyMetadata(const PolicyReply& contract,bool includeTg);
+    SimulationTestConfig testConfig_,testRunConfig_;
+    std::vector<SimulationTestTrial> testPlan_;
+    std::size_t testTrial_=0;
+    bool testActive_=false,testNextTrial_=false,testResetting_=false;
+    int testSavedSeed_=42,testSavedMaximum_=100,testSavedClock_=0;
+    bool testSavedAutomatic_=true;
+    std::vector<std::pair<int,double>> testNodes_;
+    std::vector<TrafficLight> testFixedLights_;
+    std::vector<SignalRegion> testRegions_;
+    ProportionalTestDemand testDemand_;
+    std::uint64_t testPeakPopulation_=0;
+    std::string testBatchId_,testStatus_="Configure a fixed-time or RL test, or run paired comparisons.";
+    struct TestResultRow {
+        SimulationResult snapshot;
+        std::string controller,reason,runId;
+        int seed=42,repetition=0;
+        double seconds=0,throughput=0,meanStop=0,maxStop=0;
+        std::uint64_t completed=0,offered=0,inserted=0,active=0,pending=0,peakPopulation=0,collisions=0;
+    };
+    std::vector<TestResultRow> testResults_;
+    int testSelectedRow_=-1;
+    char testResultsPath_[2048]="results/testing-session.csv";
+    std::map<std::string,std::set<std::string>> testExportedRuns_;
     SimulationResult resultSnapshot() const;
     void saveResult();
     char resultLabel_[256]="Baseline",resultNotes_[1024]{},resultsPath_[2048]="results/comparison.csv";
@@ -56,9 +93,10 @@ private:
     TrainingRecorder trainingRecorder_;
     TrainingDataset trainingDataset_;
     bool trainingAppend_=true;
-    QueueConfig queueConfig_;
+    QueueConfig queueConfig_{15,35,50,.05,false};
     DemandConfig demandConfig_;
-    double trainingMaxRed_=60,trainingTr_=8,trainingYellow_=3,trainingMinGreen_=5,trainingDecisionInterval_=5,trainingNextDecision_=0,trainingNextSample_=0;
+    double trainingMaxRed_=60,trainingTr_=8,trainingYellow_=3,trainingMinGreen_=5,trainingTg_=5,trainingSwitchPenalty_=.5,trainingDecisionInterval_=1,trainingNextDecision_=0,trainingNextSample_=0;
+    bool trainingPractical_=true;
     int trainingAction_=-1;
     bool trainingRandomActions_=true,trainingRandomSpawns_=true,trainingForced_=false,policyHoldEnabled_=false;
     TrainingSnapshot trainingPrevious_;
@@ -71,7 +109,7 @@ private:
     SignalObservation policyObservation_;
     char policyPath_[2048]{},policyPython_[2048]{};
     int policyFamily_=0;
-    double policyInterval_=5,policyYellow_=3,policyClearance_=1,policyNextDecision_=0;
+    double policyInterval_=1,policyYellow_=3,policyClearance_=1,policyNextDecision_=0;
     std::uint64_t policyEpoch_=0,policyRequestEpoch_=0;
     bool policySelectModel_=false,policyShowRegions_=true;
     std::string policyStatus_="Load an exported policy to control two synchronized signal groups.",policyAlgorithm_;
@@ -83,14 +121,14 @@ private:
     void refreshMap(bool pauseTraffic,bool importSignals=false);
     void addLight(Vec2 a,Vec2 b,bool permissive=false,Vec2 allowedA={},Vec2 allowedB={},Vec2 outDirection={},int anchorNode=-1);
     void setGreenCompletionTarget(TrafficLight& light,int node);
-    void applyNormalTr(int junction,double seconds);
-    void applyFixedNormalCycle(int junction,double green,double yellow,double clearance);
+    void applyNormalTr(int junction,double seconds,double tg=0);
+    void applyFixedNormalCycle(int junction,double green,double yellow,double clearance,double tg=0);
     double normalFixedGreen_=10,normalFixedYellow_=2;
     void setNormalLightGroup(int index,int junction,int group);
     void linkConnectedLights(int junction);
     void lightGroupEditor();
     void lightPopup();
-    double normalTrDraft_=20;
+    double normalTrDraft_=20,normalTgDraft_=5;
     void setNormalGroupTiming(int junction,int group,double green,double yellow,double red,double offset);
     void cancelPendingLine();
     void syncSignalMask();

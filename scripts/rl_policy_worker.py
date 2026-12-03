@@ -1,4 +1,4 @@
-"""Two-group policy inference. Protocol stdout is reserved for the native app."""
+"""Versioned signal-policy inference. Protocol stdout belongs to the native app."""
 import argparse
 import contextlib
 import json
@@ -70,17 +70,8 @@ class Policy:
         if requested and self.config.get("algorithm") and requested != detected:
             raise ValueError("Selected algorithm conflicts with the policy metadata")
         self.algorithm = requested or detected
-        self.schema = self.config.get("observation_schema", "density_v1")
-        if self.schema not in ("density_v1", "traffic_v2"):
-            raise ValueError("observation_schema must be density_v1 or traffic_v2")
-        self.training = self.schema == "traffic_v2"
-        self.layout = self.config.get("layout", "joint")
-        self.action_mode = self.config.get("action_mode", "hold_scores" if self.training else "green_seconds")
-        if self.layout not in ("joint", "per_group"):
-            raise ValueError("layout must be joint or per_group")
-        allowed = ("hold_requests", "hold_scores", "joint_hold_scores") if self.training else ("green_seconds", "discrete_scores")
-        if self.action_mode not in allowed:
-            raise ValueError(f"action_mode for {self.schema} must be one of {allowed}")
+        self.restore_mask = 511
+        self.configure_contract()
         self.format = self.path.suffix.lower()
         if self.format == ".onnx":
             try:
@@ -110,6 +101,13 @@ class Policy:
                 # ONNX exposes the inference contract, not the training method.
                 family = self.algorithm if self.algorithm in ("DQN", "DuelingDQN") else "DQN"
                 self.use_notebook_contract(requested, family)
+            elif (not self.grouped and list(self.inputs) == ["observation"] and len(self.inputs["observation"].shape) == 2
+                  and len(outputs) == 1 and outputs[0].name == "q_values" and len(outputs[0].shape) == 2):
+                width, actions = self.inputs["observation"].shape[1], outputs[0].shape[1]
+                if isinstance(width, int) and isinstance(actions, int) and 3 <= actions <= 65:
+                    groups = actions-1
+                    if width in (groups*5, groups*14):
+                        self.use_group_notebook_contract(requested, width//groups, groups)
         elif self.format in (".pt", ".pth", ".torchscript"):
             # A raw state_dict does not identify its network. Never torch.load it.
             import zipfile
@@ -122,9 +120,17 @@ class Policy:
                 import torch
             except ImportError as exc:
                 raise ValueError("Install TorchScript support in the selected Python: python -m pip install torch numpy") from exc
+            # These small CPU policy networks run in one worker per simulator.
+            # Large default thread pools can stall model validation/inference
+            # when multiple simulations or export checks run concurrently.
+            torch.set_num_threads(1)
             self.torch = torch
             self.model = torch.jit.load(str(self.path), map_location="cpu").eval()
             state = self.model.state_dict()
+            from notebook_policy_contract import exported_network
+            grouped = exported_network(state)
+            if grouped:
+                self.use_group_notebook_contract(requested, *grouped, state=state)
             family = "DuelingDQN" if dueling_notebook_network(state) else "DQN" if notebook_network(state) else None
             if family:
                 self.use_notebook_contract(requested, family)
@@ -134,6 +140,7 @@ class Policy:
                     raise ValueError("Notebook policy has an invalid minimum-green timer")
         else:
             raise ValueError("Use an exported .onnx or TorchScript .pt/.pth/.torchscript policy")
+        self.configure_contract()
         if not self.algorithm:
             raise LookupError("Choose the model family, then load the weights again")
         if self.action_mode == "discrete_scores":
@@ -141,7 +148,57 @@ class Policy:
             if not isinstance(self.bins, list) or not self.bins or any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or not 5 <= v <= 120 for v in self.bins):
                 raise ValueError("green_options must contain durations between 5 and 120 seconds")
         # Check the observation/action contract before exposing Enable in the UI.
-        self.predict([0.0] * 28 if self.training else [0.25, 0.5], [1, 1])
+        self.predict([0.0] * (self.features*self.groups if self.grouped else 28) if self.training else [0.25, 0.5],
+                     [1] * (self.groups+1 if self.grouped else 2))
+
+    def configure_contract(self):
+        self.schema = self.config.get("observation_schema", "density_v1")
+        if self.schema not in ("density_v1", "traffic_v2", "traffic_practical_v1", "traffic_queue_class_v1", "traffic_v3"):
+            raise ValueError("Unknown observation_schema")
+        self.classification = self.schema == "traffic_queue_class_v1"
+        self.practical = self.schema in ("traffic_practical_v1", "traffic_queue_class_v1")
+        self.legacy_groups = self.schema == "traffic_v3"
+        self.grouped = self.practical or self.legacy_groups
+        self.features = 14 if self.legacy_groups else 5 if self.classification else 8
+        self.training = self.schema != "density_v1"
+        self.groups = self.config.get("group_count", 2) if self.grouped else 2
+        if not isinstance(self.groups, int) or isinstance(self.groups, bool) or not 2 <= self.groups <= 64:
+            raise ValueError("group_count must be an integer from 2 to 64")
+        if self.grouped:
+            from traffic_observations import FEATURES, LEGACY_FEATURES, TRAINING_FEATURES
+            expected = TRAINING_FEATURES if self.legacy_groups else FEATURES if self.classification else LEGACY_FEATURES
+            if self.config.get("feature_names") != list(expected):
+                raise ValueError("Practical policy feature order is missing or incompatible")
+            self.timing = self.config.get("controller", {})
+            limits = {"tg": (0, 120), "min_green": (0, 120), "tr": (.1, 120),
+                      "yellow": (.1, 30), "max_red": (5, 3600),
+                      "decision_interval": (.1, 60), "camera_range": (5, 2000)}
+            for key, (low, high) in limits.items():
+                value = self.timing.get(key)
+                if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or not low <= value <= high:
+                    raise ValueError(f"Practical controller metadata needs {key} in [{low}, {high}]")
+            if self.classification:
+                short, moderate, camera = (self.timing.get(k) for k in ("short_limit", "moderate_limit", "camera_range"))
+                if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) for v in (short, moderate)) or not 0 < short < moderate < camera:
+                    raise ValueError("Classification metadata requires 0 < short_limit < moderate_limit < camera_range")
+            if self.timing["max_red"] < self.timing["tr"] + self.timing["min_green"]:
+                raise ValueError("Practical maximum red must allow Tr and minimum green")
+        self.layout = self.config.get("layout", "joint")
+        self.action_mode = self.config.get("action_mode", "hold_scores" if self.training else "green_seconds")
+        if self.layout not in ("joint", "per_group"):
+            raise ValueError("layout must be joint or per_group")
+        allowed = ("hold_requests", "hold_scores", "joint_hold_scores") if self.training else ("green_seconds", "discrete_scores")
+        if self.action_mode not in allowed:
+            raise ValueError(f"action_mode for {self.schema} must be one of {allowed}")
+        if self.grouped and (self.layout != "joint" or self.action_mode != "joint_hold_scores" or self.config.get("mask_input") or self.config.get("adjacency_input")):
+            raise ValueError("Practical policies need joint_hold_scores and one observation input")
+
+    def use_group_notebook_contract(self, requested, features, groups, minimum=None, state=None):
+        from notebook_policy_contract import notebook_contract
+        if (requested and requested != "DuelingDQN") or (self.algorithm and self.algorithm != "DuelingDQN"):
+            raise ValueError("Selected algorithm conflicts with the train (3) DuelingDQN export")
+        self.config, self.restore_mask = notebook_contract(self.path, self.config, features, groups, minimum, state)
+        self.algorithm = "DuelingDQN"
 
     def use_notebook_contract(self, requested, family="DQN"):
         # These exports contain normalization already. Feed the native raw feature
@@ -166,9 +223,21 @@ class Policy:
 
     def predict(self, densities, mask):
         np = self.np
-        count = 28 if self.training else 2
-        if len(densities) != count or len(mask) != 2 or any(not math.isfinite(v) for v in densities + mask) or any(not 0 <= v <= 1 for v in mask) or (not self.training and any(not 0 <= v <= 1 for v in densities)):
-            raise ValueError(f"Expected {count} finite observation values and two active-group mask values")
+        count = self.features*self.groups if self.grouped else 28 if self.training else 2
+        mask_count = self.groups+1 if self.grouped else 2
+        if len(densities) != count or len(mask) != mask_count or any(not math.isfinite(v) for v in densities + mask) or any(not 0 <= v <= 1 for v in mask) or (not self.training and any(not 0 <= v <= 1 for v in densities)):
+            raise ValueError(f"Expected {count} finite observations and {mask_count} mask values")
+        if self.grouped and (any(v not in (0, 1) for v in mask) or mask[-1] != 1):
+            raise ValueError("Practical action mask must be binary and always allow hold")
+        if self.classification and any(v not in (0, 1, 2, 3) for v in densities[::5]):
+            raise ValueError("queue_code must be an integer class 0..3")
+        if self.classification:
+            from traffic_observations import queue_action_mask
+            mask = (np.asarray(mask, dtype=bool) & queue_action_mask(np.asarray(densities).reshape(self.groups, 5))).astype(int).tolist()
+        if self.legacy_groups:
+            groups = np.asarray(densities).reshape(self.groups, 14)
+            eligible = np.concatenate(((groups[:, 0] > 0) & (groups[:, 4] == 0), [True]))
+            mask = (np.asarray(mask, dtype=bool) & eligible).astype(int).tolist()
         shape = (1, count) if self.layout == "joint" else (2, count // 2)
         observation = np.asarray(densities, dtype=np.float32).reshape(shape)
         args = [observation]
@@ -205,10 +274,14 @@ class Policy:
         if not np.isfinite(result).all():
             raise ValueError("Policy returned nonfinite actions")
         if self.action_mode == "joint_hold_scores":
-            if result.shape not in ((3,), (1, 3)):
+            actions = self.groups+1 if self.grouped else 3
+            if result.shape not in ((actions,), (1, actions)):
                 raise ValueError("Joint hold Q values must be [3] or [1,3]: group 0, group 1, hold")
-            action = int(result.reshape(-1).argmax())
-            return [int(action == 0), int(action == 1)]
+            scores = result.reshape(-1)
+            if self.grouped:
+                scores = np.where(np.asarray(mask, dtype=bool), scores, -np.inf)
+            action = int(scores.argmax())
+            return [int(action == group) for group in range(self.groups)]
         if self.action_mode == "hold_scores":
             if result.shape not in ((2, 2), (1, 2, 2)):
                 raise ValueError("Hold policy scores must be [2,2] or [1,2,2]: hold/request per group")
@@ -238,7 +311,17 @@ def main():
     try:
         with contextlib.redirect_stdout(sys.stderr):
             policy = Policy(args.weights, args.algorithm)
-        print("READY " + policy.algorithm + (" V2 HOLD" if policy.training else ""), flush=True)
+        contract = ""
+        if policy.grouped:
+            contract = (" V3 HOLD " if policy.legacy_groups else " V5 HOLD " if policy.classification else " V4 HOLD ") + str(policy.groups) + " " + " ".join(str(policy.timing[k]) for k in
+                ("tg", "min_green", "tr", "yellow", "max_red", "decision_interval", "camera_range"))
+            if policy.classification or policy.legacy_groups:
+                contract += " " + str(policy.timing["short_limit"]) + " " + str(policy.timing["moderate_limit"])
+            if policy.restore_mask != 511:
+                contract += " RESTORE " + str(policy.restore_mask)
+        elif policy.training:
+            contract = " V2 HOLD"
+        print("READY " + policy.algorithm + contract, flush=True)
     except LookupError as error:
         print("SELECT " + str(error), flush=True)
         return
@@ -250,8 +333,10 @@ def main():
             values = line.strip().split()
             if values == ["QUIT"]:
                 return
-            count = 28 if policy.training else 2
-            if len(values) != count + 3 or values[0] != ("OBS2" if policy.training else "OBS"):
+            count = policy.features*policy.groups if policy.grouped else 28 if policy.training else 2
+            mask_count = policy.groups+1 if policy.grouped else 2
+            command = "OBS3" if policy.legacy_groups else "OBS5" if policy.classification else "OBS4" if policy.practical else "OBS2" if policy.training else "OBS"
+            if len(values) != count + mask_count + 1 or values[0] != command:
                 raise ValueError("Observation protocol does not match the policy schema")
             with contextlib.redirect_stdout(sys.stderr):
                 green = policy.predict(list(map(float, values[1:1+count])), list(map(float, values[1+count:])))

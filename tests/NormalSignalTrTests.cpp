@@ -59,6 +59,29 @@ void fourGroupRotation(){
         for(int group=0;group<4;++group)need(lights[group*2].phase(t)==lights[group*2+1].phase(t),"Multiple lights in a group switched at different times");
     }
 }
+void fourGroupTgRotation(){
+    auto s=scene();std::vector<TrafficLight> lights;
+    for(int g=0;g<4;++g)for(int member=0;member<2;++member){auto l=light(g*2+member+1,g);l.greenSeconds=6;l.tgSeconds=5;l.yellowSeconds=2;l.trSeconds=3;lights.push_back(l);}
+    s.setTrafficLights(lights);lights=s.trafficLights();const double start=lights[0].normalTr.epoch+lights[0].normalTr.guard;
+    need(near(lights[0].normalTr.cycle,64),"Fixed rotation omitted mandatory Tg");
+    for(int g=0;g<4;++g){const double green=start+g*16+3,tg=green+6,yellow=tg+5,clearance=yellow+2;
+        for(const auto& l:lights){
+            need(l.tgRemaining(tg-.001)<0,"Tg started before base green finished");
+            if(l.trGroup==g){need(l.phase(tg)==LightPhase::Green && near(l.tgRemaining(tg),5),"Tg did not keep the active group green for five seconds");need(l.phase(yellow-.001)==LightPhase::Green,"Fixed rotation shortened Tg");}
+            else need(l.phase(tg)==LightPhase::Red && l.tgRemaining(tg)<0,"Another group became active during Tg");
+            need((l.phase(yellow)==LightPhase::Yellow)==(l.trGroup==g),"Yellow did not follow the full Tg");
+            need(l.phase(clearance)==LightPhase::Red && near(l.trRemaining(clearance),3),"Full Tr did not follow Tg and yellow");
+        }
+    }
+    for(int i=0;i<3*64*40;++i){const double t=start+i*.025;int active=-1;
+        for(const auto& l:lights)if(l.phase(t)!=LightPhase::Red){need(active<0 || active==l.trGroup,"Tg caused conflicting groups");active=l.trGroup;}
+    }
+    s.tick(4);auto epoch=s.trafficLights()[0].normalTr.epoch;s.setTrafficLights(s.trafficLights());need(s.trafficLights()[0].normalTr.epoch==epoch,"Routine updates restarted Tg rotation");
+    const auto file=std::filesystem::temp_directory_path()/("fixed-tg-"+std::to_string(std::random_device{}())+".signals");
+    s.saveTrafficLights(file.u8string());auto restored=scene();restored.loadTrafficLights(file.u8string());std::filesystem::remove(file);
+    for(const auto& l:restored.trafficLights())need(near(l.tgSeconds,5) && near(l.normalTr.cycle,64),"Fixed Tg was lost on save/load");
+    auto invalid=lights;invalid[0].tgSeconds=121;bool rejected=false;try{s.setTrafficLights(invalid);}catch(const std::invalid_argument&){rejected=true;}need(rejected,"Out-of-range Tg accepted");
+}
 void nativeTests(){
     auto s=scene();auto a=light(1,0),b=light(2,1),c=light(3,0),unrelated=light(4,0);unrelated.trSeconds=0;unrelated.greenSeconds=1000;
     s.setTrafficLights({a,b,c,unrelated});auto ls=s.trafficLights();
@@ -117,15 +140,18 @@ void offsetsDoNotOverrideRotation(){
 void sumoTest(){
     Map map(220,80,std::vector<Tile>(17600,Tile::Road));NodeGraph g;g.explicitDestinations=true;for(Vec2 p:std::vector<Vec2>{{10,40},{100,40},{210,40}})g.addNode(p);g.nodes[0].spawn=true;g.nodes[2].destination=true;g.connect(0,1,4,8);g.connect(1,2,4,8);for(auto& r:g.connections)r.roadType=1;
     Simulation s(map,42);s.setLanes(compileRoads(g).lanes);auto l=light(1,2);l.a={95,35};l.b={95,45};
+    l.greenSeconds=.1;l.tgSeconds=8;
     auto first=light(2,0);first.a={50,60};first.b={50,70};first.greenSeconds=.1;first.yellowSeconds=0;first.trSeconds=1;
     s.setTrafficLights({first,l});SumoBackend backend(s,g,42);need(s.spawnOnLane(0,VehicleKind::Car),"SUMO Tr spawn failed");
     for(int i=0;i<225;++i){s.tick(.1);for(const auto& e:s.entities())need(e.center.x<100,"SUMO crossed before full normal Tr");}
-    for(int i=0;i<400 && !s.completed();++i)s.tick(.1);need(s.completed()==1 && !backend.collisions() && !backend.teleports(),"SUMO did not release its normal Tr queue cleanly");
+    bool servedDuringTg=false;
+    for(int i=0;i<400 && !s.completed();++i){s.tick(.1);for(const auto& e:s.entities())if(e.center.x>100 && s.trafficLights()[1].tgRemaining(s.seconds())>=0)servedDuringTg=true;}
+    need(s.completed()==1 && servedDuringTg && !backend.collisions() && !backend.teleports(),"SUMO did not preserve green traffic service throughout Tg");
 }
 #endif
 int main(int argc,char**){try{
 #ifdef _WIN32
     if(argc>1){sumoTest();return 0;}
 #endif
-    fourGroupRotation();offsetsDoNotOverrideRotation();manyGroups();nativeTests();std::cout<<"Normal shared Tr: exclusive group rotation, offset isolation, multiple groups, timing, synchronization, persistence, traffic and RL handover passed\n";return 0;
+    fourGroupTgRotation();fourGroupRotation();offsetsDoNotOverrideRotation();manyGroups();nativeTests();std::cout<<"Normal shared Tg/Tr: full countdowns, exclusive groups, synchronization, persistence, traffic and RL handover passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

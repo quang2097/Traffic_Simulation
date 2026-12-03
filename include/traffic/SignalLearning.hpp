@@ -29,7 +29,7 @@ SignalObservation observeSignals(const std::vector<TrafficLight>& lights,const s
 // all-red clearance and keeps every signal in a group in phase.
 class SignalTimingController {
 public:
-    void begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double yellow=3,double clearance=1);
+    void begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double yellow=3,double clearance=1,double tg=5);
     void queue(std::array<double,2> green);
     bool update(std::vector<TrafficLight>& lights,double now);
     void stop(std::vector<TrafficLight>& lights);
@@ -41,7 +41,7 @@ private:
     std::vector<TrafficLight> original_;
     std::vector<SignalRegion> regions_;
     std::array<double,2> green_{15,15},pending_{15,15};
-    double yellow_=3,clearance_=1,boundary_=0;
+    double yellow_=3,clearance_=1,tg_=5,boundary_=0;
     bool active_=false;
 };
 }

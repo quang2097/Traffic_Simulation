@@ -20,7 +20,7 @@ int main(){try{
     require(near(observeSignals(lights,{rotated},regions).density[1],.08),"Rotated signal measurement is wrong");
     auto twin=west;twin.id=33;twin.a={40,0};twin.b={40,20};lights.push_back(twin);auto weighted=defaultSignalRegions(lights);for(auto& region:weighted)region.depth=10;
     require(near(observeSignals(lights,{whole,half},weighted).density[0],.04),"Group densities must weight upstream areas");
-    auto baseline=lights;SignalTimingController controller;controller.begin(lights,weighted,0,3,1);controller.queue({10,20});
+    auto baseline=lights;SignalTimingController controller;controller.begin(lights,weighted,0,3,1,0);controller.queue({10,20});
     for(const auto& light:lights)require(light.phase(0)!=LightPhase::Green,"Enable skipped the yellow guard");
     require(!controller.update(lights,3.9) && controller.update(lights,4),"Initial cycle did not wait for clearance");
     controller.queue({8,12});require(!controller.update(lights,10) && near(lights[0].greenSeconds,10),"Policy changed a cycle in progress");

@@ -1,0 +1,66 @@
+"""Replacement export helper for the 20/56-input train (3) notebook networks.
+
+In the notebook, call export_notebook_weights(q_net, data['meta'], cfg.output_dir,
+data['obs'][:16]). No training cells or raw checkpoint loading are performed here.
+"""
+import copy
+import json
+from pathlib import Path
+
+
+def export_notebook_weights(model, metadata, output, observations):
+    import numpy as np
+    import torch
+    import onnxruntime as ort
+    model = copy.deepcopy(model).cpu().eval()
+    if hasattr(model, "obs_scale"):
+        features, width = 5, len(model.obs_scale)
+        names = ["queue_code", "phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s"]
+    elif hasattr(model, "obs_mean") and hasattr(model, "obs_std"):
+        features, width = 14, len(model.obs_mean)
+        names = ["queue_code", "visible_queue_m", "queued_vehicles", "camera_limit", "phase", "phase_age_s",
+                 "red_age_s", "tr_remaining_s", "wait_count", "wait_min_s", "wait_max_s", "wait_median_s", "wait_mean_s", "density"]
+    else:
+        raise ValueError("Expected the notebook's obs_scale or obs_mean/obs_std inference network")
+    groups = width//features
+    if width != groups*features or not 2 <= groups <= 64:
+        raise ValueError("Invalid notebook observation/group dimensions")
+    samples = np.asarray(observations, dtype=np.float32)
+    if samples.ndim != 2 or samples.shape[1] != width or not len(samples) or not np.isfinite(samples).all():
+        raise ValueError("Supply raw observations with the same width as the trained network")
+    meta = dict(metadata) if isinstance(metadata, dict) else {}
+    if meta.get("group_count", groups) != groups or meta.get("features_per_group", features) != features:
+        raise ValueError("Dataset metadata differs from the trained network's input layout")
+    minimum = float(model.min_green_t.item())
+    if "min_green_s" in meta and not np.isclose(meta["min_green_s"], minimum):
+        raise ValueError("Dataset minimum green differs from the timer embedded in the network")
+    meta.update(schema=3, group_count=groups, obs_dim=width, act_dim=groups+1,
+                hold_action=groups, features_per_group=features, min_green_seconds=minimum)
+    if features == 14:
+        meta.update(obs_mean=model.obs_mean.tolist(), obs_std=model.obs_std.tolist())
+    else:
+        meta["obs_scale"] = model.obs_scale.tolist()
+    out = Path(output);out.mkdir(parents=True, exist_ok=True)
+    pt, onnx = out/"traffic_policy.pt", out/"traffic_policy.onnx"
+    example = torch.from_numpy(samples[:1])
+    torch.jit.trace(model, example).save(str(pt))
+    torch.onnx.export(model, example, str(onnx), input_names=["observation"], output_names=["q_values"],
+                      dynamic_axes={"observation": {0: "batch"}, "q_values": {0: "batch"}}, opset_version=17, dynamo=False)
+    (out/"model_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    keys = dict(tg="Tg_s", min_green="min_green_s", tr="Tr_s", yellow="yellow_s", max_red="max_red_s",
+                decision_interval="decision_interval_s", camera_range="camera_range_m",
+                short_limit="short_limit_m", moderate_limit="moderate_limit_m")
+    meta["min_green_s"] = minimum
+    if all(key in meta for key in keys.values()):
+        config = dict(schema=1, algorithm="DuelingDQN", observation_schema="traffic_queue_class_v1" if features==5 else "traffic_v3",
+                      group_count=groups, feature_names=names, layout="joint", action_mode="joint_hold_scores",
+                      observation_input="observation", output="q_values", controller={key: meta[value] for key, value in keys.items()})
+        for path in (pt, onnx):
+            Path(str(path)+".json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+    options = ort.SessionOptions();options.intra_op_num_threads=options.inter_op_num_threads=1
+    actual = ort.InferenceSession(str(onnx), sess_options=options, providers=["CPUExecutionProvider"]).run(None, {"observation": samples})[0]
+    with torch.no_grad():
+        expected = model(torch.from_numpy(samples)).numpy()
+    np.testing.assert_allclose(actual, expected, atol=1e-4, rtol=1e-4)
+    return {"torchscript": str(pt), "onnx": str(onnx), "groups": groups, "inputs": width,
+            "maximum_output_difference": float(np.abs(actual-expected).max())}

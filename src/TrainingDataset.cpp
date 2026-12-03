@@ -23,7 +23,7 @@ std::string quoted(const std::string& value){std::string out="\"";for(unsigned c
 // Check the exported transition contract before reusing an existing dataset.
 void validate(const fs::path& path){
     std::ifstream in(path,std::ios::binary);if(!in)throw std::runtime_error("Cannot read training transitions: "+path.u8string());
-    static const std::regex schema("\"schema\"\\s*:\\s*[23]\\s*[,}]");
+    static const std::regex schema("\"schema\"\\s*:\\s*[2345]\\s*[,}]");
     static const std::regex terminal("\"done\"\\s*:\\s*(true|false)\\s*[,}]");
     static const std::regex finished("\"done\"\\s*:\\s*true\\s*[,}]");
     bool sawRow=false,lastDone=false;
@@ -92,7 +92,7 @@ void TrainingDataset::finish(){
     try {
         std::ofstream out(state.temporary,std::ios::binary|std::ios::trunc);out.exceptions(std::ios::badbit|std::ios::failbit);
         if(fs::exists(target) && fs::file_size(target)){std::ifstream previous(target,std::ios::binary);out<<previous.rdbuf();if(previous.bad())throw std::runtime_error("Cannot copy existing training dataset");}
-        auto append=[&](const fs::path& path){std::ifstream in(path,std::ios::binary);if(!in)throw std::runtime_error("Cannot read training run");std::string line;while(std::getline(in,line)){if(!line.empty() && line.back()=='\r')line.pop_back();out<<"{\"session_id\":"<<quoted(path.parent_path().filename().u8string())<<','<<line.substr(1)<<'\n';}if(in.bad())throw std::runtime_error("Cannot read training run");};
+        auto append=[&](const fs::path& path){std::ifstream in(path,std::ios::binary);if(!in)throw std::runtime_error("Cannot read training run");std::string line;while(std::getline(in,line)){if(!line.empty() && line.back()=='\r')line.pop_back();const auto id=quoted(path.parent_path().filename().u8string());static const std::regex session("\"session_id\"\\s*:\\s*(\"[^\"]*\")");std::smatch match;if(std::regex_search(line,match,session)){if(match[1].str()!=id)throw std::runtime_error("Training session ID differs from its indexed run folder");out<<line<<'\n';}else out<<"{\"session_id\":"<<id<<','<<line.substr(1)<<'\n';}if(in.bad())throw std::runtime_error("Cannot read training run");};
         for(const auto& path:state.imports)append(path);append(current);out.close();replace(state.temporary,target);
         impl_.reset();
     }catch(...){std::error_code error;fs::remove(state.temporary,error);throw;}

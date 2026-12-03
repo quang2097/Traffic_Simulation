@@ -324,6 +324,7 @@ struct NormalTrTiming {
     bool active=false,guardYellow=false;
     double epoch=0,guard=0,cycle=0,greenStart=0,green=0,yellow=0;
     std::vector<double> trStart,trDuration;
+    double tg=0; // Final part of this group's green, before yellow.
 };
 struct TrafficLight {
     Vec2 a,b; // Finite oriented stop line in meters. Only outDirection is controlled.
@@ -347,12 +348,15 @@ struct TrafficLight {
     bool externallyControlled=false;
     LightPhase externalPhase=LightPhase::Red; // Runtime-only hold control; never serialized as manual timing.
     int signalRoad=-1,firstLane=0,lastLane=0; // Optional road timer group; lanes are 1-based, left to right.
+    double tgSeconds=0; // Fixed group rotation: appended to base green. Old maps default to zero.
+    double cameraRangeMetres=50,shortQueueMetres=15,moderateQueueMetres=35;
     Vec2 controlledDirection() const;
     bool controlsDirection(Vec2 travel) const;
     bool controlsMovement(Vec2 from,Vec2 to) const;
     bool isClearingStopLine(const Footprint& body) const;
     LightPhase phase(double simulationSeconds) const;
     double trRemaining(double simulationSeconds) const;
+    double tgRemaining(double simulationSeconds) const;
 };
 class Simulation {
     friend struct JunctionPriorityTestAccess;

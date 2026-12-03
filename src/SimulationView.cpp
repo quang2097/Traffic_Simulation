@@ -59,6 +59,14 @@ void distributionPlot(const char* label,float mean,float sigma,float maximum) {
     ImGui::TextDisabled("0                          %.1f",maximum);
 }
 }
+void SimulationView::greenCountdownControl() {
+    const bool locked=trainingRecorder_.active() || holdTiming_.active() || policyTiming_.active();
+    ImGui::BeginDisabled(locked);
+    typedDouble("Tg countdown (s)",&trainingTg_,0,120,"%.3f");
+    ImGui::EndDisabled();
+    ImGui::TextWrapped("Green countdown before yellow. Shared by RL control and training for all groups.");
+    if(locked)ImGui::TextWrapped("Stop RL control or recording to edit this countdown.");
+}
 SimulationView::SimulationView(const char* initialMap,SimulationEngine engine) : engine_(engine),source_(makeDemoMap()),simulation_(source_,42) {
     auto python=std::filesystem::path(TRAFFIC_PROJECT_ROOT)/".venv-rl313/Scripts/python.exe";
     std::snprintf(policyPython_,sizeof(policyPython_),"%s",std::filesystem::exists(python)?python.string().c_str():"python");
@@ -150,6 +158,7 @@ void SimulationView::addLight(Vec2 a,Vec2 b,bool permissive,Vec2 allowedA,Vec2 a
     status_="Light added. Adjust its timings live in Traffic lights; click again to add another.";
 }
 void SimulationView::reset() {
+    if(testActive_ && !testResetting_)stopTesting("Reset by user");
     signalDraftRoad_=-1;signalDraftNode_=-1;
     runSeed_=seed_;resultRunId_=newSimulationRunId();
     stopTraining("reset");waitTracker_.reset();
@@ -196,22 +205,36 @@ void SimulationView::reset() {
 void SimulationView::advanceTick(double seconds) {
     if(!engineReady_) { running_=false;stepBatch_.cancel();return; }
     try {
+    if(testActive_){
+        if(testNextTrial_)return;
+        auto reason=testRunConfig_.stopReason(simulation_.seconds(),simulation_.completed());
+        if(!reason.empty()){finishTestTrial(reason);return;}
+        seconds=testRunConfig_.step(simulation_.seconds(),seconds);
+    }
     if(holdTiming_.active()){
-        if(trainingRecorder_.active() && simulation_.seconds()+1e-9>=trainingNextDecision_){
+        if(trainingRecorder_.active() && simulation_.seconds()+1e-9>=trainingNextDecision_ && (!trainingPractical_ || holdTiming_.decisionReady(simulation_.seconds()))){
             auto next=trainingSnapshot();if(next.time>trainingPrevious_.time+1e-9)trainingRecorder_.transition(trainingPrevious_,trainingAction_,next,false,trainingForced_);
             trainingPrevious_=next;trainingForced_=false;
-            if(trainingRandomActions_){int draw=std::uniform_int_distribution<int>(0,9)(trainingRandom_);const auto& groups=holdTiming_.groups();trainingAction_=draw<6?-1:groups[std::uniform_int_distribution<std::size_t>(0,groups.size()-1)(trainingRandom_)];}
+            if(trainingRandomActions_){int draw=std::uniform_int_distribution<int>(0,9)(trainingRandom_);const auto& groups=holdTiming_.groups();trainingAction_=draw<6?-1:groups[std::uniform_int_distribution<std::size_t>(0,groups.size()-1)(trainingRandom_)];if(trainingPractical_){std::vector<int> legal{-1};for(int g=0;g<static_cast<int>(next.groups.size());++g)if(next.actionMask[g])legal.push_back(g);trainingAction_=legal[std::uniform_int_distribution<std::size_t>(0,legal.size()-1)(trainingRandom_)];}}
             holdTiming_.request(trainingAction_);trainingNextDecision_=simulation_.seconds()+trainingDecisionInterval_;
         }
         if(holdTiming_.update(lights_,simulation_.seconds()))simulation_.setTrafficLights(lights_);trainingForced_=trainingForced_ || holdTiming_.forced();
     }
     if(policyTiming_.active()) {
         try {if(policyTiming_.update(lights_,simulation_.seconds()))simulation_.setTrafficLights(lights_);}
-        catch(const std::exception& error){policyStatus_=error.what();stopPolicy();running_=false;return;}
+        catch(const std::exception& error){policyStatus_=error.what();if(testActive_)stopTesting("RL error: "+policyStatus_);else stopPolicy();running_=false;return;}
+    }
+    // Freeze simulated time while inference is pending so playback speed and
+    // worker latency cannot change the observation or the switch instant.
+    if(testActive_ && testPlan_[testTrial_].controller==TestController::RL){
+        updateTraining();pollPolicy();
+        if(!testActive_ || policyRuntime_.busy())return;
+        if(holdTiming_.active() && holdTiming_.update(lights_,simulation_.seconds()))simulation_.setTrafficLights(lights_);
     }
     double planningBefore=simulation_.totalSignalPlanningSeconds()+simulation_.totalTrafficRecoverySeconds();
     if(!laneExitsReady_){validateRun();return;}
-    if(randomDemand_.active()){
+    if(testActive_)spawnTestDemand();
+    else if(randomDemand_.active()){
         randomDemand_.update(simulation_.seconds());trainingRecorder_.demand(randomDemand_.takeEvents());
         for(auto& source:randomDemand_.sources()){
             if(source.node<0 || source.node>=static_cast<int>(graph_.nodes.size()))continue;graph_.nodes[source.node].rate=source.rate;
@@ -221,7 +244,7 @@ void SimulationView::advanceTick(double seconds) {
             }
         }
     }
-    if(automatic_ && !randomDemand_.active()) {
+    if(!testActive_ && automatic_ && !randomDemand_.active()) {
         nodeSpawnClocks_.resize(graph_.nodes.size(),0);
         for(std::size_t n=0;n<graph_.nodes.size();++n) {
             const auto& node=graph_.nodes[n];
@@ -238,16 +261,23 @@ void SimulationView::advanceTick(double seconds) {
     simulation_.tick(seconds); elapsed_=simulation_.seconds();
     updateTraining();
     planningTimeToExclude_+=simulation_.totalSignalPlanningSeconds()+simulation_.totalTrafficRecoverySeconds()-planningBefore;
-    } catch(const std::exception& e) {running_=false;accumulator_=0;stepBatch_.cancel();engineReady_=false;status_=std::string(engine_==SimulationEngine::Sumo?"SUMO stopped: ":"Native stopped: ")+e.what();}
+    if(testActive_){
+        testPeakPopulation_=std::max<std::uint64_t>(testPeakPopulation_,simulation_.entities().size()+(sumo_?sumo_->pending():0));
+        auto reason=testRunConfig_.stopReason(simulation_.seconds(),simulation_.completed());if(!reason.empty())finishTestTrial(reason);
+    }
+    } catch(const std::exception& e) {if(testActive_)stopTesting(std::string("Simulation error: ")+e.what());running_=false;accumulator_=0;stepBatch_.cancel();engineReady_=false;status_=std::string(engine_==SimulationEngine::Sumo?"SUMO stopped: ":"Native stopped: ")+e.what();}
 }
 void SimulationView::frame(double realSeconds) {
-    pollPolicy();
+    if(testActive_ && testNextTrial_){
+        try{beginTestTrial();}catch(const std::exception& error){testStatus_=std::string("Test could not start: ")+error.what();testActive_=false;testNextTrial_=false;running_=false;stopPolicy();restoreTestSettings();}
+    }
+    pollPolicy(!testActive_);
     realSeconds=std::max(0.0,realSeconds-planningTimeToExclude_); planningTimeToExclude_=0;
     auto* viewport=ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(viewport->WorkPos);
     ImGui::SetNextWindowSize(viewport->WorkSize);
     ImGui::Begin("Traffic Simulation",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoMove|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_MenuBar);
-    menuBar();
+    ImGui::BeginDisabled(testActive_);menuBar();ImGui::EndDisabled();
     if(validationNotice_){ImGui::OpenPopup("Lane exits required");validationNotice_=false;}
     ImGui::SetNextWindowSize(ImVec2(520,370),ImGuiCond_Appearing);
     if(ImGui::BeginPopupModal("Lane exits required",nullptr,ImGuiWindowFlags_NoResize)) {
@@ -262,11 +292,13 @@ void SimulationView::frame(double realSeconds) {
     }
     if(ImGui::IsKeyPressed(ImGuiKey_Delete,false) && !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
        !ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel) && !editorActionActive())deleteSelectedVehicle();
-    const char* workspaces[]{"Native simulation","SUMO simulation","Map design","Traffic lights","RL controller","Training data","Results","Vehicles","Files"};
-    const int pages[]{0,5,1,2,6,7,8,3,4};
-    for(int i=0;i<9;++i) {
-        if(i)ImGui::SameLine();
+    const char* workspaces[]{"Native simulation","SUMO simulation","Map design","Traffic lights","RL controller","Training data","Testing","Results","Vehicles","Files"};
+    const int pages[]{0,5,1,2,6,7,9,8,3,4};
+    for(int i=0;i<10;++i) {
+        if(i && ImGui::GetItemRectMax().x+ImGui::CalcTextSize(workspaces[i]).x+32<ImGui::GetWindowPos().x+ImGui::GetWindowSize().x)ImGui::SameLine();
+        ImGui::BeginDisabled(testActive_ && pages[i]!=9 && pages[i]!=8);
         if(ImGui::Selectable(workspaces[i],workspace_==pages[i],0,ImVec2(ImGui::CalcTextSize(workspaces[i]).x+24,24)))workspace_=pages[i];
+        ImGui::EndDisabled();
     }
     ImGui::Separator();
     ImGui::BeginDisabled(clockMode_==1 || stepBatch_.active() || !engineReady_);
@@ -276,10 +308,10 @@ void SimulationView::frame(double realSeconds) {
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::BeginDisabled(running_ || stepBatch_.active() || !engineReady_);
+    ImGui::BeginDisabled(testActive_ || running_ || stepBatch_.active() || !engineReady_);
     if(ImGui::Button("Step")) { if(mapDirty_) refreshMap(true);cancelEditorAction(); accumulator_=0;if(validateRun())stepBatch_.request(manualStepSeconds_); }
     ImGui::EndDisabled(); ImGui::SameLine();
-    if(ImGui::Button("Reset traffic")) reset();
+    ImGui::BeginDisabled(testActive_);if(ImGui::Button("Reset traffic")) reset();ImGui::EndDisabled();
     ImGui::SameLine(); if(ImGui::Button("Fit view")) { mapZoom_=1; mapPan_={}; }
     ImGui::SameLine();ImGui::TextDisabled("%s | %.1f s",engine_==SimulationEngine::Native?"Native":"SUMO",elapsed_);
     ImGui::SameLine();if(ImGui::Button("User manual (F1)"))manualOpen_=true;
@@ -293,7 +325,8 @@ void SimulationView::frame(double realSeconds) {
     const double dt=engine_==SimulationEngine::Sumo?.1:1.0/120;
     if (running_ && clockMode_==0) accumulator_+=std::clamp(realSeconds,0.0,0.1)*timeScale_;
     while (running_ && accumulator_>=dt) {
-        advanceTick(dt); accumulator_-=dt;
+        const double before=simulation_.seconds();accumulator_-=dt;advanceTick(dt);
+        if(simulation_.seconds()==before){accumulator_=0;break;}
     }
     if(stepBatch_.active()) {
         // A long requested step is processed across frames, not in one giant
@@ -321,8 +354,12 @@ void SimulationView::frame(double realSeconds) {
     if(editorMode_==7) ImGui::TextColored(ImVec4(.3f,.9f,1,1),"Permissive light: click %s %s",linkedStage_==0?"stop-line":"allowed-exit",linePending_?"end":"start");
     if(editorMode_==8) ImGui::TextColored(ImVec4(1,.7f,.3f,1),"Queue detector for L%d: click %s (Esc cancels)",linkedLight_,linePending_?"end":"start");
     }
+    if(workspace_==8)testingResults();
+    else {
+    if(workspace_==9)testingResults(true);
     if(simulationDisplay_)canvas();else{ImGui::TextWrapped("Simulation display is off. Physics, signal control, statistics and recording continue. Turn Simulation display on to resume drawing.");ImGui::Dummy(ImVec2(0,120));}
-    if(showInspector_ && simulationDisplay_) {
+    }
+    if(showInspector_ && simulationDisplay_ && workspace_!=8) {
         ImGui::BeginChild("Inspector",ImVec2(0,inspectorHeight),ImGuiChildFlags_Borders);inspector();ImGui::EndChild();
     }
     ImGui::EndChild();
@@ -351,6 +388,7 @@ void SimulationView::menuBar() {
             if(ImGui::MenuItem("Save node network as...")) fileAction(3);
             if(ImGui::MenuItem("Export map PNG...")) fileAction(4);
             if(ImGui::MenuItem("Simulation results")) workspace_=8;
+            if(ImGui::MenuItem("Simulation testing")) workspace_=9;
             ImGui::Separator();
             if(ImGui::MenuItem("Map scale and file paths")) workspace_=4;
             ImGui::EndMenu();
@@ -495,14 +533,15 @@ SimulationResult SimulationView::resultSnapshot() const {
     ResultContext context;context.runId=resultRunId_;context.label=resultLabel_;context.notes=resultNotes_;
     context.engine=engine_==SimulationEngine::Native?"Native":"SUMO";context.seed=runSeed_;
     context.mapPath=mapPath_;context.networkPath=laneFile_;context.acceptedSpawnRequests=spawned_;
-    context.automaticSpawning=automatic_ || randomDemand_.active();context.maximumVehicles=maximumVehicles_;
-    if(holdTiming_.active())context.controller="Hold/request";
+    context.automaticSpawning=automatic_ || randomDemand_.active() || testActive_;context.maximumVehicles=maximumVehicles_;
+    if(policyHoldEnabled_)context.controller="RL hold/request: "+policyAlgorithm_+" | "+policyPath_;
+    else if(holdTiming_.active())context.controller="Hold/request";
     else if(policyTiming_.active())context.controller="RL: "+policyAlgorithm_+" | "+policyPath_;
     if(sumo_){context.pending=sumo_->pending();context.sumoCollisions=sumo_->collisions();context.sumoTeleports=sumo_->teleports();context.sumoHandoffs=sumo_->handoffs();}
     std::ostringstream demand,timing;demand.imbue(std::locale::classic());timing.imbue(std::locale::classic());
     demand<<std::setprecision(17);timing<<std::setprecision(17);
     for(std::size_t n=0;n<graph_.nodes.size();++n)if(graph_.nodes[n].spawn)demand<<"N"<<n<<"="<<graph_.nodes[n].rate<<"; ";
-    for(const auto& light:simulation_.trafficLights())timing<<"L"<<light.id<<":green="<<light.greenSeconds<<",yellow="<<light.yellowSeconds<<",red="<<light.redSeconds<<",offset="<<light.offsetSeconds<<",normal_Tr="<<light.trSeconds<<",Tr_junction="<<light.trJunction<<",Tr_group="<<light.trGroup<<",external="<<light.externallyControlled<<",complete_on_green="<<light.completeJunctionOnGreen<<",junction="<<light.completionJunction<<",clear_center="<<light.completionCenter.x<<":"<<light.completionCenter.y<<",clear_radius="<<light.completionRadius<<"; ";
+    for(const auto& light:simulation_.trafficLights())timing<<"L"<<light.id<<":green="<<light.greenSeconds<<",yellow="<<light.yellowSeconds<<",red="<<light.redSeconds<<",offset="<<light.offsetSeconds<<",normal_Tg="<<light.tgSeconds<<",normal_Tr="<<light.trSeconds<<",Tr_junction="<<light.trJunction<<",Tr_group="<<light.trGroup<<",external="<<light.externallyControlled<<",complete_on_green="<<light.completeJunctionOnGreen<<",junction="<<light.completionJunction<<",clear_center="<<light.completionCenter.x<<":"<<light.completionCenter.y<<",clear_radius="<<light.completionRadius<<"; ";
     context.nodeDemand=demand.str();context.signalTimings=timing.str();
     return captureSimulationResult(simulation_,context);
 }
@@ -515,6 +554,8 @@ void SimulationView::saveResult() {
 }
 void SimulationView::resultsPanel() {
     ImGui::SeparatorText("Results comparison");
+    if(ImGui::Button("Open simulation testing",ImVec2(-1,0)))workspace_=9;
+    ImGui::Text("%zu test runs retained this session",testResults_.size());
     ImGui::TextUnformatted("Run label");ImGui::SetNextItemWidth(-1);ImGui::InputText("##result_label",resultLabel_,sizeof(resultLabel_));
     ImGui::TextUnformatted("Notes");ImGui::SetNextItemWidth(-1);ImGui::InputTextMultiline("##result_notes",resultNotes_,sizeof(resultNotes_),ImVec2(-1,60));
     ImGui::TextUnformatted("Comparison CSV");ImGui::SetNextItemWidth(-1);ImGui::InputText("##results_path",resultsPath_,sizeof(resultsPath_));
@@ -547,33 +588,33 @@ void SimulationView::setGreenCompletionTarget(TrafficLight& light,int node) {
         if(light.completionRadius<=1)light.completionRadius=std::max(1.,junction.turnRadius);
     }
 }
-void SimulationView::applyNormalTr(int junction,double seconds){
+void SimulationView::applyNormalTr(int junction,double seconds,double tg){
     auto next=lights_;
     for(std::size_t i=0;i<next.size();++i){auto& light=next[i];
         if(light.trJunction!=junction)continue;
         if(seconds>0 && !light.enabled)throw std::runtime_error("Enable every linked light before using shared Tr");
-        light.trJunction=junction;light.trSeconds=seconds;
+        light.trJunction=junction;light.trSeconds=seconds;light.tgSeconds=tg;
     }
     simulation_.setTrafficLights(next);
     for(std::size_t i=0;i<lights_.size();++i)lights_[i]=simulation_.trafficLights()[i];
     running_=false;accumulator_=0;stepBatch_.cancel();status_="Shared normal-light Tr updated; traffic paused. Press Play to continue.";
 }
-void SimulationView::applyFixedNormalCycle(int junction,double green,double yellow,double clearance){
+void SimulationView::applyFixedNormalCycle(int junction,double green,double yellow,double clearance,double tg){
     auto next=lights_;
     for(auto& light:next)if(light.trJunction==junction){
         if(!light.enabled)throw std::runtime_error("Enable every linked light before starting fixed-time rotation");
-        light.greenSeconds=green;light.yellowSeconds=yellow;light.trSeconds=clearance;
+        light.greenSeconds=green;light.yellowSeconds=yellow;light.trSeconds=clearance;light.tgSeconds=tg;
     }
     simulation_.setTrafficLights(next);for(std::size_t i=0;i<lights_.size();++i)lights_[i]=simulation_.trafficLights()[i];
-    running_=false;accumulator_=0;stepBatch_.cancel();status_="Fixed-time rotation applied: one green group, yellow, all-red Tr, then the next group. Press Play to continue.";
+    running_=false;accumulator_=0;stepBatch_.cancel();status_="Fixed-time rotation applied: green, full Tg countdown, yellow, full all-red Tr, then the next group. Press Play to continue.";
 }
 void SimulationView::setNormalLightGroup(int index,int junction,int group){
     auto next=lights_;auto& light=next.at(index);
-    double tr=light.trJunction==junction?light.trSeconds:0;
-    light.trJunction=junction;light.trGroup=group;light.trSeconds=junction>=0?tr:0;
+    double tr=light.trJunction==junction?light.trSeconds:0,tg=light.trJunction==junction?light.tgSeconds:0;
+    light.trJunction=junction;light.trGroup=group;light.trSeconds=junction>=0?tr:0;light.tgSeconds=junction>=0?tg:0;
     if(junction>=0){
-        for(std::size_t i=0;i<next.size();++i)if(static_cast<int>(i)!=index && next[i].trJunction==junction && next[i].trSeconds>0){light.trSeconds=next[i].trSeconds;break;}
-        for(std::size_t i=0;i<next.size();++i)if(static_cast<int>(i)!=index && next[i].trJunction==junction && next[i].trGroup==group){light.greenSeconds=next[i].greenSeconds;light.yellowSeconds=next[i].yellowSeconds;light.redSeconds=next[i].redSeconds;light.offsetSeconds=next[i].offsetSeconds;break;}
+        for(std::size_t i=0;i<next.size();++i)if(static_cast<int>(i)!=index && next[i].trJunction==junction && next[i].trSeconds>0){light.trSeconds=next[i].trSeconds;light.tgSeconds=next[i].tgSeconds;break;}
+        for(std::size_t i=0;i<next.size();++i)if(static_cast<int>(i)!=index && next[i].trJunction==junction && next[i].trGroup==group){light.greenSeconds=next[i].greenSeconds;light.yellowSeconds=next[i].yellowSeconds;light.redSeconds=next[i].redSeconds;light.offsetSeconds=next[i].offsetSeconds;light.tgSeconds=next[i].tgSeconds;break;}
     }
     if(light.trSeconds>0 && !light.enabled)throw std::runtime_error("Enable this light before joining an active shared cycle");
     simulation_.setTrafficLights(next);
@@ -582,17 +623,17 @@ void SimulationView::setNormalLightGroup(int index,int junction,int group){
 }
 void SimulationView::linkConnectedLights(int junction){
     auto next=lights_;
-    double tr=0;for(const auto& light:next)if(light.trJunction==junction)tr=std::max(tr,light.trSeconds);
+    double tr=0,tg=0;for(const auto& light:next)if(light.trJunction==junction){tr=std::max(tr,light.trSeconds);tg=std::max(tg,light.tgSeconds);}
     for(std::size_t i=0;i<next.size();++i)if(connectedSignalJunction(graph_,next[i])==junction || static_cast<int>(i)==selectedLight_){
         auto& light=next[i];
         if(light.trJunction!=junction){auto d=light.controlledDirection();light.trGroup=std::abs(d.x)>=std::abs(d.y)?0:1;}
-        light.trJunction=junction;light.trSeconds=tr;
+        light.trJunction=junction;light.trSeconds=tr;light.tgSeconds=tg;
         if(tr>0 && !light.enabled)throw std::runtime_error("Enable every linked light before using shared Tr");
     }
     std::map<int,TrafficLight> timing;
     for(auto& light:next)if(light.trJunction==junction){
         auto entry=timing.emplace(light.trGroup,light);
-        if(!entry.second){const auto& leader=entry.first->second;light.greenSeconds=leader.greenSeconds;light.yellowSeconds=leader.yellowSeconds;light.redSeconds=leader.redSeconds;light.offsetSeconds=leader.offsetSeconds;}
+        if(!entry.second){const auto& leader=entry.first->second;light.greenSeconds=leader.greenSeconds;light.yellowSeconds=leader.yellowSeconds;light.redSeconds=leader.redSeconds;light.offsetSeconds=leader.offsetSeconds;light.tgSeconds=leader.tgSeconds;}
     }
     simulation_.setTrafficLights(next);for(std::size_t i=0;i<lights_.size();++i)lights_[i]=simulation_.trafficLights()[i];
     running_=false;accumulator_=0;stepBatch_.cancel();status_="Connected lights linked. Assign each light to a group below, then apply the shared cycle.";
@@ -607,8 +648,8 @@ void SimulationView::setNormalGroupTiming(int junction,int group,double green,do
 void SimulationView::lightGroupEditor(){
     if(selectedLight_<0 || selectedLight_>=static_cast<int>(lights_.size()))return;
     ImGui::SeparatorText("Linked light groups");
-    ImGui::TextWrapped("One group gets green at a time. It finishes yellow, all groups stay red for the full Tr, then the next group gets green. Lights in the same group switch together; empty groups are skipped.");
-    ImGui::BeginDisabled(trainingRecorder_.active() || policyTiming_.active() || holdTiming_.active());
+    ImGui::TextWrapped("One group gets green at a time. Its base green is followed by the full green Tg countdown, yellow, and full all-red Tr before the next group gets green. Lights in a group switch together; empty groups are skipped.");
+    ImGui::BeginDisabled(testActive_ || trainingRecorder_.active() || policyTiming_.active() || holdTiming_.active());
     auto apply=[&](int index,int junction,int group){try{setNormalLightGroup(index,junction,group);}catch(const std::exception& error){status_=error.what();}};
     auto& selected=lights_[selectedLight_];
     auto label=selected.trJunction<0?std::string("Independent"):"Junction N"+std::to_string(selected.trJunction);
@@ -671,15 +712,18 @@ void SimulationView::lightGroupEditor(){
         if(ImGui::Button("Link connected lights")){try{linkConnectedLights(junction);}catch(const std::exception& error){status_=error.what();}}
         ImGui::SeparatorText("Fixed-time group rotation");
         typedDouble("Green for every group (s)",&normalFixedGreen_,.1,3600,"%.3f");
+        typedDouble("Tg: green countdown before yellow (s)",&normalTgDraft_,0,120,"%.3f");
         typedDouble("Yellow for every group (s)",&normalFixedYellow_,0,3600,"%.3f");
         typedDouble("Tr: all-red between groups (s)",&normalTrDraft_,.1,3600,"%.3f");
-        if(ImGui::Button("Apply fixed-time rotation")){try{applyFixedNormalCycle(junction,normalFixedGreen_,normalFixedYellow_,normalTrDraft_);}catch(const std::exception& error){status_=error.what();}}
-        if(ImGui::Button("Apply individual group times")){try{applyNormalTr(junction,normalTrDraft_);}catch(const std::exception& error){status_=error.what();}}
+        if(ImGui::Button("Apply fixed-time rotation")){try{applyFixedNormalCycle(junction,normalFixedGreen_,normalFixedYellow_,normalTrDraft_,normalTgDraft_);}catch(const std::exception& error){status_=error.what();}}
+        if(ImGui::Button("Apply individual group times")){try{applyNormalTr(junction,normalTrDraft_,normalTgDraft_);}catch(const std::exception& error){status_=error.what();}}
         if(selected.trSeconds>0){
             ImGui::Text("Configured Tr: %.1f s",selected.trSeconds);
+            ImGui::Text("Configured Tg: %.1f s",selected.tgSeconds);
             if(ImGui::Button("Disable shared cycle")){try{applyNormalTr(junction,0);}catch(const std::exception& error){status_=error.what();}}
         }
         ImGui::TextWrapped("Assign any light or lane timer to this junction. Groups rotate in number order. Applying pauses traffic. Save the network or map to keep these settings.");
+        ImGui::TextWrapped("Green lasts Green + Tg seconds. Tg remains green for its full countdown before yellow; Tr remains all red for its full countdown.");
     }
     ImGui::EndDisabled();
 }
@@ -695,7 +739,9 @@ void SimulationView::lightPopup(){
     ImGui::EndPopup();
 }
 void SimulationView::controls() {
+    if(workspace_==9){testingPanel();return;}
     if(workspace_==8){resultsPanel();return;}
+    if(testActive_){ImGui::TextWrapped("A test batch is active. Open Testing to pause or stop it.");return;}
     if(workspace_==7){trainingPanel();return;}
     if(trainingRecorder_.active()){ImGui::TextWrapped("A training run is recording. Pause with the toolbar, or stop on Training data before editing simulation settings.");ImGui::TextWrapped("%s",trainingRecorder_.directory().c_str());return;}
     if(workspace_==6){policyPanel();return;}
@@ -986,7 +1032,7 @@ void SimulationView::controls() {
         ImGui::TextWrapped("Timing is controlled by the RL policy. Stop it to edit lights.");
         if(ImGui::Button("Stop RL control"))stopPolicy();
     }
-    ImGui::BeginDisabled(policyTiming_.active() || holdTiming_.active());
+    ImGui::BeginDisabled(testActive_ || policyTiming_.active() || holdTiming_.active());
     if(ImGui::CollapsingHeader("Add a light")) {
     if(ImGui::Button("Place on road guide",ImVec2(-1,0))){cancelEditorAction();placingRoadSignal_=true;workspace_=1;running_=false;stepBatch_.cancel();}
     if(ImGui::Checkbox("Place stop line on map",&placeLight_) && placeLight_) { editorMode_=0; cancelPendingLine(); }
@@ -1024,6 +1070,7 @@ void SimulationView::controls() {
         auto duration=[&](const char* label,double& v,double low,double high) { return typedDouble(label,&v,low,high,"%.3f"); };
         if(ImGui::CollapsingHeader("Timing",ImGuiTreeNodeFlags_DefaultOpen)) {
         bool timing=duration("Green (s)",light.greenSeconds,.1f,3600);
+        greenCountdownControl();
         timing|=duration("Yellow (s)",light.yellowSeconds,0,3600);
         ImGui::BeginDisabled(light.trSeconds>0);
         timing|=duration("Red (s)",light.redSeconds,.1f,3600);
@@ -1036,6 +1083,7 @@ void SimulationView::controls() {
         lightGroupEditor();
         {
             auto remaining=actualLight.trRemaining(simulation_.seconds());if(remaining>=0)ImGui::TextColored(ImVec4(1,.7f,.3f,1),"ALL RED: Tr remaining %.2f s",remaining);
+            auto greenRemaining=actualLight.tgRemaining(simulation_.seconds());if(greenRemaining>=0)ImGui::TextColored(ImVec4(.4f,1,.6f,1),"GREEN: Tg remaining %.2f s",greenRemaining);
         }
         if(ImGui::CollapsingHeader("Junction completion",ImGuiTreeNodeFlags_DefaultOpen)) {
             if(light.completionJunction<0){int target=connectedSignalJunction(graph_,light);if(target>=0){setGreenCompletionTarget(light,target);edit=true;}}
@@ -1248,7 +1296,7 @@ void SimulationView::nodePopup() {
             if(!ImGui::BeginTabItem(tabs[panel],nullptr,flags))continue;
             if(nodePopupTab_==panel)nodePopupTab_=-1;
             ImGui::BeginChild("Node content",ImVec2(0,0));
-            ImGui::BeginDisabled(trainingRecorder_.active());
+            ImGui::BeginDisabled(testActive_ || trainingRecorder_.active());
             auto content=[&]() {
                 if(panel==2){
                     ImGui::TextWrapped("Edit one incoming lane at a time beside the map. Pick lane numbers and click the outgoing lanes to see exactly where traffic can go.");
@@ -1412,7 +1460,7 @@ void SimulationView::canvas() {
         char label[96];std::snprintf(label,sizeof(label),"G%d / signal %llu: %.1f%%",region.group+1,static_cast<unsigned long long>(region.lightId),region.density*100);
         draw->AddText(ImVec2(polygon[3].x+5,polygon[3].y+5),color,label);
     }
-    bool hovered=canvasHovered;
+    bool hovered=canvasHovered && !testActive_;
     auto mouse=ImGui::GetIO().MousePos;
     Vec2 cursor{(mouse.x-origin.x)/scale*map.metersPerPixel,(mouse.y-origin.y)/scale*map.metersPerPixel};
     double snap=10*map.metersPerPixel/scale; int hitNode=-1;
@@ -1682,6 +1730,7 @@ void SimulationView::canvas() {
     ImGui::TextDisabled("%.1f x %.1f m | %.3f m/pixel",map.width*map.metersPerPixel,map.height*map.metersPerPixel,map.metersPerPixel);
 }
 void SimulationView::deleteSelectedVehicle() {
+    if(testActive_){status_="Stop the test batch before deleting vehicles.";return;}
     if(!selected_)return;
     auto id=selected_;
     try {
@@ -1708,7 +1757,7 @@ void SimulationView::inspector() {
     ImGui::TextWrapped("Lane change: %s | completed by this vehicle: %llu",selected->laneChangeStatus.c_str(),static_cast<unsigned long long>(selected->laneChanges));
     if(selected->inOpenJunction)ImGui::TextWrapped("Native free controller: %s",stopReasonName(simulation_.stopReason(*selected)));
     float speed=static_cast<float>(selected->desiredSpeed),accel=static_cast<float>(selected->acceleration);
-    ImGui::BeginDisabled(trainingRecorder_.active());
+    ImGui::BeginDisabled(testActive_ || trainingRecorder_.active());
     ImGui::SetNextItemWidth(230);
     bool changed=ImGui::SliderFloat("Desired speed",&speed,0.05f,50,"%.2f");
     ImGui::SameLine(); ImGui::SetNextItemWidth(230);

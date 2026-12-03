@@ -3,16 +3,20 @@ import json
 import subprocess
 from pathlib import Path
 import numpy as np
+from traffic_observations import SCHEMA, sensor_noise, queue_action_mask
 
 
 class TrafficLightEnv:
-    """Observation (N,14), rewards (N,), actions 0..N-1 or N to hold.
+    """Practical observation (N,5), rewards (N,), actions 0..N-1 or N to hold.
 
     Group indices request green; N holds the current allocation. For two
-    groups this preserves actions 0/1/2. Yellow and full Tr govern switches.
+    groups this preserves actions 0/1/2. Tg, yellow and full Tr govern switches.
     reset/step use a live simulator, suitable for on-policy data collection.
     """
     def __init__(self, map_path, nodes_path, signals_path, output="build/training-data", **settings):
+        self.noisy = bool(settings.pop("sensor_noise", False))
+        self.camera_range = float(settings.get("camera_range", 50))
+        self.rng = np.random.default_rng(42)
         root = Path(__file__).resolve().parents[1]
         binary = root / "build" / ("traffic_training.exe" if __import__("os").name == "nt" else "traffic_training")
         command = [str(binary), "--interactive", "--map", str(Path(map_path).resolve()), "--nodes", str(Path(nodes_path).resolve()), "--signals", str(Path(signals_path).resolve()), "--output", str(Path(output).resolve())]
@@ -36,8 +40,18 @@ class TrafficLightEnv:
         return result
 
     def reset(self, seed=42):
+        self.rng = np.random.default_rng(int(seed) ^ 0x274A6D)
         result = self._call(f"RESET {int(seed)}")
-        return np.asarray(result["observation"], dtype=np.float32), result
+        return self._observation(result), result
+
+    def _observation(self, result):
+        observation = np.asarray(result["observation"], dtype=np.float32)
+        if self.noisy:
+            if result["observation_schema"] != SCHEMA:
+                raise ValueError("Sensor augmentation requires the practical schema")
+            observation = sensor_noise(observation, self.rng, self.camera_range)
+            result["action_mask"] = (np.asarray(result["action_mask"], dtype=bool) & queue_action_mask(observation)).astype(int).tolist()
+        return observation
 
     def step(self, action):
         if self.last is None:
@@ -58,11 +72,14 @@ class TrafficLightEnv:
             elif requests.sum() == 1:
                 action = int(requests.argmax())
             else:
-                phases = np.asarray(self.last["observation"])[:, 4]
+                schema = self.last.get("observation_schema")
+                practical = schema in (SCHEMA, "traffic_practical_v1")
+                phase_index, age_index = (1, 2) if schema == SCHEMA else (3, 4) if practical else (4, 6)
+                phases = np.asarray(self.last["observation"])[:, phase_index]
                 green = np.flatnonzero(phases == 2)
                 candidates = [g for g in active if requests[g] and (not len(green) or g != int(green[0]))]
                 # Oldest red requested group wins; ties use group order.
-                ages = np.asarray(self.last["observation"])[:, 6]
+                ages = np.asarray(self.last["observation"])[:, age_index]
                 action = max(candidates, key=lambda g: ages[g]) if candidates else count
         count = len(self.last["observation"])
         active = self.last.get("active_groups", list(range(count)))
@@ -70,7 +87,10 @@ class TrafficLightEnv:
             raise ValueError(f"Request an occupied group index, or {count} to hold")
         suffix = "" if agent_actions is None else " " + " ".join(map(str, agent_actions))
         result = self._call(f"STEP {action}" + suffix)
-        return (np.asarray(result["observation"], dtype=np.float32), np.asarray(result["rewards"], dtype=np.float32), bool(result["done"]), False, result)
+        practical = result.get("observation_schema") in (SCHEMA, "traffic_practical_v1")
+        return (self._observation(result), np.asarray(result["rewards"], dtype=np.float32),
+                bool(result["terminated"] if practical else result["done"]),
+                bool(result["truncated"] if practical else False), result)
 
     def close(self):
         if self.process.poll() is None:

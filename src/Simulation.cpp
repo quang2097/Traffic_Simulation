@@ -222,11 +222,15 @@ void Simulation::setTrafficLights(std::vector<TrafficLight> lights) {
         validate(light.yellowSeconds,0,3600,"Invalid yellow duration");
         validate(light.redSeconds,.1,3600,"Invalid red duration");
         validate(light.trSeconds,0,3600,"Invalid normal-light Tr duration");
+        validate(light.tgSeconds,0,120,"Invalid normal-light Tg duration");
         if(light.trSeconds>0 && !light.enabled)throw std::invalid_argument("Disable shared Tr before disabling a linked light");
         if(light.trJunction< -1 || light.trGroup<0 || light.trGroup>=maximumSignalGroups || (light.trSeconds>0 && light.trJunction<0))throw std::invalid_argument("Assign a valid shared Tr junction and group (1-64)");
         validate(light.offsetSeconds,0,10800,"Invalid phase offset");
         validate(light.queueWindowSeconds,.1,3600,"Queue window must be 0.1-3600 seconds");
         validate(light.queueThresholdPercent,0,100,"Queue threshold must be 0-100 percent");
+        validate(light.cameraRangeMetres,.1,2000,"Camera range must be 0.1-2000 metres");
+        validate(light.shortQueueMetres,0,2000,"Short queue limit must be 0-2000 metres");
+        validate(light.moderateQueueMetres,0,2000,"Moderate queue limit must be 0-2000 metres");
         std::uint64_t nextDetector=1;
         for(const auto& detector:light.queueDetectors) nextDetector=std::max(nextDetector,detector.id+1);
         std::vector<std::uint64_t> detectorIds;

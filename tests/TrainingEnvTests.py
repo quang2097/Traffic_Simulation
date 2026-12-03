@@ -21,7 +21,7 @@ class TrainingEnvTests(unittest.TestCase):
             for layout, count in [("0,1,2,3", 4), ("0,21,42,63", 64)]:
                 with TrafficLightEnv(many / "custom-map3.png", many / "seven-lane-routing4.nodes", many / "seven-lane-routing4.nodes.signals", output,
                                      groups=layout, duration=12, decision_interval=1, max_red=120, tr=2, yellow=1,
-                                     min_green=1, min_rate=.02, max_rate=.1) as env:
+                                     min_green=1, observation_schema="legacy", tg=0, min_rate=.02, max_rate=.1) as env:
                     observation, info = env.reset(seed=73)
                     self.assertEqual(observation.shape, (count, 14))
                     self.assertEqual(info["group_count"], count)
@@ -46,7 +46,7 @@ class TrainingEnvTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             output = Path(temporary) / "partial"
             with TrafficLightEnv(fixture / "custom-map.png", fixture / "custom.nodes", fixture / "custom-map.png.signals", output,
-                                 duration=20, decision_interval=5, max_red=10, tr=2, yellow=1, min_green=1,
+                                 duration=20, decision_interval=5, max_red=10, tr=2, yellow=1, min_green=1, observation_schema="legacy", tg=0,
                                  min_rate=.02, max_rate=.1) as env:
                 env.reset(seed=71)
                 env.step(2)
@@ -77,7 +77,7 @@ class TrainingEnvTests(unittest.TestCase):
         fixture = ROOT / "tests/fixtures/directional-signals"
         with TrafficLightEnv(fixture / "custom-map.png", fixture / "custom.nodes", fixture / "custom-map.png.signals", output,
                              duration=20, decision_interval=5, camera_range=40, max_red=10, tr=2, yellow=1,
-                             min_green=1, min_rate=.02, max_rate=.1, max_vehicles=20) as env:
+                             min_green=1, observation_schema="legacy", tg=0, min_rate=.02, max_rate=.1, max_vehicles=20) as env:
             observation, info = env.reset(seed=71)
             self.assertEqual(observation.shape, (2, 14))
             observations = [observation.copy()]

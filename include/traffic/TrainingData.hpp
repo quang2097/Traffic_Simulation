@@ -3,20 +3,41 @@
 #include <fstream>
 #include <map>
 #include <random>
+#include <set>
 
 namespace traffic {
-struct QueueConfig {double shortLimit=20,moderateLimit=60,horizon=80,stoppedSpeed=.05;bool byCount=false;};
+struct QueueConfig {double shortLimit=15,moderateLimit=35,horizon=50,stoppedSpeed=.05;bool byCount=false;};
 struct WaitSummary {int count=0;double minimum=0,maximum=0,median=0,mean=0;};
 struct QueueFeatures {
     int category=0,vehicles=0,phase=-1;bool cameraLimit=false;
     double metres=0,phaseAge=0,redAge=0,countdown=-1,density=0;
     WaitSummary wait;
+    int visibleVehicles=0;
+    double tgCountdown=-1,flowRate=0;
 };
 struct WaitEpisode {std::uint64_t episode=0,vehicle=0,light=0;int group=0,bursts=0;double firstStop=0,end=0,wait=0;std::string outcome;};
-struct TrainingSnapshot {double time=0,totalWait=0;std::vector<double> totalWaitByGroup=std::vector<double>(2);std::vector<QueueFeatures> groups=std::vector<QueueFeatures>(2);std::map<std::uint64_t,QueueFeatures> lights;};
+struct TrainingSnapshot {
+    double time=0,totalWait=0,observedDelay=0;
+    std::vector<double> totalWaitByGroup=std::vector<double>(2),observedDelayByGroup=std::vector<double>(2);
+    std::vector<QueueFeatures> groups=std::vector<QueueFeatures>(2);
+    std::map<std::uint64_t,QueueFeatures> lights;
+    std::vector<int> actionMask;
+    std::uint64_t switches=0;
+    bool decisionReady=false;
+};
 const char* queueCategoryName(int category);
 constexpr int trainingFeatureCount=14;
 std::vector<double> trainingFeatures(const TrainingSnapshot& snapshot);
+constexpr int practicalFeatureCount=8;
+std::vector<double> practicalFeatures(const TrainingSnapshot& snapshot);
+constexpr int classificationFeatureCount=5;
+std::vector<double> classificationFeatures(const TrainingSnapshot& snapshot);
+void configureTrainingCameras(std::vector<TrafficLight>& lights,std::vector<SignalRegion>& regions,const QueueConfig& queue,bool classification=true);
+struct TrainingOptions {
+    bool practical=false; // Explicit legacy API compatibility; app/runner default to practical.
+    double tg=5,minGreen=5,decisionInterval=1,switchPenalty=.5;
+    std::string sessionId;
+};
 class SignalWaitTracker {
 public:
     void reset();
@@ -35,25 +56,34 @@ private:
     bool initialized_=false;
     std::vector<double> waitByGroup_=std::vector<double>(2);
     std::uint64_t nextEpisode_=1;
+    std::map<std::uint64_t,std::set<std::uint64_t>> visible_;
+    std::map<std::uint64_t,std::deque<double>> entries_;
+    std::vector<std::set<std::uint64_t>> groupVisible_;
+    std::vector<std::deque<double>> groupEntries_;
+    std::vector<double> observedDelayByGroup_;
 };
 // Hold a green indefinitely until requested otherwise or a red deadline wins.
 // Once maxRed is reached a forced switch finishes yellow, then holds all red
 // for the full Tr clearance period before the waiting group receives green.
 class HoldSignalController {
 public:
-    void begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double maxRed=60,double tr=8,double yellow=3,double minGreen=5);
+    void begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double maxRed=60,double tr=8,double yellow=3,double minGreen=5,double tg=5);
     bool update(std::vector<TrafficLight>& lights,double now);
     void request(int group); // -1 = hold; otherwise request an occupied group.
     const std::vector<int>& groups() const {return groups_;}
     void stop(std::vector<TrafficLight>& lights);
     bool active() const {return active_;}
-    int greenGroup() const {return stage_==0?current_:-1;}
+    int greenGroup() const {return (stage_==0 || stage_==4)?current_:-1;}
     bool forced() const {return forced_;}
     double countdown(int group,double now) const;
+    double greenCountdown(int group,double now) const;
+    bool decisionReady(double now) const;
+    void annotate(TrainingSnapshot& snapshot,bool practical=false,bool classification=false) const;
 private:
     std::vector<TrafficLight> original_;
     std::vector<SignalRegion> regions_;
-    double maxRed_=60,tr_=8,yellow_=3,minGreen_=5,stageStart_=0,greenStart_=0,lastNow_=0;
+    double maxRed_=60,tr_=8,yellow_=3,minGreen_=5,tg_=5,stageStart_=0,greenStart_=0,lastNow_=0;
+    std::uint64_t switches_=0;
     std::vector<double> redSince_,deadline_;
     std::vector<int> groups_;
     int stage_=2,current_=0,target_=0,requested_=-1;
@@ -79,7 +109,7 @@ private:
 };
 class TrainingRecorder {
 public:
-    void open(const std::string& directory,std::uint32_t seed,const QueueConfig& queue,const DemandConfig& demand,double maxRed,double tr,double yellow,double clearance,int groupCount=2);
+    void open(const std::string& directory,std::uint32_t seed,const QueueConfig& queue,const DemandConfig& demand,double maxRed,double tr,double yellow,double clearance,int groupCount=2,const TrainingOptions& options={});
     void sample(const TrainingSnapshot& snapshot);
     void waits(const std::vector<WaitEpisode>& episodes);
     void demand(const std::vector<DemandEvent>& events);
@@ -88,7 +118,10 @@ public:
     void close();
     bool active() const {return groups_.is_open();}
     const std::string& directory() const {return directory_;}
+    double reward(const TrainingSnapshot& state,const TrainingSnapshot& next) const;
+    std::vector<double> rewards(const TrainingSnapshot& state,const TrainingSnapshot& next) const;
 private:
-    std::string directory_;std::ofstream groups_,lights_,waits_,rates_,spawns_,transitions_;std::uint32_t seed_=0;int groupCount_=2;
+    std::string directory_,sessionId_;std::ofstream groups_,lights_,waits_,rates_,spawns_,transitions_;std::uint32_t seed_=0;int groupCount_=2;
+    TrainingOptions options_;
 };
 }
