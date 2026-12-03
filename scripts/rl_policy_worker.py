@@ -24,6 +24,19 @@ def read_config(path):
     return config
 
 
+def merge_embedded_config(config, encoded):
+    """Keep the deployment contract in the weight; allow explicit sidecar settings."""
+    if not encoded:
+        return config
+    embedded = json.loads(encoded)
+    if not isinstance(embedded, dict) or embedded.get("schema") != 1 or not canonical(embedded.get("algorithm")):
+        raise ValueError("Invalid embedded traffic policy metadata")
+    for key in ("algorithm", "observation_schema", "group_count", "feature_names", "layout", "action_mode", "observation_input", "output"):
+        if key in config and key in embedded and config[key] != embedded[key]:
+            raise ValueError(f"Sidecar {key} conflicts with the embedded policy contract")
+    return {**embedded, **config, "controller": {**embedded.get("controller", {}), **config.get("controller", {})}}
+
+
 def identify(path, config):
     if config.get("algorithm"):
         return canonical(config["algorithm"])
@@ -82,14 +95,16 @@ class Policy:
             options.intra_op_num_threads = options.inter_op_num_threads = 1
             self.model = ort.InferenceSession(str(self.path), sess_options=options, providers=["CPUExecutionProvider"])
             metadata = self.model.get_modelmeta().custom_metadata_map
+            self.config = merge_embedded_config(self.config, metadata.get("traffic.policy"))
+            self.configure_contract()
             tagged = canonical(metadata.get("traffic.algorithm"))
             if metadata.get("traffic.algorithm") and not tagged:
                 raise ValueError("Unknown traffic.algorithm in ONNX metadata")
             if tagged and requested and tagged != requested:
                 raise ValueError("Selected algorithm conflicts with ONNX metadata")
-            if tagged and self.config.get("algorithm") and tagged != detected:
+            if tagged and self.config.get("algorithm") and tagged != canonical(self.config["algorithm"]):
                 raise ValueError("Conflicting ONNX and sidecar algorithm metadata")
-            self.algorithm = tagged or self.algorithm
+            self.algorithm = tagged or self.algorithm or canonical(self.config.get("algorithm"))
             self.inputs = {node.name: node for node in self.model.get_inputs()}
             outputs = self.model.get_outputs()
             notebook_export = (list(self.inputs) == ["observation"] and
@@ -125,7 +140,13 @@ class Policy:
             # when multiple simulations or export checks run concurrently.
             torch.set_num_threads(1)
             self.torch = torch
-            self.model = torch.jit.load(str(self.path), map_location="cpu").eval()
+            extra = {"traffic_policy.json": ""}
+            self.model = torch.jit.load(str(self.path), map_location="cpu", _extra_files=extra).eval()
+            self.config = merge_embedded_config(self.config, extra["traffic_policy.json"])
+            embedded_algorithm = canonical(self.config.get("algorithm"))
+            if requested and embedded_algorithm and requested != embedded_algorithm:
+                raise ValueError("Selected algorithm conflicts with the embedded policy metadata")
+            self.algorithm = embedded_algorithm or self.algorithm
             state = self.model.state_dict()
             from notebook_policy_contract import exported_network
             grouped = exported_network(state)
@@ -171,7 +192,7 @@ class Policy:
                 raise ValueError("Practical policy feature order is missing or incompatible")
             self.timing = self.config.get("controller", {})
             limits = {"tg": (0, 120), "min_green": (0, 120), "tr": (.1, 120),
-                      "yellow": (.1, 30), "max_red": (5, 3600),
+                      "yellow": (.1, 30), "max_red": (0, 3600),
                       "decision_interval": (.1, 60), "camera_range": (5, 2000)}
             for key, (low, high) in limits.items():
                 value = self.timing.get(key)
@@ -181,7 +202,10 @@ class Policy:
                 short, moderate, camera = (self.timing.get(k) for k in ("short_limit", "moderate_limit", "camera_range"))
                 if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) for v in (short, moderate)) or not 0 < short < moderate < camera:
                     raise ValueError("Classification metadata requires 0 < short_limit < moderate_limit < camera_range")
-            if self.timing["max_red"] < self.timing["tr"] + self.timing["min_green"]:
+            enabled = self.timing.setdefault("max_red_enabled",self.timing["max_red"]>0)
+            if type(enabled) is not bool or enabled != (self.timing["max_red"]>0):
+                raise ValueError("max_red_enabled must agree with max_red (0 disables forced switching)")
+            if enabled and (self.timing["max_red"]<5 or self.timing["max_red"] < self.timing["tr"] + self.timing["min_green"]):
                 raise ValueError("Practical maximum red must allow Tr and minimum green")
         self.layout = self.config.get("layout", "joint")
         self.action_mode = self.config.get("action_mode", "hold_scores" if self.training else "green_seconds")

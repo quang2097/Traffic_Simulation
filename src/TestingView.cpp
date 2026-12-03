@@ -94,7 +94,7 @@ void SimulationView::finishTestTrial(const std::string& reason,bool continuePlan
     field("test_offered",number(row.offered));field("test_inserted",number(row.inserted));field("test_not_inserted",number(row.offered-row.inserted));field("test_peak_population",number(row.peakPopulation));
     const bool rl=trial.controller==TestController::RL;
     field("test_policy_algorithm",rl?policyAlgorithm_:"");field("test_policy_path",rl?policyPath_:"");
-    field("test_rl_tg_s",rl?number(trainingTg_):"");field("test_rl_yellow_s",rl?number(policyHoldEnabled_?trainingYellow_:policyYellow_):"");field("test_rl_tr_s",rl?number(policyHoldEnabled_?trainingTr_:policyClearance_):"");field("test_rl_min_green_s",rl && policyHoldEnabled_?number(trainingMinGreen_):"");
+    field("test_rl_tg_s",rl?number(trainingTg_):"");field("test_rl_yellow_s",rl?number(policyHoldEnabled_?trainingYellow_:policyYellow_):"");field("test_rl_tr_s",rl?number(policyHoldEnabled_?trainingTr_:policyClearance_):"");field("test_rl_max_red_enabled",rl?number(trainingMaxRedEnabled_):"");field("test_rl_max_red_s",rl?number(trainingMaxRedSeconds()):"");field("test_rl_min_green_s",rl && policyHoldEnabled_?number(trainingMinGreen_):"");
     std::ostringstream original;original.imbue(std::locale::classic());original<<std::setprecision(17);for(const auto& [node,rate]:testNodes_)original<<"N"<<node<<'='<<rate<<';';field("test_original_spawn_rates",original.str());
     testResults_.push_back(std::move(row));testSelectedRow_=static_cast<int>(testResults_.size())-1;
     testDemand_.stop();stopPolicy();for(const auto& [node,rate]:testNodes_)graph_.nodes[node].rate=rate;

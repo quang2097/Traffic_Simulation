@@ -189,7 +189,7 @@ struct SimulationViewTestAccess {
             const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
             require(text.find("Tg countdown (s)")!=std::string::npos,"Countdown control is missing from Traffic lights or Training data");
             require(text.find("7.500")!=std::string::npos && view.trainingTg_==7.5,"Countdown controls do not share the same value");
-            if(workspace==7){const auto section=text.find("Hold / switch and final Tr");require(section!=std::string::npos && text.find("Tg countdown (s)",section)!=std::string::npos,"Tg control is missing inside training hold/switch settings");}
+            if(workspace==7){const auto section=text.find("Hold / switch and final Tr");require(section!=std::string::npos && text.find("Tg countdown (s)",section)!=std::string::npos,"Tg control is missing inside training hold/switch settings");require(text.find("Enforce maximum red before forced switch")!=std::string::npos,"Maximum-red toggle is missing from Training data");}
         }
         view.trainingTg_=5;
         view.workspace_=7;view.demandConfig_.maximum=.1;view.demandConfig_.minimum=.02;view.demandConfig_.seed=71;view.trainingMaxRed_=10;view.trainingTr_=2;view.trainingYellow_=1;view.trainingMinGreen_=1;view.startTraining();
@@ -204,9 +204,10 @@ struct SimulationViewTestAccess {
         auto read=[](const std::filesystem::path& path){std::ifstream in(path,std::ios::binary);return std::string(std::istreambuf_iterator<char>(in),{});};
         auto combined=output/"transitions.jsonl";auto before=read(combined);auto original=read(std::filesystem::u8path(directory)/"transitions.jsonl");
         require(before.find("\"session_id\"")!=std::string::npos,"Training UI did not publish combined transitions");
-        view.demandConfig_.seed=72;view.startTraining();auto secondDirectory=view.trainingRecorder_.directory();
+        view.demandConfig_.seed=72;view.trainingMaxRedEnabled_=false;view.startTraining();auto secondDirectory=view.trainingRecorder_.directory();
         for(int step=0;step<50;++step)view.advanceTick(.1);view.stopTraining();render(view);
         auto appended=read(combined);require(secondDirectory!=directory && appended.size()>before.size() && appended.substr(0,before.size())==before,"Training UI append overwrote the existing dataset");
+        require(read(std::filesystem::u8path(secondDirectory)/"metadata.json").find("\"max_red_enabled\":false,\"max_red_s\":0")!=std::string::npos,"Training UI did not record the disabled maximum-red toggle");
         require(read(std::filesystem::u8path(directory)/"transitions.jsonl")==original && appended.find("\"seed\":72")!=std::string::npos,"Training UI append lost per-run identity or modified old records");
         for(std::size_t i=0;i<view.lights_.size();++i){view.lights_[i].trJunction=0;view.lights_[i].trGroup=static_cast<int>(i);}
         view.simulation_.setTrafficLights(view.lights_);view.startTraining();view.simulationDisplay_=false;
@@ -223,17 +224,25 @@ struct SimulationViewTestAccess {
         auto south=north;south.id=4;south.a.y=south.b.y=320;south.outDirection={0,-1};
         view.lights_={west,east,north,south};for(int g=0;g<4;++g){view.lights_[g].trJunction=0;view.lights_[g].trGroup=g;}
         view.simulation_.setTrafficLights(view.lights_);view.laneExitsReady_=true;render(view);
+        for(auto& region:view.policyRegions_){region.depth=43;region.width=19;}
+        render(view);for(const auto& region:view.policyRegions_)require(region.depth==43 && region.width==19,"Linked signal refresh reset edited observation areas");
         view.trainingTg_=5;view.trainingTr_=2;view.trainingYellow_=1;view.trainingMinGreen_=1;
-        if(notebook){view.queueConfig_.horizon=37;view.queueConfig_.shortLimit=11;view.queueConfig_.moderateLimit=26;}
+        view.queueConfig_.horizon=notebook?37:41;view.queueConfig_.shortLimit=11;view.queueConfig_.moderateLimit=26;
         view.policyRuntime_.load(python,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",weights,"Auto");
         auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
         while(!view.policyRuntime_.loaded()){render(view);if(!view.policyRuntime_.busy() && !view.policyRuntime_.loaded())throw std::runtime_error(view.policyStatus_);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Practical UI load timeout");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
         require(view.policyRuntime_.groupedSchema() && view.policyRuntime_.groupCount()==4,"Practical UI lost its four-group contract");
-        require(view.trainingTg_==5 && view.queueConfig_.horizon==(notebook?37:50) && view.trainingTr_==2,"Practical UI did not restore model timers/camera");
+        if(view.policyRuntime_.contract().timingMask&16)require(view.trainingMaxRedEnabled_==(view.policyRuntime_.contract().maxRed>0),"Policy metadata did not restore maximum-red mode");
+        require(view.trainingTg_==5 && view.queueConfig_.horizon==(notebook?37:41) && view.trainingTr_==2,"Policy loading overwrote configured camera or lost timers");
+        if(!notebook){view.applyPolicyMetadata(view.policyRuntime_.contract(),false,true);require(view.queueConfig_.horizon==50,"Explicit model camera restore failed");}
+        view.queueConfig_.horizon=33;view.queueConfig_.shortLimit=9;view.queueConfig_.moderateLimit=22;
+        view.trainingMaxRed_=5;view.trainingMaxRedEnabled_=false;
+        render(view);for(const auto& region:view.policyRegions_)require(region.depth==33 && region.width==19,"Grouped camera display differs from inference ROI");
         Entity car;car.id=101;car.center={250,330};car.heading=-1.5707963267948966;car.length=4;car.width=1;car.speed=car.desiredSpeed=0;car.path={car.center,{250,295}};car.pathHeadings={car.heading,car.heading};car.goal=car.path.back();
         const_cast<std::vector<Entity>&>(view.simulation_.entities()).push_back(car);
-        view.holdTiming_.begin(view.lights_,view.policyRegions_,0,view.trainingMaxRed_,view.trainingTr_,view.trainingYellow_,view.trainingMinGreen_,view.trainingTg_);
-        view.policyHoldEnabled_=true;view.simulation_.setTrafficLights(view.lights_);++view.policyEpoch_;view.policyNextDecision_=0;
+        view.enableLoadedPolicy();
+        require(!view.trainingMaxRedEnabled_,"Enabling policy reset the maximum-red toggle");
+        require(view.queueConfig_.horizon==33 && view.queueConfig_.shortLimit==9 && view.queueConfig_.moderateLimit==22,"Enabling policy reset camera edits");
         for(int i=0;i<static_cast<int>(std::ceil((view.trainingYellow_+view.trainingTr_+view.trainingMinGreen_+.5)*10));++i)view.advanceTick(.1);view.updateTraining();render(view);
         while(view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Practical UI inference timeout");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
         require(view.trainingAction_==3,"Practical four-group request did not reach the UI controller");
@@ -241,7 +250,8 @@ struct SimulationViewTestAccess {
         bool served=false;
         for(int i=0;i<100;++i){view.advanceTick(.1);const double now=view.simulation_.seconds();int greens=0;for(const auto& light:view.simulation_.trafficLights())greens+=light.phase(now)==LightPhase::Green;require(greens<=1,"Practical UI allowed conflicting greens");
             if(view.holdTiming_.greenGroup()==3){require(now+1e-6>=accepted+8,"Practical UI shortened Tg/yellow/Tr");served=true;}}
-        require(served,"Practical requested green was never served");view.stopPolicy();pairedTesting(view);view.selectEngine(SimulationEngine::Sumo);pairedTesting(view);view.policyRuntime_.shutdown();
+        require(served,"Practical requested green was never served");view.stopPolicy();pairedTesting(view);view.selectEngine(SimulationEngine::Sumo);pairedTesting(view);
+        require(view.queueConfig_.horizon==33 && view.queueConfig_.shortLimit==9 && view.queueConfig_.moderateLimit==22,"Paired testing reset camera edits");view.policyRuntime_.shutdown();
     }
     static void policySelection(SimulationView& view,const char* python,const char* weights){
         view.workspace_=6;view.running_=false;view.policyRuntime_.load(python,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",weights,"Auto");

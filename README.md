@@ -1,40 +1,173 @@
 # Traffic Lab — Native and SUMO
 
-## Compile and run the latest version (Windows PowerShell)
+The desktop application runs on Windows and includes the Native traffic engine,
+optional SUMO simulation, dataset recording, and RL policy control. The build below
+produces **`traffic_lab.exe` with all current features**.
 
-Requirements: CMake 3.20 or newer, Ninja and a C++17 compiler available on `PATH` (this checkout uses MSYS2 UCRT64 GCC). The ImGui submodule must be present at `libs/imgui`; if it is missing, run `git submodule update --init libs/imgui` first.
+## Build on Windows
 
-Run these commands in PowerShell:
+Use **64-bit Windows, MSYS2 UCRT64 GCC, CMake 3.20+ and Ninja**. The desktop uses
+Win32/OpenGL and includes ImGui as a Git submodule. Native simulation can be built
+and run with these tools alone; SUMO and Python setup are optional sections below.
 
-```powershell
-Set-Location D:\whateveraboutit\Traffic_Simulation
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRAFFIC_BUILD_UI=ON -DTRAFFIC_UI_OUTPUT_NAME=traffic_policy7
-cmake --build build --target traffic_ui --parallel 4
-.\build\traffic_policy7.exe
+### 1. Install the build tools
+
+Install [MSYS2](https://www.msys2.org/), then open **MSYS2 UCRT64** from the Start
+menu. Run this in that terminal:
+
+```bash
+pacman -Syu
 ```
 
-Repeat the configure and build commands after source changes. The output is **`build/traffic_policy7.exe`**, containing all current features, including support for `traffic_policy (7).pt`. Use this executable for the features below; other executable names refer to earlier builds. Close a running copy before rebuilding it.
+If the update asks you to close the terminal, reopen **MSYS2 UCRT64** and run
+`pacman -Syu` again. Then install the compiler, build tools and Git:
 
-To also build the batch runner and test executables, then run the checks:
+```bash
+pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+```
+
+The compiler and build tools target the UCRT64 environment. See the
+[official MSYS2 CMake guide](https://www.msys2.org/docs/cmake/) for details.
+
+### 2. Download the source, including ImGui
+
+In **MSYS2 UCRT64**, navigate to the parent directory where you want the project,
+then run:
+
+```bash
+git clone --recurse-submodules https://github.com/quang2097/Traffic_Simulation.git
+cd Traffic_Simulation
+```
+
+If you already cloned the repository, open its folder and initialize the submodule:
+
+```bash
+git submodule update --init --recursive
+```
+
+You should now have `CmakeLists.txt` and `libs/imgui/imgui.cpp` in the checkout.
+All commands below run from this project folder.
+
+### 3. Compile and launch
+
+Run these commands in **MSYS2 UCRT64**:
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRAFFIC_BUILD_UI=ON -DTRAFFIC_UI_OUTPUT_NAME=traffic_lab
+cmake --build build --target traffic_ui traffic_training --parallel 4
+./build/traffic_lab.exe
+```
+
+| Program | CMake target | Output file |
+| --- | --- | --- |
+| Desktop application, including all features below | `traffic_ui` | `build/traffic_lab.exe` |
+| Headless dataset/live-training runner | `traffic_training` | `build/traffic_training.exe` |
+
+The target name stays `traffic_ui` even when you change the executable's name.
+Run the application from the checkout so its scripts and examples remain available.
+The application starts paused; choose **Native simulation → Use Native** to use
+the built-in engine. After updating or editing source files, repeat the configure
+and build commands above. Close the running executable before rebuilding it.
+
+### PowerShell alternative
+
+After installing the tools and cloning the repository, you can build from
+PowerShell opened in the project folder. Add the compiler/tools to this terminal's
+`PATH` first (adjust the path if MSYS2 was installed elsewhere):
 
 ```powershell
+$env:Path = "C:\msys64\ucrt64\bin;$env:Path"
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRAFFIC_BUILD_UI=ON -DTRAFFIC_UI_OUTPUT_NAME=traffic_lab
+cmake --build build --target traffic_ui traffic_training --parallel 4
+.\build\traffic_lab.exe
+```
+
+## Optional SUMO runtime
+
+Install a 64-bit [Python for Windows](https://www.python.org/downloads/windows/).
+The examples below use the tested Python 3.13 interpreter. In **PowerShell**, from
+the project folder:
+
+```powershell
+py -3.13 -m pip install --target build/sumo-runtime -r requirements-sumo.txt
+.\build\sumo-runtime\sumo\bin\sumo.exe --version
+```
+
+Then open the app and choose **SUMO simulation → Use SUMO**. The app finds the
+runtime in `build/sumo-runtime/sumo`; you can also point `SUMO_HOME` to an existing
+SUMO installation. Installing SUMO does not require rebuilding the app.
+`scripts/install-sumo.ps1` performs the same installation when `python` is on `PATH`.
+
+## Optional RL weights and local training
+
+Python is used for model inference/training. In **PowerShell**, from the project
+folder, create the environment used by the app and its Python integration tests:
+
+```powershell
+py -3.13 -m venv .venv-rl313
+.\.venv-rl313\Scripts\python.exe -m pip install -r requirements-training.txt
+```
+
+This installs ONNX Runtime, PyTorch and the training/export dependencies. Select
+this environment's `python.exe` under **RL controller → Load policy → Python
+runtime** if it is not selected automatically. See [RL controller setup](docs/RL_CONTROLLER.md)
+for inference-only dependencies. The [Colab notebook](training%20script/train%201232026%20colab.ipynb)
+includes its own dependency setup and can be used separately.
+
+## Build and run tests
+
+From the project folder, configure again after creating the Python environment
+so CMake registers the Python tests, then build all targets:
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRAFFIC_BUILD_UI=ON -DTRAFFIC_UI_OUTPUT_NAME=traffic_lab
 cmake --build build --parallel 4
+```
+
+For a short Native-only check, with no SUMO or Python runtime needed:
+
+```bash
+ctest --test-dir build --output-on-failure -j 1 -R "^(tg_training|max_red_training|training_data|native_ui_startup)$"
+```
+
+After installing the optional SUMO and Python dependencies, run the full suite:
+
+```bash
 ctest --test-dir build --output-on-failure -j 1
 ```
 
-SUMO mode and SUMO checks also require the runtime. If it is not installed, run `powershell -ExecutionPolicy Bypass -File scripts/install-sumo.ps1`. For RL Python dependencies and interpreter setup, see [RL controller setup](docs/RL_CONTROLLER.md).
+If you use a different Python environment, add
+`-DTRAFFIC_RL_PYTHON="C:/path/to/venv/Scripts/python.exe"` to the configure command.
+
+## Build troubleshooting
+
+| Problem | Fix |
+| --- | --- |
+| `cmake`, `g++` or `ninja` is not found | Open **MSYS2 UCRT64**, install the packages in step 1, or apply the PowerShell `PATH` line above. |
+| `ImGui missing` / empty `libs/imgui` | Run `git submodule update --init --recursive` from a Git clone of the repository. |
+| CMake reports a different generator/compiler or an old source path | Configure a fresh build directory, such as `-B build/clean`, then use that same directory for building, testing and launching. CMake caches belong to one checkout/toolchain. |
+| Linker cannot overwrite the `.exe` | Close the running app, or configure another name with `-DTRAFFIC_UI_OUTPUT_NAME=traffic_lab_new`. |
+| Missing `libstdc++-6.dll`, `libgcc_s_seh-1.dll` or `libwinpthread-1.dll` | Launch from **MSYS2 UCRT64**, or add `C:\msys64\ucrt64\bin` to the launching terminal's `PATH`. |
+| SUMO reports a missing runtime | Follow **Optional SUMO runtime** above, or set `SUMO_HOME` to the folder containing `bin/sumo.exe`. |
+| Python/model dependencies are missing | Install them into the exact interpreter selected in the RL panel; rerun CMake configuration to register Python tests. |
 
 ## Features
 
-**traffic_policy (7).pt:** `build/traffic_policy7.exe` supports its 20-input, five-action export with a 256 → 256 → 128 trunk. Auto detection reads the exported layer widths/depth and preserves the trained graph, normalization and safety masks.
+**Optional maximum red:** In **Training data → Hold / switch and final Tr**, turn off **Enforce maximum red before forced switch** to hold green until an accepted voluntary request. Minimum green, Tg, yellow and full Tr still apply. Datasets and model metadata record the mode (`max_red_enabled: false`, `max_red_s: 0`); both notebook editions and the CLI trainer preserve it and reject mixed modes. The headless runner accepts `--max-red-enabled false` or `--max-red 0`. Known model metadata restores the toggle when loading; edits afterward remain in effect when control starts. [Details](docs/TRAINING_DATA.md#optional-maximum-red-switching).
 
-**train (3).ipynb weights:** `build/traffic_notebook_weights.exe` auto-loads the current 20-input classifier export and the saved 56-input four-group dueling export, in TorchScript or ONNX. Existing normalization stays embedded; known metadata restores settings, while missing timers/camera settings stay configurable. [Loading and corrected export helper](docs/RL_CONTROLLER.md#train-3ipynb-exports).
+**Colab-only training:** [train 1232026 colab.ipynb](training%20script/train%201232026%20colab.ipynb) is a separate, self-contained Google Colab edition. Mount Drive, set dataset/output folders, run offline CQL training, and download the verified TorchScript/ONNX bundle with embedded camera/timer metadata. It uses Python packages only, selects a GPU when available, and has no local simulator, compiler or platform setup. The original `train 1232026.ipynb` is unchanged.
 
-**Simulation testing:** Run `build/traffic_testing.exe` and open **Testing** for fixed-time, RL or paired comparisons in Native or SUMO. Set simulated duration and/or completed-vehicle limits, seed, repetitions, vehicle cap and proportional random spawn rates. Every run is retained in **Results**, with CSV export. [Testing guide](docs/SIMULATION_TESTING.md).
+**Updated training notebook:** [train 1232026.ipynb](training%20script/train%201232026.ipynb) validates schema-5 episodes, excludes forced-switch outcomes, honors recorded masks/durations, splits whole seeds and restores the best validation checkpoint. Optional Stage 2 uses the real C++ simulator. TorchScript/ONNX exports embed the actual training camera/timers, with a ZIP bundle. Load with **Auto** in `build/traffic_lab.exe`. **RL controller → Camera calibration for loaded policy** lets you edit range/cutoffs or explicitly use the weight's calibration. Loading preserves the current camera by default; starting/restarting control preserves edits. [Notebook and camera guide](docs/RL_CONTROLLER.md#train-1232026ipynb-and-camera-calibration).
 
-**Dataset preparation:** Use `build/traffic_queue_mask.exe`. Voluntary requests require a red group with `queue_code > 0`, enforced in recording and model masks; all-empty groups yield hold-only. Maximum-red relief can still serve empty groups. Stage 1 CQL excludes forced-switch outcomes and reports excluded counts. Camera presets support 25 m (10/20 m cutoffs) and 50 m (15/35 m), with consistent named settings in exported files. Maximum-red and Tg/yellow/Tr safety remain enforced. [Details](docs/PRACTICAL_RL.md#stage-1-and-forced-safety-interventions).
+**traffic_policy (7).pt:** `build/traffic_lab.exe` supports its 20-input, five-action export with a 256 → 256 → 128 trunk. Auto detection reads the exported layer widths/depth and preserves the trained graph, normalization and safety masks.
 
-**Practical RL + Tg:** `build/traffic_classification.exe` adds a configurable green countdown (Tg, default 5 s) before yellow and full all-red Tr. New recordings use five queue-class/controller features per group, legal masks and duration-aware transitions. Includes CQL/Double-DQN training, live C++ fine-tuning, ONNX/TorchScript export and held-out evaluation. [Workflow and migration guide](docs/PRACTICAL_RL.md).
+**train (3).ipynb weights:** `build/traffic_lab.exe` auto-loads the current 20-input classifier export and the saved 56-input four-group dueling export, in TorchScript or ONNX. Existing normalization stays embedded; known metadata restores settings, while missing timers/camera settings stay configurable. [Loading and corrected export helper](docs/RL_CONTROLLER.md#train-3ipynb-exports).
+
+**Simulation testing:** Run `build/traffic_lab.exe` and open **Testing** for fixed-time, RL or paired comparisons in Native or SUMO. Set simulated duration and/or completed-vehicle limits, seed, repetitions, vehicle cap and proportional random spawn rates. Every run is retained in **Results**, with CSV export. [Testing guide](docs/SIMULATION_TESTING.md).
+
+**Dataset preparation:** Use `build/traffic_lab.exe`. Voluntary requests require a red group with `queue_code > 0`, enforced in recording and model masks; all-empty groups yield hold-only. Maximum-red relief can still serve empty groups. Stage 1 CQL excludes forced-switch outcomes and reports excluded counts. Camera presets support 25 m (10/20 m cutoffs) and 50 m (15/35 m), with consistent named settings in exported files. Maximum-red and Tg/yellow/Tr safety remain enforced. [Details](docs/PRACTICAL_RL.md#stage-1-and-forced-safety-interventions).
+
+**Practical RL + Tg:** `build/traffic_lab.exe` adds a configurable green countdown (Tg, default 5 s) before yellow and full all-red Tr. New recordings use five queue-class/controller features per group, legal masks and duration-aware transitions. Includes CQL/Double-DQN training, live C++ fine-tuning, ONNX/TorchScript export and held-out evaluation. [Workflow and migration guide](docs/PRACTICAL_RL.md).
 
 **Fixed-time group rotation:** Click a light and open **Linked light groups**. Assign lights to groups at the same junction, set **Green for every group**, **Tg: green countdown before yellow**, **Yellow for every group** and **Tr: all-red between groups**, then **Apply fixed-time rotation**. Only one group is green at a time. After its base green, it remains green for the full Tg countdown before yellow. After yellow ends, every group stays red for the full Tr before the next occupied group turns green. Supports up to 64 groups with multiple physical lights per group in Native and SUMO; save the map/network's `.signals` companion to keep settings. Independent offsets are ignored during rotation. [Normal Tr controls](docs/DUAL_ENGINE_UI.md#shared-tr-for-normal-traffic-lights).
 
@@ -56,7 +189,7 @@ Native lane changes are conservative: slower evaluation, a 15-second cooldown, s
 
 **Simulation display** in the main toolbar toggles map/vehicle rendering during any simulation. Turning it off skips drawing and the inspector while physics, timers, statistics and recording continue; turning it back on preserves the current run.
 
-**Training data** supports up to 64 groups and multiple lights/lane timers per group, using saved linked assignments. The UI, batch runner and live Python environment export all groups. Two-group data stays schema 2; larger runs use schema 3 with explicit group counts and variable observation/reward/action lengths. It records camera-limited queue categories, phase/red ages, cumulative per-signal wait statistics, randomized node demand and RL transitions. Hold/request control keeps a phase until requested or the maximum-red threshold forces yellow followed by a full all-red **Tr**. Use `build/traffic_training_ui.exe`, the batch `traffic_training` runner, or the live Python environment. See [training/data export guide](docs/TRAINING_DATA.md).
+**Training data** supports up to 64 groups and multiple lights/lane timers per group, using saved linked assignments. The UI, batch runner and live Python environment export all groups. Two-group data stays schema 2; larger runs use schema 3 with explicit group counts and variable observation/reward/action lengths. It records camera-limited queue categories, phase/red ages, cumulative per-signal wait statistics, randomized node demand and RL transitions. Hold/request control keeps a phase until requested or the maximum-red threshold forces yellow followed by a full all-red **Tr**. Use `build/traffic_lab.exe`, the batch `traffic_training` runner, or the live Python environment. See [training/data export guide](docs/TRAINING_DATA.md).
 
 **RL controller** loads exported ONNX/TorchScript policies for two synchronized signal groups (up to four physical lights). Each agent observes its group's upstream packing density and chooses a green duration; yellow and clearance are handled by the shared cycle. Model-family auto detection falls back to a selection dialog for MAPPO, IPPO, QMIX, IDQN, DQN, MPLight, CoLight, PressLight or MA2C. See [policy formats, observation/action contract, and runtime setup](docs/RL_CONTROLLER.md).
 
@@ -73,7 +206,7 @@ The C++/ImGui application includes both implementations. Open **Native simulatio
 - **Linked light groups → Add group** creates more synchronization groups (up to 64). Assign lights and lane timers from any road in the membership table, then **Apply fixed-time rotation**. Lights in a group turn green together; occupied groups take turns in number order with all-red Tr between them. Save the `.signals` companion to retain assignments.
 - **Individual group timing → Apply individual group times** supports different green/yellow durations for different groups while preserving exclusive rotation and full Tr. Independent red/offset settings remain stored for use when the shared cycle is disabled; they cannot shift a rotating group's green into another group's turn.
 
-See [Compile and run the latest version](#compile-and-run-the-latest-version-windows-powershell) above for build commands, the executable path and optional checks.
+See [Build on Windows](#build-on-windows) above for build commands, executable paths and optional checks.
 
 Native mode does not start a SUMO process. SUMO searches `SUMO_HOME`, `sumo-runtime/sumo` beside the executable, then this project's `build/sumo-runtime/sumo`. A missing runtime does not silently switch engines: choose Native explicitly if desired. Python/pip is only the runtime installer; the running application and bridge are C++.
 

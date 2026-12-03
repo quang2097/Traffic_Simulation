@@ -1,6 +1,6 @@
 # Two-agent traffic-light policy controller
 
-**Practical models:** the new `traffic_queue_class_v1` contract supports 5 inputs per group and 2–64 group slots. The model sidecar restores Tg (default 5 s), Tr, yellow, minimum green, decision interval and camera range. See [practical RL control and training](PRACTICAL_RL.md). The two-group contracts below remain supported for existing weights.
+**Practical models:** the new `traffic_queue_class_v1` contract supports 5 inputs per group and 2–64 group slots. Model metadata restores known controller timers. Camera calibration is editable and applied from the model on request; loading and starting control preserve the configured camera by default. See [practical RL control and training](PRACTICAL_RL.md). The two-group contracts below remain supported for existing weights.
 
 Open **RL controller** in `build/traffic_rl.exe`. This is an inference integration for future trained policies, not a trainer or pretrained model collection.
 
@@ -149,7 +149,7 @@ References: [ONNX Runtime inference API](https://onnxruntime.ai/docs/api/python/
 
 ## train (3).ipynb exports
 
-Open `build/traffic_notebook_weights.exe`, select **RL controller**, leave the
+Open `build/traffic_max_red.exe`, select **RL controller**, leave the
 model family on **Auto** (or select **DuelingDQN**) and load `traffic_policy.pt`
 or `traffic_policy.onnx`. This works with renamed downloads too. Assign the same
 number and meaning of signal groups as in training, then enable policy control.
@@ -200,6 +200,81 @@ print(result)
 The helper supports both model layouts, saves TorchScript/ONNX and a corrected
 `model_meta.json`, preserves actual normalization buffers, and checks numerical
 parity. When complete timing/camera metadata is supplied, it also creates a
-portable `.json` sidecar beside each model. Keep those sidecars together with
-the corresponding files. No notebook training or Colab cells are executed by the
+portable `.json` sidecar beside each model and embeds that contract directly into
+both formats. Keep sidecars when sharing an editable deployment configuration.
+No notebook training or Colab cells are executed by the
 simulator when loading a model.
+
+## train 1232026.ipynb and camera calibration
+
+Both notebook editions support optional maximum red. Session metadata records
+`max_red_enabled: false` / `max_red_s: 0` when deadline switching is disabled.
+Training preserves that contract in both weight formats and rejects mixed modes;
+the 20-input four-group layout does not change. Loading known metadata restores
+the Training data toggle, and edits afterward survive enabling/restarting control.
+See [optional maximum red](TRAINING_DATA.md#optional-maximum-red-switching).
+
+For Google Colab only, use [train 1232026 colab.ipynb](../training%20script/train%201232026%20colab.ipynb).
+It includes all Python training/export helpers, mounts Google Drive, selects an
+available GPU, and downloads a ZIP of verified weights and calibration metadata.
+Set `ROOT_DIR` to the indexed dataset folder containing `transitions.jsonl` and
+the per-session metadata folders; the default output folder is `output_colab`.
+This separate edition performs offline CQL training only and needs no local
+simulator or repository checkout. The original notebook is preserved.
+
+The updated [notebook](../training%20script/train%201232026.ipynb) is self-contained
+for Colab and local execution. Set the indexed dataset/output folders and run
+cells in order. It reads actual group counts, camera range/cutoffs and Tg/yellow/Tr,
+minimum green and maximum red from each session's metadata. Missing calibration
+and mixed contracts are rejected. Timer overrides require a matching regenerated
+dataset, rather than training on transitions produced by different rules.
+
+The loader reads the combined file once, checks duplicate contents, validates
+complete episode boundaries before excluding forced-switch rows, and rejects
+illegal actions instead of relabelling them. Stage 1 intersects the network mask
+with both recorded action masks, discounts by `gamma ** duration_s`, and bootstraps
+time-limit truncations while stopping at genuine termination. Seeds are kept
+entirely within one split; two seeds support validation and three or more also
+reserve a test set. Reward scaling uses training rows only. The best validation
+checkpoint is restored before export. TD loss and action counts are diagnostics;
+use **Testing** for a held-out fixed-time/RL comparison.
+
+`ONLINE_STEPS = 0` keeps the notebook usable in Colab. Optional live Double-DQN
+requires a local checkout, built `traffic_training` runner and matching
+map/nodes/signals paths. It uses actual C++ dynamics and new seeds, keeps held-out
+seeds out of replay, and excludes automatic forced-switch outcomes from voluntary
+action updates. The controller continues enforcing maximum red and full timers.
+The previous class-only surrogate is not used for deployment fine-tuning.
+
+Export writes `traffic_policy.pt`, `traffic_policy.onnx`, their sidecars,
+`model_meta.json`, `training_report.json` and `traffic_policy_bundle.zip`.
+The TorchScript extra file `traffic_policy.json` and ONNX `traffic.policy` metadata
+carry the deployment contract inside each weight. Renaming or copying just the
+weight preserves its camera calibration. A complete embedded contract takes
+precedence over unrelated sibling `model_meta.json`; an explicit matching sidecar
+may override controller settings. Both formats are checked against PyTorch on
+observed states and queued/empty/Tg/yellow/Tr/minimum-green probes. Hidden layer
+widths/depth and group counts remain configurable within the supported contract.
+
+In **RL controller → Camera calibration for loaded policy**:
+
+- Edit camera range, short cutoff and moderate cutoff before enabling control.
+  These are shared with Training data and are preserved on start/restart and in tests.
+  Grouped policy observation areas display this same range; linked-light refreshes
+  preserve edited widths instead of rebuilding default regions.
+- **Use camera settings from weights** applies the complete model calibration once.
+- **Use camera settings on load** opts into automatic restoration on future loads;
+  it is off by default, so older metadata cannot silently reset your camera.
+
+Queue-class model parameters and `obs_scale` cannot identify physical camera metres:
+the same class codes can come from different ROI sizes. Older exports without
+calibration keep the configured camera; use their training metadata or enter the
+known physical range and cutoffs manually. Changing these values changes the
+meaning of queue classes, so match the deployment camera ROI and validate the result.
+
+Helper implementations live in `scripts/classification_notebook.py` and
+`scripts/export_notebook_weights.py`. After editing them, run
+`python scripts/sync_classification_notebook.py` to refresh the notebook's embedded
+copies. `classification_notebook` tests execute its cells with a tiny dataset,
+briefly fine-tune against C++, load renamed standalone exports, and verify UI
+camera persistence and the full safety pipeline in Native/SUMO paired tests.

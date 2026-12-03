@@ -152,8 +152,11 @@ Their original observations, durations, action masks and end flags are preserved
 Complete raw episodes are validated before filtering. There must still be usable
 non-forced transitions from at least two seeds for the training/held-out split.
 
-`max_red_s` remains active at its configured value (including 60 s), along with
-the full Tg/yellow/Tr sequence. Optional Stage 2 live Double-DQN runs against
+When maximum-red enforcement is enabled, `max_red_s` remains active at its
+configured value (including 60 s). Disable it in **Training data → Hold / switch
+and final Tr** or set `--max-red 0`; datasets/exports record `max_red_enabled:
+false` and a zero threshold. Enabled/disabled contracts train separately. The
+full Tg/yellow/Tr sequence remains mandatory in both modes. Optional Stage 2 live Double-DQN runs against
 that same safety controller and counts its newly observed forced transitions
 separately. Original recorded safety events remain available for inspection.
 

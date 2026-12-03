@@ -12,7 +12,7 @@ The practical workflow includes a trainer and model export; no traffic performan
 
 1. Load/design a map, mark spawn nodes and destinations, and assign every lane's exits. Assign your physical lights and lane timers to up to 64 synchronized control groups. Saved linked groups are used automatically; camera group assignments can be edited in Training data.
 2. Open **Training data**. Set the camera's maximum upstream range and the short/moderate queue cutoffs in metres. Set each light's group; camera width follows the stop line unless a custom region width was configured in RL controller.
-3. Set the maximum red hold, green countdown **Tg**, yellow time, final all-red **Tr**, minimum green and decision interval.
+3. Choose whether to enforce maximum red, then set its hold limit when enabled, green countdown **Tg**, yellow time, final all-red **Tr**, minimum green and decision interval.
 4. Configure independent random spawn rates: seed, minimum/maximum vehicles per second, rate-change intervals, and quiet-period probability.
 5. Select your dataset folder. Leave **Append to existing dataset** enabled to add runs, or disable it to require a new empty folder. Click **Start recording and run**. This resets vehicles to the selected seed. Each run gets a unique subfolder containing its original CSVs, transitions and scenario snapshots.
 6. **Stop and finish dataset** finalizes the terminal transition, marks uncrossed waits as censored, and restores manual light timings and the original node spawn rates. A map/network/engine reset or closing the app also finishes the current run.
@@ -43,7 +43,26 @@ flowchart LR
 
 **Tr is the final all-red clearance at the end of the waiting group's red phase.** It starts after the previous green group's yellow finishes. No request can cancel or restart an in-progress yellow/Tr transition. After Tr completes, the waiting group receives green. Both physical lights belonging to a group always receive the same held phase.
 
-The maximum-red setting is the threshold to *begin* the forced switch, not a promise to release the red at that exact instant. Red can therefore last up to that threshold plus Tg plus yellow plus Tr, rounded up by the physics step. The controller requires `maximum red >= Tr + minimum green` so mandatory clearance and minimum service fit together. Boundaries are processed in simulation time; a step spanning a boundary can lengthen clearance but cannot shorten Tr. Pausing does not advance timers.
+When enabled, maximum red is the threshold to *begin* the forced switch, not a promise to release the red at that exact instant. Red can therefore last up to that threshold plus Tg plus yellow plus Tr, rounded up by the physics step. An enabled threshold must satisfy `maximum red >= Tr + minimum green`. Boundaries are processed in simulation time; a step spanning a boundary can lengthen clearance but cannot shorten Tr. Pausing does not advance timers.
+
+### Optional maximum-red switching
+
+Open **Training data → Hold / switch and final Tr** and uncheck **Enforce maximum red before forced switch**. The duration field is disabled and retains its previous value for re-enabling. With the toggle off, red ages do not force rotation or block voluntary decisions. A queued red group can still be requested, and minimum green, full Tg, yellow and full all-red Tr remain mandatory. Hold may continue indefinitely.
+
+The UI recorder, batch runner and interactive environment write `max_red_enabled` to session metadata and transition records. Disabled mode uses `max_red_s: 0`; enabled mode uses its positive threshold. The five-feature observation/action layouts are unchanged. Python and headless usage:
+
+```python
+# Add to TrafficLightEnv settings:
+max_red_enabled=False  # max_red=0 is also supported
+```
+
+```powershell
+# Add to traffic_training arguments:
+--max-red-enabled false
+# Or use --max-red 0
+```
+
+Both `train 1232026.ipynb` editions and `train_traffic_policy.py` infer the mode from data, preserve it in exports, reject contradictory flags or forced-switch records in disabled mode, and reject mixing enabled/disabled contracts. Older data/weights without the flag retain their positive maximum-red threshold. New TorchScript/ONNX contracts carry `controller.max_red_enabled` and `controller.max_red` (0 when disabled); loading restores the mode. Changing the toggle after loading remains effective when enabling or restarting control, including tests. Generate new disabled-mode data instead of relabelling older forced-switch data.
 
 Defaults: maximum red 60 s, Tg 5 s, yellow 3 s, Tr 8 s, minimum green 5 s, decision interval 1 s. All are configurable. Existing IN/OUT directions and permissive exit rules are preserved. Existing permissive red-turn vehicles may still use their allowed exits; normal vehicle conflict checks continue to apply.
 

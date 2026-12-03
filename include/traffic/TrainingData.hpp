@@ -63,7 +63,7 @@ private:
     std::vector<double> observedDelayByGroup_;
 };
 // Hold a green indefinitely until requested otherwise or a red deadline wins.
-// Once maxRed is reached a forced switch finishes yellow, then holds all red
+// maxRed=0 disables automatic deadline switching. Otherwise a forced switch finishes yellow, then holds all red
 // for the full Tr clearance period before the waiting group receives green.
 class HoldSignalController {
 public:
@@ -123,5 +123,6 @@ public:
 private:
     std::string directory_,sessionId_;std::ofstream groups_,lights_,waits_,rates_,spawns_,transitions_;std::uint32_t seed_=0;int groupCount_=2;
     TrainingOptions options_;
+    bool maxRedEnabled_=true;
 };
 }

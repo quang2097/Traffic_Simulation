@@ -72,7 +72,9 @@ def notebook_contract(path, config, features, groups, minimum=None, state=None):
             raise ValueError(f"Policy metadata {key} conflicts with the train (3) export")
     meta = {}
     meta_path = path.parent/"model_meta.json"
-    if meta_path.is_file() and meta_path.stat().st_size:
+    # A self-contained export must not accidentally consume another model's
+    # generic model_meta.json when several policies share a Downloads folder.
+    if not all(name in config.get("controller", {}) for name in TIMING) and meta_path.is_file() and meta_path.stat().st_size:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         if not isinstance(meta, dict):
             raise ValueError("model_meta.json must contain an object")
@@ -88,7 +90,7 @@ def notebook_contract(path, config, features, groups, minimum=None, state=None):
                     raise ValueError(f"model_meta.json {key} does not match the embedded normalization")
     aliases = dict(tg=("Tg_s", "tg_seconds"), min_green=("min_green_s", "min_green_seconds"),
                    tr=("Tr_s", "tr_seconds"), yellow=("yellow_s", "yellow_seconds"),
-                   max_red=("max_red_s", "max_red_seconds"), decision_interval=("decision_interval_s",),
+                   max_red=("max_red_s", "max_red_seconds"), max_red_enabled=("max_red_enabled",), decision_interval=("decision_interval_s",),
                    camera_range=("camera_range_m",), short_limit=("short_limit_m",),
                    moderate_limit=("moderate_limit_m",))
     supplied = {}
@@ -98,6 +100,8 @@ def notebook_contract(path, config, features, groups, minimum=None, state=None):
                 supplied[name] = meta[key]
                 break
     supplied.update(config.get("controller", {}))
+    if "max_red_enabled" in supplied and "max_red" not in supplied:
+        supplied["max_red"] = 60. if supplied["max_red_enabled"] else 0.
     if minimum is not None:
         if "min_green" in supplied and not math.isclose(supplied["min_green"], minimum, abs_tol=1e-5):
             raise ValueError("Metadata minimum green conflicts with the timer embedded in the weights")

@@ -32,35 +32,74 @@ def export_notebook_weights(model, metadata, output, observations):
     if meta.get("group_count", groups) != groups or meta.get("features_per_group", features) != features:
         raise ValueError("Dataset metadata differs from the trained network's input layout")
     minimum = float(model.min_green_t.item())
+    if features == 5:
+        # Cover active requests and every safety lock, not just all-zero input
+        # where all exported Q values except hold could be constant -1e9.
+        probes = np.zeros((7,groups,5),dtype=np.float32)
+        probes[:,:,0] = 2;probes[:,:,2] = minimum+2;probes[:,:,3:] = -1
+        probes[:,0,1] = 2
+        probes[1,:,0] = 0
+        probes[2,0,4] = 4  # Tg.
+        probes[3,0,1] = 1  # Yellow.
+        probes[4,0,1] = 0;probes[4,-1,3] = 4  # All-red Tr.
+        probes[5,0,2] = 0  # Minimum green (when positive).
+        probes[6,-1,1] = -1;probes[6,-1,0] = 0  # Unused group.
+        samples = np.concatenate((samples,probes.reshape(7,width)))
     if "min_green_s" in meta and not np.isclose(meta["min_green_s"], minimum):
         raise ValueError("Dataset minimum green differs from the timer embedded in the network")
     meta.update(schema=3, group_count=groups, obs_dim=width, act_dim=groups+1,
-                hold_action=groups, features_per_group=features, min_green_seconds=minimum)
+                hold_action=groups, features_per_group=features, min_green_seconds=minimum, min_green_s=minimum)
     if features == 14:
         meta.update(obs_mean=model.obs_mean.tolist(), obs_std=model.obs_std.tolist())
     else:
         meta["obs_scale"] = model.obs_scale.tolist()
     out = Path(output);out.mkdir(parents=True, exist_ok=True)
     pt, onnx = out/"traffic_policy.pt", out/"traffic_policy.onnx"
-    example = torch.from_numpy(samples[:1])
-    torch.jit.trace(model, example).save(str(pt))
-    torch.onnx.export(model, example, str(onnx), input_names=["observation"], output_names=["q_values"],
-                      dynamic_axes={"observation": {0: "batch"}, "q_values": {0: "batch"}}, opset_version=17, dynamo=False)
-    (out/"model_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     keys = dict(tg="Tg_s", min_green="min_green_s", tr="Tr_s", yellow="yellow_s", max_red="max_red_s",
                 decision_interval="decision_interval_s", camera_range="camera_range_m",
                 short_limit="short_limit_m", moderate_limit="moderate_limit_m")
-    meta["min_green_s"] = minimum
+    config = None
     if all(key in meta for key in keys.values()):
+        enabled = meta.setdefault("max_red_enabled",meta["max_red_s"]>0)
+        if type(enabled) is not bool or enabled != (meta["max_red_s"]>0):
+            raise ValueError("max_red_enabled must agree with max_red_s (0 disables forced switching)")
         config = dict(schema=1, algorithm="DuelingDQN", observation_schema="traffic_queue_class_v1" if features==5 else "traffic_v3",
                       group_count=groups, feature_names=names, layout="joint", action_mode="joint_hold_scores",
                       observation_input="observation", output="q_values", controller={key: meta[value] for key, value in keys.items()})
+        config["controller"]["max_red_enabled"] = enabled
+        limits = dict(tg=(0,120), min_green=(0,120), tr=(.1,120), yellow=(.1,30),
+                      max_red=(0,3600), decision_interval=(.1,60), camera_range=(5,2000))
+        for name, (low, high) in limits.items():
+            value = config["controller"][name]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not np.isfinite(value) or not low <= value <= high:
+                raise ValueError(f"Invalid {name} in deployment metadata")
+        short, moderate, camera = (config["controller"][key] for key in ("short_limit", "moderate_limit", "camera_range"))
+        if not 0 < short < moderate < camera or (enabled and (config["controller"]["max_red"]<5 or config["controller"]["max_red"] < config["controller"]["tr"]+minimum)):
+            raise ValueError("Invalid camera cutoffs or maximum red in deployment metadata")
+    example = torch.from_numpy(samples[:1])
+    encoded = json.dumps(config, indent=2) if config else None
+    torch.jit.trace(model, example).save(str(pt), _extra_files={"traffic_policy.json": encoded} if encoded else {})
+    torch.onnx.export(model, example, str(onnx), input_names=["observation"], output_names=["q_values"],
+                      dynamic_axes={"observation": {0: "batch"}, "q_values": {0: "batch"}}, opset_version=17, dynamo=False)
+    if config:
+        import onnx as onnx_lib
+        graph = onnx_lib.load(str(onnx))
+        for key, value in (("traffic.algorithm", "DuelingDQN"), ("traffic.policy", encoded)):
+            tag = graph.metadata_props.add();tag.key=key;tag.value=value
+        onnx_lib.checker.check_model(graph);onnx_lib.save(graph, str(onnx))
         for path in (pt, onnx):
-            Path(str(path)+".json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+            Path(str(path)+".json").write_text(encoded, encoding="utf-8")
+    else:
+        # Do not let an earlier export's sidecar supply invented calibration.
+        for path in (pt, onnx):
+            Path(str(path)+".json").unlink(missing_ok=True)
+    (out/"model_meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     options = ort.SessionOptions();options.intra_op_num_threads=options.inter_op_num_threads=1
     actual = ort.InferenceSession(str(onnx), sess_options=options, providers=["CPUExecutionProvider"]).run(None, {"observation": samples})[0]
     with torch.no_grad():
         expected = model(torch.from_numpy(samples)).numpy()
+        scripted = torch.jit.load(str(pt)).eval()(torch.from_numpy(samples)).numpy()
+    np.testing.assert_allclose(scripted, expected, atol=1e-5, rtol=1e-5)
     np.testing.assert_allclose(actual, expected, atol=1e-4, rtol=1e-4)
     return {"torchscript": str(pt), "onnx": str(onnx), "groups": groups, "inputs": width,
             "maximum_output_difference": float(np.abs(actual-expected).max())}

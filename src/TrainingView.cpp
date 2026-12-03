@@ -44,17 +44,17 @@ void SimulationView::startTraining(){
     auto root=std::filesystem::u8path(trainingDirectory_);if(root.is_relative())root=std::filesystem::path(TRAFFIC_PROJECT_ROOT)/root;
     // Validate controller settings before creating files; store original signals
     // in the snapshot so the same experiment can be restarted from its seed.
-    auto check=lights_;HoldSignalController validate;validate.begin(check,policyRegions_,0,trainingMaxRed_,trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_);
+    auto check=lights_;HoldSignalController validate;validate.begin(check,policyRegions_,0,trainingMaxRedSeconds(),trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_);
     SignalWaitTracker validateQueue;validateQueue.update(lights_,{},policyRegions_,0,queueConfig_);if(trainingRandomSpawns_){RandomDemand validateDemand;validateDemand.begin(sources,demandConfig_);}
     configureTrainingCameras(lights_,policyRegions_,queueConfig_,trainingPractical_);simulation_.setTrafficLights(lights_);
     auto directory=std::filesystem::u8path(trainingDataset_.begin(root.u8string(),trainingAppend_,demandConfig_.seed));
     try{
-        trainingRecorder_.open(directory.u8string(),demandConfig_.seed,queueConfig_,demandConfig_,trainingMaxRed_,trainingTr_,trainingYellow_,0,signalGroupCount(policyRegions_),{trainingPractical_,trainingTg_,trainingMinGreen_,trainingDecisionInterval_,trainingSwitchPenalty_});
+        trainingRecorder_.open(directory.u8string(),demandConfig_.seed,queueConfig_,demandConfig_,trainingMaxRedSeconds(),trainingTr_,trainingYellow_,0,signalGroupCount(policyRegions_),{trainingPractical_,trainingTg_,trainingMinGreen_,trainingDecisionInterval_,trainingSwitchPenalty_});
         source_.savePng((directory/"map.png").u8string());graph_.save((directory/"network.nodes").u8string());simulation_.saveTrafficLights((directory/"map.png.signals").u8string());simulation_.saveTrafficLights((directory/"network.nodes.signals").u8string());
         std::ofstream layout(directory/"camera_groups.csv");layout<<std::setprecision(17)<<"signal_id,group,camera_range_m,camera_width_m\n";for(auto& region:policyRegions_)layout<<region.lightId<<','<<region.group<<','<<queueConfig_.horizon<<','<<(region.width>0?region.width:length(std::find_if(lights_.begin(),lights_.end(),[&](auto& light){return light.id==region.lightId;})->b-std::find_if(lights_.begin(),lights_.end(),[&](auto& light){return light.id==region.lightId;})->a))<<'\n';
         std::ofstream environment(directory/"environment.json");environment<<std::setprecision(17)<<"{\"meters_per_pixel\":"<<source_.metersPerPixel<<",\"decision_interval\":"<<trainingDecisionInterval_<<",\"min_green\":"<<trainingMinGreen_<<",\"vehicle_limit\":"<<maximumVehicles_<<",\"random_spawns\":"<<(trainingRandomSpawns_?"true":"false")<<",\"random_actions\":"<<(trainingRandomActions_?"true":"false")<<",\"engine\":\""<<(engine_==SimulationEngine::Native?"Native":"SUMO")<<"\"}\n";
         std::ofstream profiles(directory/"vehicle_profiles.csv");profiles<<std::setprecision(17)<<"kind,length_mean,length_sd,width_mean,width_sd,speed_mean,speed_sd,accel_mean,accel_sd,min_gap,headway,deceleration,emergency_deceleration,lateral_gap,spawn_percent\n";auto mix=simulation_.spawnPercentages();for(int kind=0;kind<vehicleKindCount;++kind){const auto& p=profiles_[kind];profiles<<kind<<','<<p.length.mean<<','<<p.length.stdDev<<','<<p.width.mean<<','<<p.width.stdDev<<','<<p.motion.speedMean<<','<<p.motion.speedStdDev<<','<<p.motion.accelerationMean<<','<<p.motion.accelerationStdDev<<','<<p.minGap<<','<<p.tau<<','<<p.deceleration<<','<<p.emergencyDeceleration<<','<<p.lateralMinGap<<','<<mix[kind]<<'\n';}
-        holdTiming_.begin(lights_,policyRegions_,0,trainingMaxRed_,trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_);simulation_.setTrafficLights(lights_);
+        holdTiming_.begin(lights_,policyRegions_,0,trainingMaxRedSeconds(),trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_);simulation_.setTrafficLights(lights_);
         if(trainingRandomSpawns_){randomDemand_.begin(sources,demandConfig_,0);trainingRecorder_.demand(randomDemand_.takeEvents());}
         trainingRandom_.seed(demandConfig_.seed^0xa6c124u);trainingAction_=-1;trainingNextDecision_=0;trainingNextSample_=1;trainingForced_=false;waitTracker_.reset();updateTraining();trainingPrevious_=trainingSnapshot();trainingRecorder_.sample(trainingPrevious_);running_=true;trainingStatus_="Recording to "+directory.u8string();
     }catch(...){stopTraining("start_failed");throw;}
@@ -87,9 +87,12 @@ void SimulationView::trainingPanel(){
     }
     if(ImGui::CollapsingHeader("Hold / switch and final Tr",ImGuiTreeNodeFlags_DefaultOpen)){
         ImGui::PushID("Hold switch Tg");greenCountdownControl();ImGui::PopID();
-        input("Maximum red before forced switch (s)",trainingMaxRed_,5,3600);input("Tr: final all-red clearance (s)",trainingTr_,.1,120);input("Yellow before Tr (s)",trainingYellow_,.1,30);input("Minimum green (s)",trainingMinGreen_,0,120);input("Decision interval (s)",trainingDecisionInterval_,.1,60);input("Penalty per actual switch",trainingSwitchPenalty_,0,100);
+        ImGui::Checkbox("Enforce maximum red before forced switch",&trainingMaxRedEnabled_);
+        ImGui::BeginDisabled(!trainingMaxRedEnabled_);input("Maximum red before forced switch (s)",trainingMaxRed_,5,3600);ImGui::EndDisabled();
+        if(!trainingMaxRedEnabled_)ImGui::TextWrapped("Maximum-red switching is off. Hold continues until an accepted request; minimum green, Tg, yellow and full Tr still apply.");
+        input("Tr: final all-red clearance (s)",trainingTr_,.1,120);input("Yellow before Tr (s)",trainingYellow_,.1,30);input("Minimum green (s)",trainingMinGreen_,0,120);input("Decision interval (s)",trainingDecisionInterval_,.1,60);input("Penalty per actual switch",trainingSwitchPenalty_,0,100);
         ImGui::Checkbox("Random hold / switch exploration",&trainingRandomActions_);
-        ImGui::TextWrapped("After minimum green, an accepted switch commits to Tg while still green, then yellow, then the full all-red Tr. Requests cannot cancel or restart these timers. Practical recording waits until control is available again; voluntary requests require a red group with queue_code > 0. Hold stays available; maximum-red relief can still serve empty groups.");
+        ImGui::TextWrapped("After minimum green, an accepted switch commits to Tg while still green, then yellow, then the full all-red Tr. Requests cannot cancel or restart these timers. Practical recording waits until control is available again; voluntary requests require a red group with queue_code > 0. Hold stays available; when enabled, maximum-red relief can still serve empty groups.");
     }
     if(ImGui::CollapsingHeader("Random spawn rates")){
         ImGui::Checkbox("Randomize every spawn node independently",&trainingRandomSpawns_);int seed=static_cast<int>(demandConfig_.seed);if(ImGui::InputInt("Seed",&seed))demandConfig_.seed=static_cast<std::uint32_t>(std::max(0,seed));

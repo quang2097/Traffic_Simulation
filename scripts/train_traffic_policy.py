@@ -136,6 +136,14 @@ def load_dataset(path, groups=None):
                               yellow=meta["yellow_s"], max_red=meta["max_red_s"],
                               decision_interval=meta["decision_interval_s"], camera_range=meta["camera_range_m"],
                               short_limit=meta["short_limit_m"], moderate_limit=meta["moderate_limit_m"])
+            maximum = controller["max_red"]
+            enabled = meta.get("max_red_enabled",maximum>0)
+            if (isinstance(maximum,bool) or not isinstance(maximum,(int,float)) or not math.isfinite(maximum) or not 0 <= maximum <= 3600
+                or type(enabled) is not bool or enabled != (maximum>0) or (enabled and (maximum<5 or maximum<controller["tr"]+controller["min_green"]))):
+                raise ValueError("Invalid maximum-red setting; 0 and max_red_enabled=false disable it")
+            controller["max_red_enabled"] = enabled
+            if type(row.get("max_red_enabled",enabled)) is not bool or row.get("max_red_enabled",enabled) != enabled or (not enabled and row["forced_switch"]):
+                raise ValueError("Transition maximum-red mode/forced switch conflicts with metadata")
             signature = dict(controller=controller, group_count=count,
                              switch_penalty=meta["switch_penalty"], feature_names=list(FEATURES))
             if metadata is not None and signature != metadata:

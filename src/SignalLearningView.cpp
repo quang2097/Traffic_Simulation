@@ -25,32 +25,49 @@ void SimulationView::stopPolicy(){
     ++policyEpoch_;
     policyHoldEnabled_=false;
 }
-void SimulationView::applyPolicyMetadata(const PolicyReply& c,bool includeTg){
+void SimulationView::applyPolicyMetadata(const PolicyReply& c,bool includeTg,bool includeCamera){
     if(includeTg && (c.timingMask&1))trainingTg_=c.tg;
     if(c.timingMask&2)trainingMinGreen_=c.minGreen;
     if(c.timingMask&4)trainingTr_=c.tr;
     if(c.timingMask&8)trainingYellow_=c.yellow;
-    if(c.timingMask&16)trainingMaxRed_=c.maxRed;
+    if(c.timingMask&16){trainingMaxRedEnabled_=c.maxRed>0;if(trainingMaxRedEnabled_)trainingMaxRed_=c.maxRed;}
     if(c.timingMask&32)policyInterval_=trainingDecisionInterval_=c.interval;
-    if(c.timingMask&64)queueConfig_.horizon=c.camera;
-    if(c.classification || c.legacyGroups){if(c.timingMask&128)queueConfig_.shortLimit=c.shortLimit;if(c.timingMask&256)queueConfig_.moderateLimit=c.moderateLimit;}
+    if(includeCamera){
+        if(c.timingMask&64)queueConfig_.horizon=c.camera;
+        if(c.classification || c.legacyGroups){if(c.timingMask&128)queueConfig_.shortLimit=c.shortLimit;if(c.timingMask&256)queueConfig_.moderateLimit=c.moderateLimit;}
+    }
 }
 void SimulationView::enableLoadedPolicy(){
     if(!policyRuntime_.loaded() || policyRuntime_.busy())throw std::runtime_error("Load a policy and wait for its worker before enabling control");
-    if(policyRuntime_.groupedSchema()){applyPolicyMetadata(policyRuntime_.contract(),false);waitTracker_.reset();}
+    if(policyRuntime_.groupedSchema()){
+        auto settings=policyRuntime_.contract();
+        settings.timingMask&=~16; // Keep the user's maximum-red toggle/value after loading.
+        applyPolicyMetadata(settings,false);waitTracker_.reset();
+    }
+    if(policyRuntime_.classificationSchema() && !(std::isfinite(queueConfig_.horizon) && std::isfinite(queueConfig_.shortLimit) && std::isfinite(queueConfig_.moderateLimit) && 0<queueConfig_.shortLimit && queueConfig_.shortLimit<queueConfig_.moderateLimit && queueConfig_.moderateLimit<queueConfig_.horizon))throw std::runtime_error("Camera calibration needs 0 < short cutoff < moderate cutoff < range");
     if(policyRuntime_.trainingSchema()){
-        holdTiming_.begin(lights_,policyRegions_,simulation_.seconds(),trainingMaxRed_,trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_);policyHoldEnabled_=true;updateTraining();
+        holdTiming_.begin(lights_,policyRegions_,simulation_.seconds(),trainingMaxRedSeconds(),trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_);policyHoldEnabled_=true;updateTraining();
     }else policyTiming_.begin(lights_,policyRegions_,simulation_.seconds(),policyYellow_,policyClearance_,trainingTg_);
     simulation_.setTrafficLights(lights_);++policyEpoch_;policyNextDecision_=simulation_.seconds();policyStatus_="Policy enabled. Press Play to advance the simulation.";
 }
 void SimulationView::pollPolicy(bool allowRequest){
     // Preserve region settings by stable signal ID, including after reordering.
-    auto defaults=defaultSignalRegions(lights_);for(auto& region:defaults){auto old=std::find_if(policyRegions_.begin(),policyRegions_.end(),[&](const auto& r){return r.lightId==region.lightId;});auto light=std::find_if(lights_.begin(),lights_.end(),[&](const auto& l){return l.id==region.lightId;});if(old!=policyRegions_.end() && (light->trJunction<0 || policyTiming_.active() || policyHoldEnabled_ || trainingRecorder_.active()))region=*old;}policyRegions_=std::move(defaults);
+    auto defaults=defaultSignalRegions(lights_);for(auto& region:defaults){
+        auto old=std::find_if(policyRegions_.begin(),policyRegions_.end(),[&](const auto& r){return r.lightId==region.lightId;});
+        auto light=std::find_if(lights_.begin(),lights_.end(),[&](const auto& l){return l.id==region.lightId;});
+        if(old!=policyRegions_.end()){
+            region.depth=old->depth;region.width=old->width;
+            if(light->trJunction<0 || policyTiming_.active() || policyHoldEnabled_ || trainingRecorder_.active())region.group=old->group;
+        }
+        // Grouped policies measure every approach using the shared queue ROI.
+        // Keep the visible region consistent with those actual model inputs.
+        if(policyRuntime_.groupedSchema())region.depth=queueConfig_.horizon;
+    }policyRegions_=std::move(defaults);
     if(workspace_==6 || workspace_==9 || policyHoldEnabled_ || policyTiming_.active())policyObservation_=observeSignals(lights_,simulation_.entities(),policyRegions_);
     PolicyReply reply;
     if(policyRuntime_.poll(reply)){
         if(reply.kind==PolicyReply::Ready){policyAlgorithm_=reply.message;policyStatus_="Loaded "+reply.message+" policy. Assign groups and enable control.";
-            if(reply.practical || reply.legacyGroups){applyPolicyMetadata(reply,true);waitTracker_.reset();updateTraining();policyStatus_=reply.timingMask==511?"Loaded grouped policy; camera calibration and controller timers restored from its metadata.":"Loaded notebook policy. Available metadata restored; review Tg, yellow, Tr, maximum red and camera settings in Training data. Missing settings keep their configured values.";}}
+            if(reply.practical || reply.legacyGroups){applyPolicyMetadata(reply,true,policyRestoreCamera_);waitTracker_.reset();updateTraining();policyStatus_="Loaded grouped policy. Available controller timers restored. Camera settings stay as configured unless Use camera settings on load is enabled.";}}
         else if(reply.kind==PolicyReply::SelectModel){policySelectModel_=true;policyStatus_=reply.message;}
         else if(reply.kind==PolicyReply::Error){if(testActive_ && !testNextTrial_ && testPlan_[testTrial_].controller==TestController::RL)stopTesting("RL error: "+reply.message);else stopPolicy();policyStatus_="Policy stopped: "+reply.message;}
         else if(reply.kind==PolicyReply::HoldAction && holdTiming_.active() && policyHoldEnabled_ && policyRequestEpoch_==policyEpoch_){
@@ -111,6 +128,22 @@ void SimulationView::policyPanel(){
         ImGui::BeginDisabled(policyFamily_==0);if(ImGui::Button("Load selected model")){load();ImGui::CloseCurrentPopup();}ImGui::EndDisabled();
         ImGui::SameLine();if(ImGui::Button("Cancel"))ImGui::CloseCurrentPopup();ImGui::EndPopup();
     }
+    if(ImGui::CollapsingHeader("Camera calibration for loaded policy",ImGuiTreeNodeFlags_DefaultOpen)){
+        ImGui::BeginDisabled(holdTiming_.active() || policyTiming_.active() || trainingRecorder_.active() || testActive_);
+        ImGui::Checkbox("Use camera settings on load",&policyRestoreCamera_);
+        const auto& model=policyRuntime_.contract();
+        const bool known=policyRuntime_.loaded() && policyRuntime_.groupedSchema() && (model.timingMask&448)==448;
+        if(known){
+            ImGui::Text("Weight camera: %.1f m | short %.1f m | moderate %.1f m",model.camera,model.shortLimit,model.moderateLimit);
+            if(ImGui::Button("Use camera settings from weights")){queueConfig_.horizon=model.camera;queueConfig_.shortLimit=model.shortLimit;queueConfig_.moderateLimit=model.moderateLimit;waitTracker_.reset();}
+        }else ImGui::TextWrapped("This weight has no complete camera calibration. Set the range and queue cutoffs to match its training dataset.");
+        auto edit=[&](const char* label,double& value,double low,double high){double next=value;ImGui::SetNextItemWidth(-1);ImGui::TextUnformatted(label);if(ImGui::InputDouble((std::string("##policy_camera_")+label).c_str(),&next,0,0,"%.2f",ImGuiInputTextFlags_EnterReturnsTrue) && std::isfinite(next) && low<=high){value=std::clamp(next,low,high);waitTracker_.reset();}};
+        edit("Camera range upstream (m)",queueConfig_.horizon,std::max(5.,queueConfig_.moderateLimit+.01),2000);
+        edit("Short queue: up to (m)",queueConfig_.shortLimit,.01,queueConfig_.moderateLimit-.01);
+        edit("Moderate queue: up to (m)",queueConfig_.moderateLimit,queueConfig_.shortLimit+.01,queueConfig_.horizon-.01);
+        ImGui::TextWrapped("These settings are shared with Training data and remain in effect when control starts or restarts. Stop policy control before editing. Queue-class weights cannot reveal metres unless calibration was saved with the export.");
+        ImGui::EndDisabled();
+    }
     if(ImGui::CollapsingHeader("2. Groups and density areas",ImGuiTreeNodeFlags_DefaultOpen)){
         if(policyRegions_.empty())ImGui::TextWrapped("Add traffic lights in the Traffic lights section to define observation areas.");
         ImGui::TextWrapped("Default: horizontal OUT directions in group 1; vertical in group 2. Adjust membership to match your junction.");
@@ -120,7 +153,8 @@ void SimulationView::policyPanel(){
             ImGui::Text("L%d (signal ID %llu)",static_cast<int>(light-lights_.begin()),static_cast<unsigned long long>(region.lightId));
             ImGui::SetNextItemWidth(-1);int group=region.group+1;if(ImGui::InputInt("Group",&group))region.group=std::clamp(group-1,0,maximumSignalGroups-1);
             float depth=static_cast<float>(region.depth),width=static_cast<float>(region.width);
-            ImGui::SetNextItemWidth(-1);if(ImGui::SliderFloat("##region_depth",&depth,5,150,"Upstream: %.1f m") && std::isfinite(depth))region.depth=std::clamp(depth,5.f,150.f);
+            if(policyRuntime_.groupedSchema())ImGui::Text("Upstream camera: %.1f m (edit Camera calibration above)",queueConfig_.horizon);
+            else {ImGui::SetNextItemWidth(-1);if(ImGui::SliderFloat("##region_depth",&depth,5,150,"Upstream: %.1f m") && std::isfinite(depth))region.depth=std::clamp(depth,5.f,150.f);}
             ImGui::SetNextItemWidth(-1);if(ImGui::SliderFloat("##region_width",&width,0,100,"Width: %.1f m (0 = stop line)") && std::isfinite(width))region.width=std::clamp(width,0.f,100.f);
             auto found=std::find_if(policyObservation_.regions.begin(),policyObservation_.regions.end(),[&](const auto& r){return r.lightId==region.lightId;});
             if(found!=policyObservation_.regions.end())ImGui::Text("%.1f%% packed | %d vehicles",100*found->density,found->vehicles);else ImGui::TextDisabled("Disabled signal");

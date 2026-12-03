@@ -1,0 +1,151 @@
+"""Regenerate the self-contained Colab notebook from its tested helper sources."""
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def cell(kind, name, source):
+    result = dict(cell_type=kind, id=name, metadata={}, source=source.strip().splitlines(keepends=True))
+    if kind == "code":
+        result.update(execution_count=None, outputs=[])
+    return result
+
+
+def main():
+    cells = [cell("markdown", "guide", """
+# Classification-only traffic policy training
+
+Run cells in order. Set your indexed dataset folder and output folder in Configuration.
+The notebook is self-contained for Colab; it also runs locally. Dataset metadata sets
+group count, camera ROI, queue cutoffs and all controller timers. Four groups use 20
+inputs: `[queue_code, phase, phase_age_s, tr_remaining_s, tg_remaining_s]` per group.
+
+Stage 1 excludes forced-switch outcomes, preserves legal masks and original actions,
+and uses `gamma ** duration_s`. It validates complete episodes before filtering and
+splits by simulation seed. Collect at least two seeds (three or more for a separate
+test set). Mixed timer/camera contracts are rejected instead of silently combined.
+Maximum-red enforcement comes from `max_red_enabled` / `max_red_s` in the dataset:
+`false` / `0` disables deadline switching. The other safety timers still apply.
+
+Optional Stage 2 uses the **real C++ Native simulator** and is off by default. Colab
+does not contain the local Windows executable. Run Stage 2 locally with a built
+`build/traffic_training.exe` and the matching map, nodes and signals files. The old
+class-only surrogate has been removed: its invented rewards/queue dynamics were
+not evidence of improved real traffic control. Maximum-red protection and the full
+Tg → yellow → Tr pipeline remain enforced by the actual controller.
+
+Exports are TorchScript and ONNX, with embedded camera/timer metadata plus readable
+sidecars and a ZIP bundle. Either weight alone carries its calibration even after
+renaming. Existing weights without calibration cannot reveal physical camera metres
+from their learned parameters. Set those manually in **RL controller → Camera calibration**.
+Evaluate new weights against fixed-time control on held-out seeds in **Testing**;
+held-out TD loss/action counts alone do not measure traffic improvement.
+"""), cell("code", "setup", """
+#@title 1. Optional Colab Drive setup
+try:
+    from google.colab import drive
+except ImportError:
+    print("Local runtime: use local dataset/output paths in Configuration.")
+else:
+    drive.mount('/content/drive')
+"""), cell("code", "dependencies", """
+#@title 2. Install missing training/export dependencies
+import importlib.util
+import subprocess
+import sys
+missing = [name for name in ('numpy', 'torch', 'matplotlib', 'onnx', 'onnxruntime')
+           if importlib.util.find_spec(name) is None]
+if missing:
+    subprocess.check_call([sys.executable, '-m', 'pip', 'install', *missing])
+"""), cell("code", "helpers", (ROOT/"scripts/classification_notebook.py").read_text(encoding="utf-8")),
+    cell("code", "configuration", """
+#@title 3. Configuration
+ROOT_DIR = "/content/drive/MyDrive/shared training folder/Reinforcement learning/dataset5" #@param {type:"string"}
+OUTPUT_DIR = "/content/drive/MyDrive/shared training folder/Reinforcement learning/output6" #@param {type:"string"}
+SEED = 42 #@param {type:"integer"}
+CQL_EPOCHS = 200 #@param {type:"integer"}
+CQL_BATCH_SIZE = 128 #@param {type:"integer"}
+CQL_ALPHA = 0.12 #@param {type:"number"}
+ONLINE_STEPS = 0 #@param {type:"integer"}
+# Optional live Stage 2: local project + built runner and matching scenario.
+PROJECT_ROOT = "" #@param {type:"string"}
+LIVE_MAP = "" #@param {type:"string"}
+LIVE_NODES = "" #@param {type:"string"}
+LIVE_SIGNALS = "" #@param {type:"string"}
+LIVE_GROUPS = "" #@param {type:"string"}
+
+cfg = TrainConfig(root_dir=ROOT_DIR, output_dir=OUTPUT_DIR, seed=SEED,
+                  cql_epochs=CQL_EPOCHS, cql_batch_size=CQL_BATCH_SIZE, cql_alpha=CQL_ALPHA,
+                  online_steps=ONLINE_STEPS, project_root=PROJECT_ROOT,
+                  live_map=LIVE_MAP, live_nodes=LIVE_NODES, live_signals=LIVE_SIGNALS, live_groups=LIVE_GROUPS)
+set_seed(cfg.seed)
+if cfg.device == 'cpu':
+    torch.set_num_threads(1)
+device = torch.device(cfg.device)
+print('Device:', device)
+"""), cell("code", "dataset", """
+#@title 4. Validate data, deduplicate and split by simulation seed
+data = load_schema5_dataset(cfg.root_dir)
+profiles = data['meta']
+splits = split_dataset(data, cfg.seed)
+cfg.group_count = profiles['group_count']
+cfg.obs_dim, cfg.act_dim = cfg.group_count*5, cfg.group_count+1
+print('Groups / inputs / actions:', cfg.group_count, cfg.obs_dim, cfg.act_dim)
+print('Exact training camera/timers:', json.dumps({k: profiles[k] for k in PROFILE_KEYS}, indent=2))
+"""), cell("code", "network", """
+#@title 5. Build dynamic-width dueling Q network with hard safety masks
+q_net = TrafficQNetwork(cfg.group_count, cfg.hidden_dims, profiles['min_green_s']).to(device)
+print(q_net)
+"""), cell("code", "training", """
+#@title 6. Offline CQL, then optional live C++ Double-DQN
+cql_hist, reward_scale, best_epoch = train_offline_cql(q_net, splits, cfg)
+ddqn_hist = train_live_ddqn(q_net, data, splits, cfg, reward_scale)
+"""), cell("code", "diagnostics", """
+#@title 7. Held-out diagnostics and reproducibility report
+from dataclasses import asdict
+import matplotlib.pyplot as plt
+out_dir = Path(cfg.output_dir)
+out_dir.mkdir(parents=True, exist_ok=True)
+validation = validation_metrics(q_net, splits['validation'], cfg, reward_scale)
+test_metrics = validation_metrics(q_net, splits['test'], cfg, reward_scale)
+report = dict(dataset=data['audit'], config=asdict(cfg), reward_scale=reward_scale, best_epoch=best_epoch,
+              seeds={name: sorted({r['seed'] for r in rows}) for name,rows in splits.items()},
+              validation=validation, test=test_metrics, live=ddqn_hist,
+              controller={k: profiles[k] for k in PROFILE_KEYS},
+              note='TD loss/action counts are diagnostics. Compare held-out simulator rollouts with fixed-time control.')
+(out_dir/'training_report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
+print(json.dumps({'validation': validation, 'test': test_metrics}, indent=2))
+fig, axes = plt.subplots(1, 2, figsize=(12,4))
+axes[0].plot(cql_hist['td_loss'], label='Training TD')
+axes[0].plot(cql_hist['validation_td'], label='Held-out TD')
+axes[0].set_xlabel('Epoch'); axes[0].legend()
+metrics = test_metrics or validation
+axes[1].bar([f'Group {g+1}' for g in range(cfg.group_count)]+['Hold'], metrics['action_counts'])
+axes[1].set_title('Legal actions on held-out data')
+plt.tight_layout(); plt.show()
+"""), cell("code", "export-helper", (ROOT/"scripts/export_notebook_weights.py").read_text(encoding="utf-8")),
+    cell("code", "export", """
+#@title 8. Export verified weights with embedded camera calibration
+import zipfile
+samples = np.asarray([r['observation'] for r in splits['train'][:32]], dtype=np.float32)
+exported = export_notebook_weights(q_net, profiles, cfg.output_dir, samples)
+bundle = out_dir/'traffic_policy_bundle.zip'
+with zipfile.ZipFile(bundle, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+    for name in ('traffic_policy.pt', 'traffic_policy.onnx', 'traffic_policy.pt.json',
+                 'traffic_policy.onnx.json', 'model_meta.json', 'training_report.json'):
+        archive.write(out_dir/name, arcname=name)
+print(json.dumps(exported, indent=2))
+print('Bundle:', bundle)
+print('Load either weight with Model family: Auto. Use camera settings from weights to restore its exact ROI.')
+# In Colab, optionally download everything together:
+# from google.colab import files
+# files.download(str(bundle))
+""")]
+    notebook = dict(cells=cells, metadata=dict(kernelspec=dict(display_name="Python 3", language="python", name="python3"), language_info=dict(name="python")), nbformat=4, nbformat_minor=5)
+    path = ROOT/"training script/train 1232026.ipynb"
+    path.write_text(json.dumps(notebook, indent=1, ensure_ascii=False)+"\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

@@ -54,7 +54,7 @@ private:
     void spawnTestDemand();
     void exportTestResults();
     void enableLoadedPolicy();
-    void applyPolicyMetadata(const PolicyReply& contract,bool includeTg);
+    void applyPolicyMetadata(const PolicyReply& contract,bool includeTg,bool includeCamera=false);
     SimulationTestConfig testConfig_,testRunConfig_;
     std::vector<SimulationTestTrial> testPlan_;
     std::size_t testTrial_=0;
@@ -96,7 +96,8 @@ private:
     QueueConfig queueConfig_{15,35,50,.05,false};
     DemandConfig demandConfig_;
     double trainingMaxRed_=60,trainingTr_=8,trainingYellow_=3,trainingMinGreen_=5,trainingTg_=5,trainingSwitchPenalty_=.5,trainingDecisionInterval_=1,trainingNextDecision_=0,trainingNextSample_=0;
-    bool trainingPractical_=true;
+    bool trainingPractical_=true,trainingMaxRedEnabled_=true;
+    double trainingMaxRedSeconds() const {return trainingMaxRedEnabled_?trainingMaxRed_:0.;}
     int trainingAction_=-1;
     bool trainingRandomActions_=true,trainingRandomSpawns_=true,trainingForced_=false,policyHoldEnabled_=false;
     TrainingSnapshot trainingPrevious_;
@@ -111,7 +112,7 @@ private:
     int policyFamily_=0;
     double policyInterval_=1,policyYellow_=3,policyClearance_=1,policyNextDecision_=0;
     std::uint64_t policyEpoch_=0,policyRequestEpoch_=0;
-    bool policySelectModel_=false,policyShowRegions_=true;
+    bool policySelectModel_=false,policyShowRegions_=true,policyRestoreCamera_=false;
     std::string policyStatus_="Load an exported policy to control two synchronized signal groups.",policyAlgorithm_;
     const char* editorActionLabel() const;
     void canvas();
