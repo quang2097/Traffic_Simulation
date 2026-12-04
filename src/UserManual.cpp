@@ -9,6 +9,7 @@ namespace {
 struct Chapter {const char* title;const char* body;};
 constexpr Chapter chapters[]{
     {"Getting started",
+     "To reopen an existing complete setup, use Configuration > Load configuration or File > Load simulation configuration. A .traffic file contains the map, network, lights, vehicle distributions and settings together. It opens as a fresh paused run with the saved seed.\n\n"
      "1. Open a PNG in File > Open map PNG. Set its meters-per-pixel value in Files.\n\n"
      "2. Open a .nodes network, or use Map design to place and connect road nodes. Mark spawn nodes and trip destinations in their node popups.\n\n"
      "3. Open Native simulation or SUMO simulation and click Use Native / Use SUMO. The toolbar always names the engine that will run. Switching engines resets vehicles and counters, preserves the design and profiles, and pauses. Browsing another section does not switch engines.\n\n"
@@ -116,7 +117,11 @@ constexpr Chapter chapters[]{
      "Native can remove stuck queue leaders after its configured timeout. The separate open-junction timeout deletes stationary vehicles only inside a free junction. Deletion counters distinguish the reasons.\n\n"
      "SUMO collision involvements and teleport starts are separate engine recovery counters. SUMO's 300-second gridlock teleport timeout is enabled. A teleport is not a native deletion, and is not itself a completed trip.\n\n"
      "SHORTCUTS\nF1: open / close this manual.\nEscape: cancel the active map tool; otherwise close the manual.\nWheel: zoom the map.\nMiddle drag: pan.\nLeft-click node: properties.\nCtrl + left-click nodes: select a connected path.\nLeft-click vehicle: inspector.\n\n"
-     "Use the bottom status bar for the latest result or error; hover a clipped message to read it fully."}
+     "Use the bottom status bar for the latest result or error; hover a clipped message to read it fully."},
+    {"Saving complete configurations",
+     "Open Configuration in the toolbar, choose a .traffic filename and click Save current configuration or Save configuration as. Next time, Load configuration restores the embedded map and scale, node/lane network, spawn/destination nodes, authored rates, light identities/groups/timers/detectors, vehicle percentages and random distributions, native/SUMO settings, seeds, camera/timers, training/testing preferences and view options. Original map/network/signal files are not needed.\n\n"
+     "Include policy weights packs the selected model and matching JSON/data companions. A previously loaded policy is reopened automatically; enabled policy control is prepared with the saved camera and timer overrides while the simulation remains paused. Python/model packages and the SUMO runtime must still be installed. Sharing across machines may require changing interpreter/output paths.\n\n"
+     "Loading starts fresh at time zero; recordings, test batches and existing vehicle positions are not resumed. Finish recording/testing before loading. Finish or cancel pending map/lane edits before saving. Saving configuration does not stop a running simulation. Damaged files are rejected before the setup changes, and saving replaces a validated file atomically. The File menu offers the same save/load actions, and a .traffic file can be passed to the executable at startup. See docs/SIMULATION_CONFIGURATION.md."}
 };
 std::string lower(std::string text){for(char& c:text)c=static_cast<char>(std::tolower(static_cast<unsigned char>(c)));return text;}
 }

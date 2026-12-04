@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include <memory>
+#include <iosfwd>
 
 namespace traffic {
 struct Cell {
@@ -405,6 +406,8 @@ public:
     void setTrafficLights(std::vector<TrafficLight> lights);
     void saveTrafficLights(const std::string& file) const;
     void loadTrafficLights(const std::string& file);
+    void saveTrafficLights(std::ostream& out) const;
+    void loadTrafficLights(std::istream& in);
     void setTrafficFlowSettings(TrafficFlowSettings settings);
     const TrafficFlowSettings& trafficFlowSettings() const { return flow_; }
     std::uint64_t junctionAdmissions() const { return junctionAdmissions_; }

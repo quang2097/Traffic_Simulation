@@ -13,6 +13,7 @@
 #include <set>
 
 namespace traffic {
+class ConfigurationAssets;
 enum class SimulationEngine { Native, Sumo };
 class SimulationView {
 public:
@@ -32,6 +33,16 @@ private:
     void simulationControls();
     void menuBar();
     void fileAction(int action);
+    void configurationPanel();
+    void configurationFileAction(bool save);
+    void saveConfiguration(const std::string& path);
+    void loadConfiguration(const std::string& path);
+    void validateConfigurationSettings() const;
+    template<class Fields> void configurationFields(Fields& fields);
+    std::shared_ptr<ConfigurationAssets> configurationAssets_;
+    char configurationPath_[2048]="simulation.traffic";
+    std::string configurationStatus_;
+    bool configurationIncludeWeights_=true,configurationPolicyPending_=false,configurationEnablePolicy_=false,policyKeepConfiguration_=false;
     int workspace_=5;
     SimulationEngine engine_=SimulationEngine::Sumo;
     bool engineReady_=false,manualOpen_=false,showInspector_=false;

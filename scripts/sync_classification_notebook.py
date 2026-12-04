@@ -68,6 +68,8 @@ CQL_EPOCHS = 200 #@param {type:"integer"}
 CQL_BATCH_SIZE = 128 #@param {type:"integer"}
 CQL_ALPHA = 0.12 #@param {type:"number"}
 ONLINE_STEPS = 0 #@param {type:"integer"}
+ONLINE_DURATION = 600.0 #@param {type:"number"}
+# ONLINE_DURATION is simulated seconds per live episode, not total training time.
 # Optional live Stage 2: local project + built runner and matching scenario.
 PROJECT_ROOT = "" #@param {type:"string"}
 LIVE_MAP = "" #@param {type:"string"}
@@ -77,8 +79,10 @@ LIVE_GROUPS = "" #@param {type:"string"}
 
 cfg = TrainConfig(root_dir=ROOT_DIR, output_dir=OUTPUT_DIR, seed=SEED,
                   cql_epochs=CQL_EPOCHS, cql_batch_size=CQL_BATCH_SIZE, cql_alpha=CQL_ALPHA,
-                  online_steps=ONLINE_STEPS, project_root=PROJECT_ROOT,
+                  online_steps=ONLINE_STEPS, online_duration=ONLINE_DURATION, project_root=PROJECT_ROOT,
                   live_map=LIVE_MAP, live_nodes=LIVE_NODES, live_signals=LIVE_SIGNALS, live_groups=LIVE_GROUPS)
+if not math.isfinite(cfg.online_duration) or cfg.online_duration <= 0:
+    raise ValueError('ONLINE_DURATION must be positive simulated seconds per episode')
 set_seed(cfg.seed)
 if cfg.device == 'cpu':
     torch.set_num_threads(1)

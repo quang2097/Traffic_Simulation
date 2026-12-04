@@ -68,6 +68,8 @@ void SimulationView::greenCountdownControl() {
     if(locked)ImGui::TextWrapped("Stop RL control or recording to edit this countdown.");
 }
 SimulationView::SimulationView(const char* initialMap,SimulationEngine engine) : engine_(engine),source_(makeDemoMap()),simulation_(source_,42) {
+    std::string setupPath;
+    if(initialMap && std::filesystem::u8path(initialMap).extension()==".traffic"){setupPath=initialMap;initialMap=nullptr;engine_=SimulationEngine::Native;}
     auto python=std::filesystem::path(TRAFFIC_PROJECT_ROOT)/".venv-rl313/Scripts/python.exe";
     std::snprintf(policyPython_,sizeof(policyPython_),"%s",std::filesystem::exists(python)?python.string().c_str():"python");
     workspace_=engine_==SimulationEngine::Native?0:5;
@@ -88,6 +90,7 @@ SimulationView::SimulationView(const char* initialMap,SimulationEngine engine) :
     refreshMap(false,initialMap!=nullptr);
     auto shares=simulation_.spawnPercentages();
     for(int i=0;i<vehicleKindCount;++i) spawnMix_[i]=static_cast<float>(shares[i]);
+    if(!setupPath.empty())loadConfiguration(setupPath);
 }
 void SimulationView::cancelPendingLine() { linePending_=false; linkedStage_=0; linkedLight_=-1; if(editorMode_==8) editorMode_=0; }
 bool SimulationView::editorActionActive() const {
@@ -158,6 +161,7 @@ void SimulationView::addLight(Vec2 a,Vec2 b,bool permissive,Vec2 allowedA,Vec2 a
     status_="Light added. Adjust its timings live in Traffic lights; click again to add another.";
 }
 void SimulationView::reset() {
+    if(configurationPolicyPending_)configurationEnablePolicy_=false;
     if(testActive_ && !testResetting_)stopTesting("Reset by user");
     signalDraftRoad_=-1;signalDraftNode_=-1;
     runSeed_=seed_;resultRunId_=newSimulationRunId();
@@ -292,23 +296,23 @@ void SimulationView::frame(double realSeconds) {
     }
     if(ImGui::IsKeyPressed(ImGuiKey_Delete,false) && !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
        !ImGui::IsPopupOpen("",ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel) && !editorActionActive())deleteSelectedVehicle();
-    const char* workspaces[]{"Native simulation","SUMO simulation","Map design","Traffic lights","RL controller","Training data","Testing","Results","Vehicles","Files"};
-    const int pages[]{0,5,1,2,6,7,9,8,3,4};
-    for(int i=0;i<10;++i) {
+    const char* workspaces[]{"Native simulation","SUMO simulation","Map design","Traffic lights","RL controller","Training data","Testing","Results","Vehicles","Configuration","Files"};
+    const int pages[]{0,5,1,2,6,7,9,8,3,10,4};
+    for(int i=0;i<11;++i) {
         if(i && ImGui::GetItemRectMax().x+ImGui::CalcTextSize(workspaces[i]).x+32<ImGui::GetWindowPos().x+ImGui::GetWindowSize().x)ImGui::SameLine();
         ImGui::BeginDisabled(testActive_ && pages[i]!=9 && pages[i]!=8);
         if(ImGui::Selectable(workspaces[i],workspace_==pages[i],0,ImVec2(ImGui::CalcTextSize(workspaces[i]).x+24,24)))workspace_=pages[i];
         ImGui::EndDisabled();
     }
     ImGui::Separator();
-    ImGui::BeginDisabled(clockMode_==1 || stepBatch_.active() || !engineReady_);
+    ImGui::BeginDisabled(clockMode_==1 || stepBatch_.active() || !engineReady_ || configurationPolicyPending_);
     if(ImGui::Button(running_?"Pause":"Play")) {
         bool start=!running_; if(start) { if(mapDirty_) refreshMap(true); cancelEditorAction(); }
         running_=start && engineReady_ && validateRun(); accumulator_=0;
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::BeginDisabled(testActive_ || running_ || stepBatch_.active() || !engineReady_);
+    ImGui::BeginDisabled(testActive_ || running_ || stepBatch_.active() || !engineReady_ || configurationPolicyPending_);
     if(ImGui::Button("Step")) { if(mapDirty_) refreshMap(true);cancelEditorAction(); accumulator_=0;if(validateRun())stepBatch_.request(manualStepSeconds_); }
     ImGui::EndDisabled(); ImGui::SameLine();
     ImGui::BeginDisabled(testActive_);if(ImGui::Button("Reset traffic")) reset();ImGui::EndDisabled();
@@ -376,6 +380,10 @@ void SimulationView::menuBar() {
     bool newMap=false;
     if(ImGui::BeginMenuBar()) {
         if(ImGui::BeginMenu("File")) {
+            if(ImGui::MenuItem("Load simulation configuration..."))configurationFileAction(false);
+            if(ImGui::MenuItem("Save current configuration..."))configurationFileAction(true);
+            if(ImGui::MenuItem("Configuration"))workspace_=10;
+            ImGui::Separator();
             if(ImGui::MenuItem("New map...")) newMap=true;
             if(ImGui::MenuItem("Open map PNG...")) fileAction(0);
             if(ImGui::MenuItem("Open node network...")) fileAction(1);
@@ -739,6 +747,7 @@ void SimulationView::lightPopup(){
     ImGui::EndPopup();
 }
 void SimulationView::controls() {
+    if(workspace_==10){configurationPanel();return;}
     if(workspace_==9){testingPanel();return;}
     if(workspace_==8){resultsPanel();return;}
     if(testActive_){ImGui::TextWrapped("A test batch is active. Open Testing to pause or stop it.");return;}

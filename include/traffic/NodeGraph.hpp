@@ -1,5 +1,6 @@
 #pragma once
 #include "traffic/Simulation.hpp"
+#include <iosfwd>
 #include <string>
 namespace traffic {
 constexpr int maximumRoadLanes=32;
@@ -39,6 +40,8 @@ struct NodeGraph {
     static NodeGraph fromLanes(const std::vector<DirectedLane>& lanes);
     void save(const std::string& file) const;
     static NodeGraph load(const std::string& file);
+    void save(std::ostream& out) const;
+    static NodeGraph load(std::istream& in);
     int junctionAt(int node) const;
     int directionalLaneCount(int road,int direction) const;
     const LaneTurnRule* laneTurnRule(int road,int direction,int lane) const;

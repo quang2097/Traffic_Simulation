@@ -65,8 +65,8 @@ cmake --build build --target traffic_ui traffic_training --parallel 4
 
 The target name stays `traffic_ui` even when you change the executable's name.
 Run the application from the checkout so its scripts and examples remain available.
-The application starts paused; choose **Native simulation → Use Native** to use
-the built-in engine. After updating or editing source files, repeat the configure
+Choose **Native simulation → Use Native** to use the built-in engine. Switching
+engines and loading a saved configuration pause traffic. After updating or editing source files, repeat the configure
 and build commands above. Close the running executable before rebuilding it.
 
 ### PowerShell alternative
@@ -152,6 +152,8 @@ If you use a different Python environment, add
 | Python/model dependencies are missing | Install them into the exact interpreter selected in the RL panel; rerun CMake configuration to register Python tests. |
 
 ## Features
+
+**Complete setup files:** Open **Configuration**, choose a `.traffic` filename and click **Save current configuration** (or **Save configuration as...**). Next time, **Load configuration...** restores the embedded map, node/lane network, lights and groups, vehicle percentages/distributions, demand rates/seeds, engine options, camera/timers, training/testing preferences and view settings. **Include policy weights** packs the selected model and its matching metadata/companions; previously loaded policy control is restored with the saved overrides. Loading prepares a fresh paused run. You can also use **File → Load simulation configuration...** or pass the file to the executable. [Save/load guide](docs/SIMULATION_CONFIGURATION.md).
 
 **Optional maximum red:** In **Training data → Hold / switch and final Tr**, turn off **Enforce maximum red before forced switch** to hold green until an accepted voluntary request. Minimum green, Tg, yellow and full Tr still apply. Datasets and model metadata record the mode (`max_red_enabled: false`, `max_red_s: 0`); both notebook editions and the CLI trainer preserve it and reject mixed modes. The headless runner accepts `--max-red-enabled false` or `--max-red 0`. Known model metadata restores the toggle when loading; edits afterward remain in effect when control starts. [Details](docs/TRAINING_DATA.md#optional-maximum-red-switching).
 

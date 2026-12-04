@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <filesystem>
+#include <locale>
 #include <iomanip>
 #include <stdexcept>
 namespace traffic {
@@ -131,8 +133,11 @@ NodeGraph NodeGraph::fromLanes(const std::vector<DirectedLane>& lanes) {
     return graph;
 }
 void NodeGraph::save(const std::string& file) const {
-    validateLaneTurns();
-    std::ofstream out(file); out<<std::setprecision(17)<<"TRAFFIC_NODES 11 "<<nodes.size()<<' '<<connections.size()<<' '<<explicitDestinations<<'\n';
+    validateLaneTurns(); // Reject invalid edits before opening/truncating an existing network.
+    std::ofstream out(std::filesystem::u8path(file));if(!out)throw std::runtime_error("Cannot save node network");save(out);
+}
+void NodeGraph::save(std::ostream& out) const {
+    validateLaneTurns();out.imbue(std::locale::classic());out<<std::setprecision(17)<<"TRAFFIC_NODES 11 "<<nodes.size()<<' '<<connections.size()<<' '<<explicitDestinations<<'\n';
     for(const auto& n:nodes) out<<n.position.x<<' '<<n.position.y<<' '<<n.spawn<<' '<<n.rate<<' '<<n.braking<<' '<<n.signal<<' '<<n.openRadius<<' '<<n.destination<<' '<<n.turn<<' '<<n.turnRadius<<' '<<n.excludeOwnDestination<<' '<<n.allowUTurn<<' '<<n.internalRadius<<' '<<n.roadStation<<'\n';
     for(const auto& e:connections) {
         out<<e.from<<' '<<e.to<<' '<<e.width<<' '<<e.speed<<' '<<e.smoothing<<' '<<e.roadType<<' '<<e.laneCount<<' '<<e.shape.size()<<' '<<e.reverseLaneCount<<' '<<e.lateralOffset<<' '<<e.endWidth<<' '<<e.forwardWidths.size()<<' '<<e.reverseWidths.size()<<' '<<e.shapeWidths.size()<<' '<<e.changeSections.size()<<' '<<e.laneTurns.size()<<'\n';
@@ -148,7 +153,10 @@ void NodeGraph::save(const std::string& file) const {
     if(!out) throw std::runtime_error("Cannot save node network");
 }
 NodeGraph NodeGraph::load(const std::string& file) {
-    std::ifstream in(file); std::string magic; int version; std::size_t n,e;
+    std::ifstream in(std::filesystem::u8path(file));return load(in);
+}
+NodeGraph NodeGraph::load(std::istream& in) {
+    in.imbue(std::locale::classic());std::string magic;int version;std::size_t n,e;
     if(!(in>>magic>>version>>n>>e) || magic!="TRAFFIC_NODES" || version<1 || version>11 || n>200000 || e>200000) throw std::runtime_error("Invalid node network");
     NodeGraph graph; graph.nodes.resize(n);
     if(version>=4 && !(in>>graph.explicitDestinations)) throw std::runtime_error("Invalid destination policy");

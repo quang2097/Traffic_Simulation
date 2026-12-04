@@ -1,4 +1,5 @@
 #include "traffic/SimulationView.hpp"
+#include "traffic/ConfigurationBundle.hpp"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include <iostream>
@@ -9,6 +10,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
+#include <iomanip>
+#include <limits>
 
 namespace {
 void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
@@ -19,6 +23,71 @@ void render(traffic::SimulationView& view,double seconds=0){
 }
 namespace traffic {
 struct SimulationViewTestAccess {
+    static void configuration(SimulationView& view){
+        loadEditorFixture(view);view.running_=false;view.cancelEditorAction();view.seed_=918;view.maximumVehicles_=77;view.automatic_=true;
+        for(int lane=0;lane<3;++lane)view.graph_.setLaneTurnRule(1,{0,lane,{{3,{lane}}}});
+        for(int lane=0;lane<4;++lane)view.graph_.setLaneTurnRule(3,{1,lane,{{3,{lane}}}});
+        require(view.graph_.missingLaneExits().empty(),"Configuration fixture has incomplete lane exits");
+        view.lights_=roadSignalTimers(view.graph_,{},0,1,{2,5,7});
+        for(std::size_t g=0;g<view.lights_.size();++g){auto& l=view.lights_[g];l.trJunction=0;l.trGroup=static_cast<int>(g);l.trSeconds=3;l.tgSeconds=2;l.greenSeconds=12;}
+        view.simulation_.setTrafficLights(view.lights_);view.lights_=view.simulation_.trafficLights();view.policyRegions_=defaultSignalRegions(view.lights_);
+        for(auto& r:view.policyRegions_){r.depth=73;r.width=17;}
+        view.routing_.congestionWeight=2.4;view.flow_.lateralResolution=.7;view.flow_.lateralGap=.12;
+        view.stuckVehicleSettings_.junctionTimeoutSeconds=73;view.gridlockEscape_.afterSeconds=29;
+        view.queueConfig_={18,50,80,.08,false};view.demandConfig_={525,.02,.8,7,32,.24};
+        view.trainingMaxRedEnabled_=false;view.trainingTg_=8.9;view.trainingTr_=4.5;view.trainingYellow_=1.7;view.trainingMinGreen_=2.1;
+        view.trainingRandomActions_=false;view.trainingRandomSpawns_=false;view.trainingAppend_=false;
+        view.testConfig_.repeats=3;view.testConfig_.seed=23;view.testConfig_.duration=1234;view.testConfig_.completedTarget=555;
+        view.clockMode_=1;view.timeScale_=3.7f;view.manualStepSeconds_=2.5f;view.mapZoom_=1.8f;view.mapPan_={-12,32};view.workspace_=10;
+        view.profiles_[2].length={5.7,.33};view.profiles_[2].motion={9.2,2.1,2.7,.45};
+        const std::array<double,vehicleKindCount> shares{10,20,30,20,20};
+        for(int i=0;i<vehicleKindCount;++i){view.profiles_[i].weight=shares[i];view.spawnMix_[i]=static_cast<float>(shares[i]);}
+        view.spawnMix_[0]=11;view.spawnMixDirty_=true;view.reset();view.policyRegions_=defaultSignalRegions(view.lights_);for(auto& r:view.policyRegions_){r.depth=73;r.width=17;}
+        std::snprintf(view.mapPath_,sizeof(view.mapPath_),"Z:/unavailable/map.png");std::snprintf(view.laneFile_,sizeof(view.laneFile_),"Z:/unavailable/network.nodes");
+        const auto folder=std::filesystem::temp_directory_path()/std::filesystem::u8path("traffic-ui-config-"+newSimulationRunId());
+        const auto file=folder/"original.traffic",moved=folder/"portable"/std::filesystem::u8path(u8"giao thông.traffic");
+        view.saveConfiguration(file.u8string());const auto saved=loadConfigurationBundle(file.u8string());const auto pixels=view.source_.tiles;const auto engine=view.engine_;
+        std::filesystem::create_directories(moved.parent_path());std::filesystem::rename(file,moved);
+        view.seed_=1;view.maximumVehicles_=2;view.profiles_=defaultProfiles();view.graph_={};view.lights_.clear();view.policyRegions_.clear();view.source_.tiles.assign(view.source_.tiles.size(),Tile::Wall);
+        view.trainingMaxRedEnabled_=true;view.queueConfig_={10,20,25,.05,false};view.workspace_=0;
+        view.loadConfiguration(moved.u8string());
+        require(view.engine_==engine && view.engineReady_ && !view.running_ && view.simulation_.seconds()==0,"Setup did not restore its backend as a paused fresh run");
+        require(view.source_.tiles==pixels && view.seed_==918 && view.maximumVehicles_==77,"Embedded map/seed/population did not round-trip");
+        require(view.simulation_.spawnPercentages()==shares && view.spawnMix_[0]==11 && view.spawnMixDirty_,"Applied vehicle mix or pending edits were lost");
+        require(view.profiles_[2].length.mean==5.7 && view.profiles_[2].motion.speedStdDev==2.1,"Vehicle random distributions changed");
+        require(view.queueConfig_.horizon==80 && !view.trainingMaxRedEnabled_ && view.trainingTg_==8.9 && view.demandConfig_.seed==525,"Training/controller/demand configuration changed");
+        require(view.testConfig_.completedTarget==555 && view.testConfig_.repeats==3 && view.mapPan_.x==-12,"Test or view configuration changed");
+        const auto second=folder/"round-trip.traffic";view.saveConfiguration(second.u8string());
+        require(loadConfigurationBundle(second.u8string())==saved,"Complete configuration did not round-trip exactly");
+        // Opening from the command line uses the same embedded assets.
+        {SimulationView direct(moved.u8string().c_str());require(direct.engineReady_ && direct.seed_==918 && direct.source_.tiles==pixels && !direct.running_,"Configuration startup argument was treated as a PNG");}
+        auto broken=saved;const auto key=broken["settings"].find("seed_ ");require(key!=std::string::npos,"Missing test seed field");
+        const auto end=broken["settings"].find('\n',key);broken["settings"].replace(key,end-key,"seed_ \"invalid\"");
+        const auto invalid=folder/"invalid.traffic";saveConfigurationBundle(invalid.u8string(),broken);
+        bool rejected=false;try{view.loadConfiguration(invalid.u8string());}catch(const std::exception&){rejected=true;}
+        require(rejected && view.seed_==918 && view.source_.tiles==pixels && view.engineReady_,"Malformed setup modified the live scenario");
+        const auto scale=view.timeScale_;view.timeScale_=std::numeric_limits<float>::quiet_NaN();rejected=false;
+        try{view.saveConfiguration(second.u8string());}catch(const std::exception&){rejected=true;}view.timeScale_=scale;
+        require(rejected && loadConfigurationBundle(second.u8string())==saved,"Invalid settings overwrote a valid saved setup");
+        if(engine==SimulationEngine::Native){
+            for(int tick=0;tick<200;++tick)view.advanceTick(.1);
+            const auto first=view.simulation_.entities();const auto spawned=view.spawned_;
+            require(spawned>0,"Configuration replay did not generate any vehicles");
+            view.loadConfiguration(moved.u8string());for(int tick=0;tick<200;++tick)view.advanceTick(.1);
+            require(view.spawned_==spawned && view.simulation_.entities().size()==first.size(),"Saved seed did not reproduce generated traffic");
+            for(std::size_t i=0;i<first.size();++i){const auto& a=first[i];const auto& b=view.simulation_.entities()[i];require(a.kind==b.kind && std::abs(a.center.x-b.center.x)<1e-7 && std::abs(a.center.y-b.center.y)<1e-7 && a.length==b.length && a.width==b.width,"Saved seed/distributions changed generated vehicle properties or motion");}
+            auto failedPolicy=saved;
+            auto setting=[&](const std::string& name,const std::string& value){auto& text=failedPolicy["settings"];const auto start=text.find(name+" "),finish=text.find('\n',start);require(start!=std::string::npos,"Missing configuration test field");std::ostringstream line;line<<name<<' '<<std::quoted(value);text.replace(start,finish-start,line.str());};
+            setting("policy.loaded","1");setting("policy.enabled","1");setting("policyPython_",(folder/"missing"/"python.exe").u8string());
+            failedPolicy["settings"]+="model.filename \"test.pt\"\n";failedPolicy["model"]="dummy";
+            const auto missingRuntime=folder/"missing-runtime.traffic";saveConfigurationBundle(missingRuntime.u8string(),failedPolicy);view.loadConfiguration(missingRuntime.u8string());
+            const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+            while(view.configurationPolicyPending_ || view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>until)throw std::runtime_error("Failed policy left configuration loading stuck");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
+            require(!view.policyHoldEnabled_ && !view.running_ && view.engineReady_,"Missing policy runtime advanced or destroyed the restored setup");view.loadConfiguration(moved.u8string());
+        }
+        view.workspace_=10;ImGui::NewFrame();ImGui::LogToBuffer();view.frame(0);const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
+        require(text.find("Save current configuration")!=std::string::npos && text.find("Load configuration")!=std::string::npos,"Configuration section is missing save/load controls");
+    }
     static void testingFixture(SimulationView& view){
         view.cancelEditorAction();view.running_=false;view.lights_.clear();view.graph_={};view.graph_.explicitDestinations=true;
         for(Vec2 point:std::vector<Vec2>{{10,30},{210,30},{10,50},{210,50}})view.graph_.addNode(point);
@@ -228,6 +297,7 @@ struct SimulationViewTestAccess {
         render(view);for(const auto& region:view.policyRegions_)require(region.depth==43 && region.width==19,"Linked signal refresh reset edited observation areas");
         view.trainingTg_=5;view.trainingTr_=2;view.trainingYellow_=1;view.trainingMinGreen_=1;
         view.queueConfig_.horizon=notebook?37:41;view.queueConfig_.shortLimit=11;view.queueConfig_.moderateLimit=26;
+        std::snprintf(view.policyPath_,sizeof(view.policyPath_),"%s",weights);std::snprintf(view.policyPython_,sizeof(view.policyPython_),"%s",python);
         view.policyRuntime_.load(python,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",weights,"Auto");
         auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
         while(!view.policyRuntime_.loaded()){render(view);if(!view.policyRuntime_.busy() && !view.policyRuntime_.loaded())throw std::runtime_error(view.policyStatus_);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Practical UI load timeout");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
@@ -250,7 +320,20 @@ struct SimulationViewTestAccess {
         bool served=false;
         for(int i=0;i<100;++i){view.advanceTick(.1);const double now=view.simulation_.seconds();int greens=0;for(const auto& light:view.simulation_.trafficLights())greens+=light.phase(now)==LightPhase::Green;require(greens<=1,"Practical UI allowed conflicting greens");
             if(view.holdTiming_.greenGroup()==3){require(now+1e-6>=accepted+8,"Practical UI shortened Tg/yellow/Tr");served=true;}}
-        require(served,"Practical requested green was never served");view.stopPolicy();pairedTesting(view);view.selectEngine(SimulationEngine::Sumo);pairedTesting(view);
+        require(served,"Practical requested green was never served");
+        if(notebook){
+            const auto setup=std::filesystem::temp_directory_path()/("traffic-policy-setup-"+newSimulationRunId()+".traffic");
+            view.saveConfiguration(setup.u8string());auto packed=loadConfigurationBundle(setup.u8string());
+            require(packed.count("model") && packed.count("model.metadata")==static_cast<std::size_t>(std::filesystem::is_regular_file(std::filesystem::u8path(weights).parent_path()/"model_meta.json")),"Configuration did not embed selected weights/metadata");
+            auto& settings=packed["settings"];const auto start=settings.find("policyPath_ "),end=settings.find('\n',start);
+            require(start!=std::string::npos,"Configuration lost its policy path setting");settings.replace(start,end-start,"policyPath_ \"Z:/unavailable/traffic_policy.pt\"");saveConfigurationBundle(setup.u8string(),packed);
+            view.loadConfiguration(setup.u8string());const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+            while(!view.policyRuntime_.loaded() || view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>until)throw std::runtime_error("Saved configuration policy restore timed out: "+view.policyStatus_);std::this_thread::sleep_for(std::chrono::milliseconds(5));}
+            require(view.policyHoldEnabled_ && !view.running_ && view.simulation_.seconds()==0,"Configuration did not restore enabled policy in a fresh paused setup");
+            require(view.queueConfig_.horizon==33 && view.trainingTg_==5 && view.trainingTr_==2 && !view.trainingMaxRedEnabled_,"Policy loading overwrote saved camera/controller overrides");
+            require(std::string(view.policyPath_)!="Z:/unavailable/traffic_policy.pt" && std::filesystem::is_regular_file(std::filesystem::u8path(view.policyPath_)),"Restored policy still depends on its old file location");
+        }
+        view.stopPolicy();pairedTesting(view);view.selectEngine(SimulationEngine::Sumo);pairedTesting(view);
         require(view.queueConfig_.horizon==33 && view.queueConfig_.shortLimit==9 && view.queueConfig_.moderateLimit==22,"Paired testing reset camera edits");view.policyRuntime_.shutdown();
     }
     static void policySelection(SimulationView& view,const char* python,const char* weights){
@@ -433,8 +516,9 @@ int main(int argc,char** argv){
         unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);
         std::string mode=argc>1?argv[1]:"sumo";
         {
-            traffic::SimulationView view(nullptr,mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-notebook" || mode=="training" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
-            if(mode=="testing" || mode=="testing-sumo")traffic::SimulationViewTestAccess::testing(view);
+            traffic::SimulationView view(nullptr,mode=="configuration" || mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-notebook" || mode=="training" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
+            if(mode=="configuration" || mode=="configuration-sumo")traffic::SimulationViewTestAccess::configuration(view);
+            else if(mode=="testing" || mode=="testing-sumo")traffic::SimulationViewTestAccess::testing(view);
             else if(mode=="policy"){require(argc==4,"Policy UI test requires Python and ONNX paths");traffic::SimulationViewTestAccess::policy(view,argv[2],argv[3]);}
             else if(mode=="policy-masked"){require(argc==4,"Masked policy UI test requires Python and weights paths");traffic::SimulationViewTestAccess::policy(view,argv[2],argv[3],true);}
             else if(mode=="normal-tr")traffic::SimulationViewTestAccess::normalTr(view);

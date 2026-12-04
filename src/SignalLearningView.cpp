@@ -39,7 +39,7 @@ void SimulationView::applyPolicyMetadata(const PolicyReply& c,bool includeTg,boo
 }
 void SimulationView::enableLoadedPolicy(){
     if(!policyRuntime_.loaded() || policyRuntime_.busy())throw std::runtime_error("Load a policy and wait for its worker before enabling control");
-    if(policyRuntime_.groupedSchema()){
+    if(policyRuntime_.groupedSchema() && !policyKeepConfiguration_){
         auto settings=policyRuntime_.contract();
         settings.timingMask&=~16; // Keep the user's maximum-red toggle/value after loading.
         applyPolicyMetadata(settings,false);waitTracker_.reset();
@@ -67,9 +67,10 @@ void SimulationView::pollPolicy(bool allowRequest){
     PolicyReply reply;
     if(policyRuntime_.poll(reply)){
         if(reply.kind==PolicyReply::Ready){policyAlgorithm_=reply.message;policyStatus_="Loaded "+reply.message+" policy. Assign groups and enable control.";
-            if(reply.practical || reply.legacyGroups){applyPolicyMetadata(reply,true,policyRestoreCamera_);waitTracker_.reset();updateTraining();policyStatus_="Loaded grouped policy. Available controller timers restored. Camera settings stay as configured unless Use camera settings on load is enabled.";}}
-        else if(reply.kind==PolicyReply::SelectModel){policySelectModel_=true;policyStatus_=reply.message;}
-        else if(reply.kind==PolicyReply::Error){if(testActive_ && !testNextTrial_ && testPlan_[testTrial_].controller==TestController::RL)stopTesting("RL error: "+reply.message);else stopPolicy();policyStatus_="Policy stopped: "+reply.message;}
+            if(reply.practical || reply.legacyGroups){if(!configurationPolicyPending_)applyPolicyMetadata(reply,true,policyRestoreCamera_);waitTracker_.reset();updateTraining();policyStatus_="Loaded grouped policy. Available controller timers restored. Camera settings stay as configured unless Use camera settings on load is enabled.";}
+            if(configurationPolicyPending_){configurationPolicyPending_=false;policyStatus_="Saved policy restored with the configuration's camera and timer settings.";if(configurationEnablePolicy_){configurationEnablePolicy_=false;try{enableLoadedPolicy();}catch(const std::exception& e){policyStatus_=std::string("Setup restored; policy could not enable: ")+e.what();}}}}
+        else if(reply.kind==PolicyReply::SelectModel){configurationPolicyPending_=false;configurationEnablePolicy_=false;policySelectModel_=true;policyStatus_=reply.message;}
+        else if(reply.kind==PolicyReply::Error){if(configurationPolicyPending_){configurationPolicyPending_=false;configurationEnablePolicy_=false;configurationStatus_="Setup loaded; saved policy could not restore: "+reply.message;status_=configurationStatus_;}if(testActive_ && !testNextTrial_ && testPlan_[testTrial_].controller==TestController::RL)stopTesting("RL error: "+reply.message);else stopPolicy();policyStatus_="Policy stopped: "+reply.message;}
         else if(reply.kind==PolicyReply::HoldAction && holdTiming_.active() && policyHoldEnabled_ && policyRequestEpoch_==policyEpoch_){
             auto state=trainingSnapshot();int action=-1;
             if(reply.requests.size()!=static_cast<std::size_t>(policyRuntime_.groupCount())){if(testActive_)stopTesting("RL error: wrong number of group requests");else stopPolicy();policyStatus_="Policy returned the wrong number of group requests.";}
@@ -89,10 +90,10 @@ void SimulationView::policyPanel(){
     ImGui::SeparatorText("RL signal controller");
     ImGui::TextWrapped("Practical policies control up to 64 synchronized groups using queue classes and controller clocks (five inputs/group for new models). Legacy traffic-v2 and density-v1 weights remain supported.");
     auto load=[&](){
-        stopPolicy();policyAlgorithm_.clear();policyStatus_="Loading and validating policy...";
+        stopPolicy();configurationPolicyPending_=false;configurationEnablePolicy_=false;policyKeepConfiguration_=false;policyAlgorithm_.clear();policyStatus_="Loading and validating policy...";
         policyRuntime_.load(policyPython_,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",policyPath_,families[policyFamily_]);
     };
-    auto changed=[&](){policyRuntime_.shutdown();policyAlgorithm_.clear();policyStatus_="Weights or model settings changed. Click Load weights.";};
+    auto changed=[&](){configurationPolicyPending_=false;configurationEnablePolicy_=false;policyKeepConfiguration_=false;policyRuntime_.shutdown();policyAlgorithm_.clear();policyStatus_="Weights or model settings changed. Click Load weights.";};
     if(ImGui::CollapsingHeader("1. Load policy",ImGuiTreeNodeFlags_DefaultOpen)){
         ImGui::BeginDisabled(policyTiming_.active() || holdTiming_.active());
         ImGui::SetNextItemWidth(-1);if(ImGui::InputTextWithHint("##policy_path","ONNX or TorchScript weights",policyPath_,sizeof(policyPath_)))changed();

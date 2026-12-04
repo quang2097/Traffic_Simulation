@@ -240,6 +240,9 @@ checkpoint is restored before export. TD loss and action counts are diagnostics;
 use **Testing** for a held-out fixed-time/RL comparison.
 
 `ONLINE_STEPS = 0` keeps the notebook usable in Colab. Optional live Double-DQN
+exposes `ONLINE_DURATION` in **Title 3 → Configuration** (default 600 simulated
+seconds per episode). `ONLINE_STEPS` counts environment steps across episode resets.
+Live fine-tuning
 requires a local checkout, built `traffic_training` runner and matching
 map/nodes/signals paths. It uses actual C++ dynamics and new seeds, keeps held-out
 seeds out of replay, and excludes automatic forced-switch outcomes from voluntary

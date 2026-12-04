@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <filesystem>
+#include <locale>
 #include <iomanip>
 #include <limits>
 #include <stdexcept>
@@ -51,7 +53,10 @@ void Simulation::setTrafficFlowSettings(TrafficFlowSettings settings) {
     }
 }
 void Simulation::saveTrafficLights(const std::string& file) const {
-    std::ofstream out(file); if(!out) throw std::runtime_error("Cannot save signal links");
+    std::ofstream out(std::filesystem::u8path(file));if(!out)throw std::runtime_error("Cannot save signal links");saveTrafficLights(out);
+}
+void Simulation::saveTrafficLights(std::ostream& out) const {
+    out.imbue(std::locale::classic());
     out<<std::setprecision(17)<<"TRAFFIC_SIGNALS 9 "<<lights_.size()<<'\n';
     for(const auto& l:lights_) {
         out<<l.id<<' '<<l.a.x<<' '<<l.a.y<<' '<<l.b.x<<' '<<l.b.y<<' '<<l.greenSeconds<<' '<<l.yellowSeconds<<' '<<l.redSeconds<<' '<<l.offsetSeconds<<' '<<l.enabled<<' '<<l.permissive<<' '<<l.allowedA.x<<' '<<l.allowedA.y<<' '<<l.allowedB.x<<' '<<l.allowedB.y<<' '
@@ -62,7 +67,10 @@ void Simulation::saveTrafficLights(const std::string& file) const {
     if(!out) throw std::runtime_error("Cannot write signal links");
 }
 void Simulation::loadTrafficLights(const std::string& file) {
-    std::ifstream in(file); std::string magic; int version; std::size_t count;
+    std::ifstream in(std::filesystem::u8path(file));loadTrafficLights(in);
+}
+void Simulation::loadTrafficLights(std::istream& in) {
+    in.imbue(std::locale::classic());std::string magic;int version;std::size_t count;
     if(!(in>>magic>>version>>count) || magic!="TRAFFIC_SIGNALS" || version<1 || version>9 || count>10000) throw std::runtime_error("Invalid signal links file");
     std::vector<TrafficLight> next(count);
     std::size_t totalDetectors=0;
