@@ -6,6 +6,52 @@ Open **RL controller** in `build/traffic_rl.exe`. This is an inference integrati
 
 For camera-limited queue categories, phase ages, cumulative signal waits, held phases, final all-red **Tr**, randomized datasets and the live Python training environment, see [Training data and traffic-v2 policies](TRAINING_DATA.md). The updated application is `build/traffic_training_ui.exe`. The density/green-duration contract below remains available as legacy density-v1; traffic-v2 is selected explicitly in the policy sidecar.
 
+## Randomized live DDQN episodes
+
+In the local `train 1232026.ipynb`, **Title 3 → Configuration** exposes the live traffic controls:
+
+| Control | Meaning |
+| --- | --- |
+| `ONLINE_DURATION` | Simulated seconds per episode; reaching it resets traffic. |
+| `ONLINE_RANDOMIZE_MAX_VEHICLES` | Sample the active-vehicle cap on every episode, including the first. |
+| `ONLINE_MIN_VEHICLES`, `ONLINE_MAX_VEHICLES` | Inclusive cap range; when randomization is off, the maximum is the fixed cap. |
+| `ONLINE_RANDOMIZE_SEED` | Choose a new traffic seed per episode, avoiding recorded and held-out seeds. |
+| `ONLINE_SIMULATION_SEED` | Reproducible starting seed for the traffic randomization sequence; separate from model `SEED`. |
+| `ONLINE_MIN_RATE`, `ONLINE_MAX_RATE` | Random spawn-rate bounds in vehicles/second per spawn node. |
+| `ONLINE_RATE_CHANGE_MIN`, `ONLINE_RATE_CHANGE_MAX` | Simulated-time interval bounds for changing each node's rate. |
+| `ONLINE_ZERO_PROBABILITY` | Probability that a rate draw gives a quiet period with zero traffic. |
+
+Vehicle-limit and traffic-seed randomization are enabled by default. Actual node rates are sampled from the configured bounds by the simulator using the new episode seed, and continue changing during the episode. Bounds remain as configured. Disabling seed randomization reproduces the chosen seed's traffic pattern; a fixed held-out seed is rejected.
+
+`ONLINE_STEPS` is still the total number of DDQN interactions, not the number of episodes or seconds. Conditions change at **episode/reset boundaries**, after saving the old transition. No reset observation is substituted for the preceding transition's next observation. The runner stays running while its traffic, counters and controller are reset with the new parameters. Camera layout, group order and safety timers retain the recorded contract.
+
+The notebook prints each episode's seed, cap and rate bounds. It appends actual settings, run directory and initial node rates to `OUTPUT_DIR/live_episode_settings.jsonl`; the returned live history/training report includes the episodes. Each run's `environment.json`, `metadata.json`, and `spawn_rates.csv` record the actual cap and demand configuration/history. Rebuild `traffic_training` before using the new reset settings; the wrapper checks that they were applied.
+
+The Colab-only edition stays an offline trainer. These live controls require the local Native runner.
+
+## Live vehicle speed settings
+
+The local notebook's **Title 3** includes:
+
+- `ONLINE_SPEED_MEANS_M_S`: five mean desired speeds, ordered **Bike, Motorbike, Car, Truck, Bus**. Initial demonstration values are `4,7,6,4.5,4.5` m/s.
+- `ONLINE_SPEED_STDDEVS_M_S`: five standard deviations in the same order. Zero gives a constant desired speed. Initial values are `0.6,1,1,0.7,0.7` m/s.
+- `ONLINE_RANDOMIZE_SPEED`, `ONLINE_SPEED_FACTOR_MIN/MAX`: optional per-episode multiplication of both means and deviations. Defaults off; the factor range starts at 0.8-1.2. Base profiles are reused on each reset, preventing compounded scaling.
+- `ONLINE_ROAD_SPEED_LIMIT_M_S`: **0** respects authored map limits. A positive value (0.1-50 m/s) overrides all road limits for live training and its saved scenario only; original map/network files are not edited.
+
+Convert km/h to m/s by dividing by 3.6. Per-vehicle desired speeds are sampled from a clipped Gaussian (0.05-50 m/s); actual speeds still obey road limits and traffic dynamics. For example, a road limited to 8 m/s caps free flow near 28.8 km/h even if the desired-speed mean is higher.
+
+Each episode logs requested base speeds, factor, effective speed profiles and road override. `vehicle_profiles.csv` records effective means/deviations, while `environment.json` and the saved network record the applied factor/road setup. The runner verifies updates before resetting; invalid speed parameters preserve the current episode. Camera features and safety timers keep their existing contracts.
+
+CLI equivalents are `--online-speed-means`, `--online-speed-stds`, `--online-randomize-speed`, `--online-speed-factor-min/max`, and `--online-road-speed-limit`. The headless generator also accepts `--speed-mean-0` through `--speed-mean-4`, corresponding `--speed-std-N`, `--speed-factor`, and `--road-speed-limit`.
+
+## Individual camera models
+
+Schema-6 camera models receive one classification from every signal camera plus four state/timer values per group. Inputs are `camera_count + 4 * group_count`; eight cameras/four groups use 24 inputs. The RL controller displays every camera class. Weight metadata supplies the ordered camera IDs/groups, and enabling control checks the physical bindings. Both training notebooks and the CLI trainer size the model automatically. Record new data with **Training data → Separate queue class for each camera** to train these models; existing group-summary weights retain their original inputs. See [camera data](TRAINING_DATA.md#separate-camera-classifications).
+
+## Group selection order for classification policies
+
+Classification hold/request models support **free** and **fixed cyclic** group selection. Free order can jump to any queued red group. Fixed order can request only the next assigned group in numeric order, wrapping around; hold remains legal. The dataset's `group_order` selects the rule automatically in both notebooks and the CLI trainer. Exported weights carry this controller setting, which is restored on load. Changing the mode requires matching trained weights; datasets from different modes are kept separate. Older datasets/weights mean free order. All modes retain the single-green rule and full safety timers. See [Training data](TRAINING_DATA.md#fixed-or-free-group-selection) for recording controls and empty-group/maximum-red behavior.
+
 ## Configure the junction
 
 Up to four physical signals belong to **two control groups**. Opposing approaches on the same axis are grouped automatically: horizontal OUT directions in group 1, vertical OUT directions in group 2. Change membership if the road geometry needs it. Every signal must be enabled and both groups must have a member. The group, rather than an individual light, is an RL agent.

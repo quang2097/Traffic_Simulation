@@ -84,7 +84,10 @@ template<class A> void SimulationView::configurationFields(A& a){
     F(turnNegotiation_.enabled);F(turnNegotiation_.creepSpeed);F(turnNegotiation_.lookAhead);F(turnNegotiation_.noProgressTimeout);
     F(queueConfig_.horizon);F(queueConfig_.shortLimit);F(queueConfig_.moderateLimit);F(queueConfig_.stoppedSpeed);F(queueConfig_.byCount);
     F(demandConfig_.seed);F(demandConfig_.minimum);F(demandConfig_.maximum);F(demandConfig_.changeMin);F(demandConfig_.changeMax);F(demandConfig_.zeroProbability);
-    F(trainingPractical_);F(trainingMaxRedEnabled_);R(trainingMaxRed_,5,3600);R(trainingTr_,.1,120);R(trainingYellow_,.1,30);R(trainingMinGreen_,0,120);R(trainingTg_,0,120);
+    F(trainingEpisodes_.randomizeSpeedFactor);R(trainingEpisodes_.minimumSpeedFactor,.1,5);R(trainingEpisodes_.maximumSpeedFactor,.1,5);
+    F(trainingEpisodes_.automaticReset);F(trainingEpisodes_.randomizeVehicleLimit);F(trainingEpisodes_.randomizeSeed);
+    R(trainingEpisodes_.duration,.1,86400);R(trainingEpisodes_.minimumVehicles,1,10000);R(trainingEpisodes_.maximumVehicles,1,10000);
+    F(trainingSeparateCameras_);R(trainingGroupOrder_,0,1);F(trainingPractical_);F(trainingMaxRedEnabled_);R(trainingMaxRed_,5,3600);R(trainingTr_,.1,120);R(trainingYellow_,.1,30);R(trainingMinGreen_,0,120);R(trainingTg_,0,120);
     R(trainingDecisionInterval_,.1,60);R(trainingSwitchPenalty_,0,100);F(trainingRandomActions_);F(trainingRandomSpawns_);
     F(policyPath_);F(policyPython_);R(policyFamily_,0,10);R(policyInterval_,.1,60);R(policyYellow_,.1,30);R(policyClearance_,.1,120);F(policyShowRegions_);F(policyRestoreCamera_);F(configurationIncludeWeights_);
     F(testConfig_.controller);F(testConfig_.stop);F(testConfig_.seed);F(testConfig_.repeats);F(testConfig_.maximumVehicles);F(testConfig_.incrementSeed);F(testConfig_.duration);F(testConfig_.peakMinimum);F(testConfig_.peakMaximum);F(testConfig_.rateInterval);F(testConfig_.completedTarget);
@@ -106,6 +109,7 @@ template<class A> void SimulationView::configurationFields(A& a){
 
 void SimulationView::validateConfigurationSettings() const {
     if(static_cast<int>(testConfig_.controller)<0 || static_cast<int>(testConfig_.controller)>2 || static_cast<int>(testConfig_.stop)<0 || static_cast<int>(testConfig_.stop)>2)throw std::runtime_error("Invalid test mode");testConfig_.validate();
+    trainingEpisodes_.validate();if(trainingEpisodes_.randomizeSpeedFactor){trainingSpeedProfiles(profiles_,trainingEpisodes_.minimumSpeedFactor);trainingSpeedProfiles(profiles_,trainingEpisodes_.maximumSpeedFactor);}
     if(trainingMaxRedEnabled_ && trainingMaxRed_<trainingTr_+trainingMinGreen_)throw std::runtime_error("Maximum red must allow Tr and minimum green");
     SignalWaitTracker queue;queue.update(lights_,{},policyRegions_,0,queueConfig_);
     if(trainingPractical_ && (queueConfig_.byCount || queueConfig_.shortLimit<=0 || queueConfig_.moderateLimit>=queueConfig_.horizon))throw std::runtime_error("Invalid classifier camera cutoffs");
@@ -147,7 +151,9 @@ void SimulationView::loadConfiguration(const std::string& path){
     if(trainingRecorder_.active() || trainingDataset_.active() || testActive_)throw std::runtime_error("Finish recording/testing before loading a configuration");
     const auto bundle=loadConfigurationBundle(path);
     for(const char* key:{"map","nodes","signals","settings"})if(!bundle.count(key))throw std::runtime_error(std::string("Configuration is missing ")+key);
-    auto values=decode(bundle.at("settings"));Fields fields{values,true};
+    auto values=decode(bundle.at("settings"));values.try_emplace("trainingGroupOrder_","0");values.try_emplace("trainingSeparateCameras_","0");
+    values.try_emplace("trainingEpisodes_.automaticReset","0");values.try_emplace("trainingEpisodes_.randomizeVehicleLimit","0");values.try_emplace("trainingEpisodes_.randomizeSeed","0");
+    values.try_emplace("trainingEpisodes_.duration","600");values.try_emplace("trainingEpisodes_.minimumVehicles","50");values.try_emplace("trainingEpisodes_.maximumVehicles","500");values.try_emplace("trainingEpisodes_.randomizeSpeedFactor","0");values.try_emplace("trainingEpisodes_.minimumSpeedFactor","0.8");values.try_emplace("trainingEpisodes_.maximumSpeedFactor","1.2");Fields fields{values,true};
     // Validate into a detached view before changing the current scenario.
     SimulationView restored(nullptr,SimulationEngine::Native);restored.running_=false;restored.configurationFields(fields);
     bool hadPolicy=false,enablePolicy=false;fields("policy.loaded",hadPolicy);fields("policy.enabled",enablePolicy);

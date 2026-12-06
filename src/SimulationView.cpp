@@ -215,11 +215,16 @@ void SimulationView::advanceTick(double seconds) {
         if(!reason.empty()){finishTestTrial(reason);return;}
         seconds=testRunConfig_.step(simulation_.seconds(),seconds);
     }
+    if(trainingRecorder_.active() && trainingBatchActive_ && trainingEpisodes_.automaticReset){
+        const double remaining=trainingEpisodes_.duration-simulation_.seconds();
+        if(remaining<=1e-9){restartTrainingEpisode("episode_duration");return;}
+        seconds=std::min(seconds,remaining);
+    }
     if(holdTiming_.active()){
         if(trainingRecorder_.active() && simulation_.seconds()+1e-9>=trainingNextDecision_ && (!trainingPractical_ || holdTiming_.decisionReady(simulation_.seconds()))){
             auto next=trainingSnapshot();if(next.time>trainingPrevious_.time+1e-9)trainingRecorder_.transition(trainingPrevious_,trainingAction_,next,false,trainingForced_);
             trainingPrevious_=next;trainingForced_=false;
-            if(trainingRandomActions_){int draw=std::uniform_int_distribution<int>(0,9)(trainingRandom_);const auto& groups=holdTiming_.groups();trainingAction_=draw<6?-1:groups[std::uniform_int_distribution<std::size_t>(0,groups.size()-1)(trainingRandom_)];if(trainingPractical_){std::vector<int> legal{-1};for(int g=0;g<static_cast<int>(next.groups.size());++g)if(next.actionMask[g])legal.push_back(g);trainingAction_=legal[std::uniform_int_distribution<std::size_t>(0,legal.size()-1)(trainingRandom_)];}}
+            if(trainingRandomActions_){int draw=std::uniform_int_distribution<int>(0,9)(trainingRandom_);const auto& groups=holdTiming_.groups();trainingAction_=draw<6?-1:groups[std::uniform_int_distribution<std::size_t>(0,groups.size()-1)(trainingRandom_)];if(trainingPractical_ || trainingGroupOrder_==GroupOrder::Fixed){std::vector<int> legal{-1};for(int g=0;g<static_cast<int>(next.groups.size());++g)if(next.actionMask[g])legal.push_back(g);trainingAction_=legal[std::uniform_int_distribution<std::size_t>(0,legal.size()-1)(trainingRandom_)];}}
             holdTiming_.request(trainingAction_);trainingNextDecision_=simulation_.seconds()+trainingDecisionInterval_;
         }
         if(holdTiming_.update(lights_,simulation_.seconds()))simulation_.setTrafficLights(lights_);trainingForced_=trainingForced_ || holdTiming_.forced();
@@ -269,6 +274,7 @@ void SimulationView::advanceTick(double seconds) {
         testPeakPopulation_=std::max<std::uint64_t>(testPeakPopulation_,simulation_.entities().size()+(sumo_?sumo_->pending():0));
         auto reason=testRunConfig_.stopReason(simulation_.seconds(),simulation_.completed());if(!reason.empty())finishTestTrial(reason);
     }
+    if(trainingRecorder_.active() && trainingBatchActive_ && trainingEpisodes_.automaticReset && simulation_.seconds()+1e-9>=trainingEpisodes_.duration)restartTrainingEpisode("episode_duration");
     } catch(const std::exception& e) {if(testActive_)stopTesting(std::string("Simulation error: ")+e.what());running_=false;accumulator_=0;stepBatch_.cancel();engineReady_=false;status_=std::string(engine_==SimulationEngine::Sumo?"SUMO stopped: ":"Native stopped: ")+e.what();}
 }
 void SimulationView::frame(double realSeconds) {
@@ -315,7 +321,7 @@ void SimulationView::frame(double realSeconds) {
     ImGui::BeginDisabled(testActive_ || running_ || stepBatch_.active() || !engineReady_ || configurationPolicyPending_);
     if(ImGui::Button("Step")) { if(mapDirty_) refreshMap(true);cancelEditorAction(); accumulator_=0;if(validateRun())stepBatch_.request(manualStepSeconds_); }
     ImGui::EndDisabled(); ImGui::SameLine();
-    ImGui::BeginDisabled(testActive_);if(ImGui::Button("Reset traffic")) reset();ImGui::EndDisabled();
+    ImGui::BeginDisabled(testActive_);if(ImGui::Button("Reset traffic")){if(trainingRecorder_.active())restartTrainingEpisode();else reset();}ImGui::EndDisabled();
     ImGui::SameLine(); if(ImGui::Button("Fit view")) { mapZoom_=1; mapPan_={}; }
     ImGui::SameLine();ImGui::TextDisabled("%s | %.1f s",engine_==SimulationEngine::Native?"Native":"SUMO",elapsed_);
     ImGui::SameLine();if(ImGui::Button("User manual (F1)"))manualOpen_=true;
@@ -522,11 +528,14 @@ void SimulationView::simulationControls() {
             if(ImGui::Button("Cancel remaining step"))stepBatch_.cancel();
         }
         ImGui::BeginDisabled(clockMode_==1);ImGui::SliderFloat("Time scale",&timeScale_,.1f,5,"%.1fx");ImGui::EndDisabled();
-        ImGui::InputInt("Seed",&seed_);
+        ImGui::BeginDisabled(trainingRecorder_.active());ImGui::InputInt("Seed",&seed_);ImGui::EndDisabled();
         ImGui::Checkbox("Automatic spawning",&automatic_);
         ImGui::SetNextItemWidth(100);
+        ImGui::BeginDisabled(trainingRecorder_.active());
         if(ImGui::InputInt("Vehicle limit",&maximumVehicles_,0,0,ImGuiInputTextFlags_EnterReturnsTrue))maximumVehicles_=std::clamp(maximumVehicles_,1,10000);
-        if(ImGui::Button("Spawn vehicle") && validateRun()) {
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(trainingRecorder_.active());const bool manualSpawnRequested=ImGui::Button("Spawn vehicle");ImGui::EndDisabled();
+        if(manualSpawnRequested && validateRun()) {
             std::vector<int> entries;
             for(std::size_t l=0;l<laneOriginNodes_.size();++l)if(laneOriginNodes_[l]>=0 && graph_.nodes[laneOriginNodes_[l]].spawn)entries.push_back(static_cast<int>(l));
             try {

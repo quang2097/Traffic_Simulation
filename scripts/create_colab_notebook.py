@@ -18,6 +18,14 @@ def cell(kind, name, source):
 def offline_helpers(source):
     """Retain the tested data/model/CQL code and remove all live runtime support."""
     module = ast.parse(source)
+    class DatasetFilesOnly(ast.NodeTransformer):
+        def visit_For(self,node):
+            # Colab validates the data contract and optional camera CSV; it has
+            # no dependency on simulator-specific signal snapshot files.
+            if isinstance(node.iter,(ast.Tuple,ast.List)) and node.iter.elts and all(isinstance(x,ast.Constant) and isinstance(x.value,str) and x.value.endswith('.signals') for x in node.iter.elts):
+                return None
+            return self.generic_visit(node)
+    module = DatasetFilesOnly().visit(module)
     excluded = {"online_steps", "online_batch_size", "online_lr", "replay_capacity",
                 "project_root", "live_map", "live_nodes", "live_signals", "live_groups",
                 "online_duration", "online_max_vehicles"}
@@ -29,11 +37,13 @@ def offline_helpers(source):
             continue
         if isinstance(node, ast.FunctionDef) and node.name == "train_live_ddqn":
             continue
+        if isinstance(node, ast.ClassDef) and node.name == "LiveEpisodeSampler":
+            continue
         if isinstance(node, ast.ClassDef) and node.name == "TrainConfig":
-            node.body = [field for field in node.body if not (isinstance(field, ast.AnnAssign) and isinstance(field.target, ast.Name) and field.target.id in excluded)]
+            node.body = [field for field in node.body if not (isinstance(field, ast.AnnAssign) and isinstance(field.target, ast.Name) and (field.target.id in excluded or field.target.id.startswith("online_")))]
         body.append(node)
     module.body = body
-    return '"""Offline schema-5 dataset validation, safety-masked network and CQL training."""\n'+ast.unparse(module)+"\n"
+    return '"""Offline schema-5/6 dataset validation, safety-masked network and CQL training."""\n'+ast.unparse(module)+"\n"
 
 
 def main():
@@ -55,16 +65,19 @@ Upload this notebook to Colab, select a GPU runtime if available, and run cells 
 order. Everything needed for offline training and export is included in this file.
 
 1. Mount Google Drive and install missing Python packages.
-2. Set `ROOT_DIR` to your indexed schema-5 dataset folder and `OUTPUT_DIR` to a
+2. Set `ROOT_DIR` to your indexed schema-5 or schema-6 dataset folder and `OUTPUT_DIR` to a
    separate folder for this notebook's results.
 3. Run training, inspect held-out diagnostics, and export/download the ZIP bundle.
 
 Your dataset must include `transitions.jsonl` and each indexed session's
 `metadata.json`. Optional camera CSV files are checked when present. At least two
 simulation seeds are required for validation; three or more also reserve a test
-set. Four groups use 20 inputs: `[queue_code, phase, phase_age_s, tr_remaining_s,
-tg_remaining_s]` per group. Group count and camera/timer calibration come from the
+set. Schema 6 uses one class per camera plus four state/timer values per group
+(`camera_count + 4 * group_count` inputs). Schema 5 retains five features per group. Group count and camera/timer calibration come from the
 dataset metadata rather than guessed defaults.
+Group selection order comes from `group_order`: `free` allows any queued red group;
+`fixed` allows only the next assigned group in numeric cyclic order. Both retain
+hold and all mandatory timers. Older data defaults to free; keep orders in separate datasets/models.
 `max_red_enabled: false` and `max_red_s: 0` mean deadline switching was disabled;
 this mode is preserved in exports. Enabled and disabled datasets are trained separately.
 

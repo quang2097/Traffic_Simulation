@@ -35,8 +35,8 @@ struct SimulationViewTestAccess {
         view.routing_.congestionWeight=2.4;view.flow_.lateralResolution=.7;view.flow_.lateralGap=.12;
         view.stuckVehicleSettings_.junctionTimeoutSeconds=73;view.gridlockEscape_.afterSeconds=29;
         view.queueConfig_={18,50,80,.08,false};view.demandConfig_={525,.02,.8,7,32,.24};
-        view.trainingMaxRedEnabled_=false;view.trainingTg_=8.9;view.trainingTr_=4.5;view.trainingYellow_=1.7;view.trainingMinGreen_=2.1;
-        view.trainingRandomActions_=false;view.trainingRandomSpawns_=false;view.trainingAppend_=false;
+        view.trainingSeparateCameras_=false;view.trainingGroupOrder_=GroupOrder::Fixed;view.trainingMaxRedEnabled_=false;view.trainingTg_=8.9;view.trainingTr_=4.5;view.trainingYellow_=1.7;view.trainingMinGreen_=2.1;
+        view.trainingRandomActions_=false;view.trainingRandomSpawns_=false;view.trainingAppend_=false;view.trainingEpisodes_={true,true,true,123.4,12,34};view.trainingEpisodes_.randomizeSpeedFactor=true;view.trainingEpisodes_.minimumSpeedFactor=.9;view.trainingEpisodes_.maximumSpeedFactor=1.1;
         view.testConfig_.repeats=3;view.testConfig_.seed=23;view.testConfig_.duration=1234;view.testConfig_.completedTarget=555;
         view.clockMode_=1;view.timeScale_=3.7f;view.manualStepSeconds_=2.5f;view.mapZoom_=1.8f;view.mapPan_={-12,32};view.workspace_=10;
         view.profiles_[2].length={5.7,.33};view.profiles_[2].motion={9.2,2.1,2.7,.45};
@@ -49,8 +49,10 @@ struct SimulationViewTestAccess {
         view.saveConfiguration(file.u8string());const auto saved=loadConfigurationBundle(file.u8string());const auto pixels=view.source_.tiles;const auto engine=view.engine_;
         std::filesystem::create_directories(moved.parent_path());std::filesystem::rename(file,moved);
         view.seed_=1;view.maximumVehicles_=2;view.profiles_=defaultProfiles();view.graph_={};view.lights_.clear();view.policyRegions_.clear();view.source_.tiles.assign(view.source_.tiles.size(),Tile::Wall);
-        view.trainingMaxRedEnabled_=true;view.queueConfig_={10,20,25,.05,false};view.workspace_=0;
+        view.trainingSeparateCameras_=true;view.trainingGroupOrder_=GroupOrder::Free;view.trainingMaxRedEnabled_=true;view.queueConfig_={10,20,25,.05,false};view.workspace_=0;
         view.loadConfiguration(moved.u8string());
+        require(view.trainingEpisodes_.automaticReset && view.trainingEpisodes_.randomizeVehicleLimit && view.trainingEpisodes_.randomizeSeed && view.trainingEpisodes_.randomizeSpeedFactor && view.trainingEpisodes_.minimumSpeedFactor==.9 && view.trainingEpisodes_.maximumSpeedFactor==1.1 && view.trainingEpisodes_.duration==123.4 && view.trainingEpisodes_.minimumVehicles==12 && view.trainingEpisodes_.maximumVehicles==34,"Training episode settings did not survive configuration load");
+        require(view.trainingGroupOrder_==GroupOrder::Fixed && !view.trainingSeparateCameras_,"Group order or camera mode did not survive configuration load");
         require(view.engine_==engine && view.engineReady_ && !view.running_ && view.simulation_.seconds()==0,"Setup did not restore its backend as a paused fresh run");
         require(view.source_.tiles==pixels && view.seed_==918 && view.maximumVehicles_==77,"Embedded map/seed/population did not round-trip");
         require(view.simulation_.spawnPercentages()==shares && view.spawnMix_[0]==11 && view.spawnMixDirty_,"Applied vehicle mix or pending edits were lost");
@@ -59,6 +61,11 @@ struct SimulationViewTestAccess {
         require(view.testConfig_.completedTarget==555 && view.testConfig_.repeats==3 && view.mapPan_.x==-12,"Test or view configuration changed");
         const auto second=folder/"round-trip.traffic";view.saveConfiguration(second.u8string());
         require(loadConfigurationBundle(second.u8string())==saved,"Complete configuration did not round-trip exactly");
+        auto legacy=saved;auto& legacySettings=legacy["settings"];const auto orderKey=legacySettings.find("trainingGroupOrder_ ");require(orderKey!=std::string::npos,"Missing group-order configuration field");
+        legacySettings.erase(orderKey,legacySettings.find('\n',orderKey)-orderKey+1);
+        for(const auto* name:{"automaticReset","randomizeVehicleLimit","randomizeSeed","duration","minimumVehicles","maximumVehicles","randomizeSpeedFactor","minimumSpeedFactor","maximumSpeedFactor"}){const auto start=legacySettings.find(std::string("trainingEpisodes_.")+name+" ");require(start!=std::string::npos,"Missing episode configuration field");legacySettings.erase(start,legacySettings.find('\n',start)-start+1);}
+        const auto legacyFile=folder/"legacy.traffic";saveConfigurationBundle(legacyFile.u8string(),legacy);view.loadConfiguration(legacyFile.u8string());
+        require(view.trainingGroupOrder_==GroupOrder::Free && !view.trainingEpisodes_.automaticReset && !view.trainingEpisodes_.randomizeVehicleLimit && !view.trainingEpisodes_.randomizeSeed && view.trainingEpisodes_.duration==600,"Older configurations did not retain manual recording/free-order behavior");view.loadConfiguration(moved.u8string());
         // Opening from the command line uses the same embedded assets.
         {SimulationView direct(moved.u8string().c_str());require(direct.engineReady_ && direct.seed_==918 && direct.source_.tiles==pixels && !direct.running_,"Configuration startup argument was treated as a PNG");}
         auto broken=saved;const auto key=broken["settings"].find("seed_ ");require(key!=std::string::npos,"Missing test seed field");
@@ -258,7 +265,7 @@ struct SimulationViewTestAccess {
             const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
             require(text.find("Tg countdown (s)")!=std::string::npos,"Countdown control is missing from Traffic lights or Training data");
             require(text.find("7.500")!=std::string::npos && view.trainingTg_==7.5,"Countdown controls do not share the same value");
-            if(workspace==7){const auto section=text.find("Hold / switch and final Tr");require(section!=std::string::npos && text.find("Tg countdown (s)",section)!=std::string::npos,"Tg control is missing inside training hold/switch settings");require(text.find("Enforce maximum red before forced switch")!=std::string::npos,"Maximum-red toggle is missing from Training data");}
+            if(workspace==7){const auto section=text.find("Hold / switch and final Tr");require(section!=std::string::npos && text.find("Tg countdown (s)",section)!=std::string::npos,"Tg control is missing inside training hold/switch settings");require(text.find("Enforce maximum red before forced switch")!=std::string::npos,"Maximum-red toggle is missing from Training data");require(text.find("Group selection order")!=std::string::npos,"Group order selector is missing from Training data");require(text.find("Separate queue class for each camera")!=std::string::npos,"Separate camera control is missing from Training data");}
         }
         view.trainingTg_=5;
         view.workspace_=7;view.demandConfig_.maximum=.1;view.demandConfig_.minimum=.02;view.demandConfig_.seed=71;view.trainingMaxRed_=10;view.trainingTr_=2;view.trainingYellow_=1;view.trainingMinGreen_=1;view.startTraining();
@@ -273,9 +280,10 @@ struct SimulationViewTestAccess {
         auto read=[](const std::filesystem::path& path){std::ifstream in(path,std::ios::binary);return std::string(std::istreambuf_iterator<char>(in),{});};
         auto combined=output/"transitions.jsonl";auto before=read(combined);auto original=read(std::filesystem::u8path(directory)/"transitions.jsonl");
         require(before.find("\"session_id\"")!=std::string::npos,"Training UI did not publish combined transitions");
-        view.demandConfig_.seed=72;view.trainingMaxRedEnabled_=false;view.startTraining();auto secondDirectory=view.trainingRecorder_.directory();
+        view.trainingGroupOrder_=GroupOrder::Fixed;view.demandConfig_.seed=72;view.trainingMaxRedEnabled_=false;view.startTraining();auto secondDirectory=view.trainingRecorder_.directory();
         for(int step=0;step<50;++step)view.advanceTick(.1);view.stopTraining();render(view);
         auto appended=read(combined);require(secondDirectory!=directory && appended.size()>before.size() && appended.substr(0,before.size())==before,"Training UI append overwrote the existing dataset");
+        require(read(std::filesystem::u8path(secondDirectory)/"metadata.json").find("\"group_order\":\"fixed\"")!=std::string::npos && read(std::filesystem::u8path(secondDirectory)/"transitions.jsonl").find("\"group_order\":\"fixed\"")!=std::string::npos,"Training UI did not record its fixed group order");
         require(read(std::filesystem::u8path(secondDirectory)/"metadata.json").find("\"max_red_enabled\":false,\"max_red_s\":0")!=std::string::npos,"Training UI did not record the disabled maximum-red toggle");
         require(read(std::filesystem::u8path(directory)/"transitions.jsonl")==original && appended.find("\"seed\":72")!=std::string::npos,"Training UI append lost per-run identity or modified old records");
         for(std::size_t i=0;i<view.lights_.size();++i){view.lights_[i].trJunction=0;view.lights_[i].trGroup=static_cast<int>(i);}
@@ -283,7 +291,7 @@ struct SimulationViewTestAccess {
         auto hiddenStart=view.simulation_.seconds();render(view,.1);require(view.simulation_.seconds()>hiddenStart,"Hidden training display stopped physics");
         require(view.trainingSnapshot().groups.size()==view.lights_.size() && view.holdTiming_.groups().size()==view.lights_.size(),"Training UI collapsed configured groups");
         view.stopTraining();view.simulationDisplay_=true;render(view);
-        require(read(combined).find("\"schema\":5")!=std::string::npos,"Practical multi-group UI recording did not append alongside two-group data");
+        require(read(combined).find("\"schema\":6")!=std::string::npos,"Practical multi-group UI recording did not append alongside two-group data");
     }
     static void practicalPolicy(SimulationView& view,const char* python,const char* weights,bool notebook=false){
         loadEditorFixture(view);view.automatic_=false;view.workspace_=6;
@@ -335,6 +343,53 @@ struct SimulationViewTestAccess {
         }
         view.stopPolicy();pairedTesting(view);view.selectEngine(SimulationEngine::Sumo);pairedTesting(view);
         require(view.queueConfig_.horizon==33 && view.queueConfig_.shortLimit==9 && view.queueConfig_.moderateLimit==22,"Paired testing reset camera edits");view.policyRuntime_.shutdown();
+    }
+    static void trainingEpisodes(SimulationView& view,const char* output=nullptr){
+        const auto fixture=std::filesystem::path(TRAFFIC_PROJECT_ROOT)/"tests/fixtures/directional-signals";
+        view.source_=Map::fromPng((fixture/"custom-map.png").u8string(),1);view.graph_=NodeGraph::load((fixture/"custom.nodes").u8string());view.lights_.clear();view.running_=false;view.reset();
+        view.simulation_.loadTrafficLights((fixture/"custom-map.png.signals").u8string());view.lights_=view.simulation_.trafficLights();view.policyRegions_=defaultSignalRegions(view.lights_);
+        const auto folder=output?std::filesystem::u8path(output):std::filesystem::temp_directory_path()/("traffic-training-episodes-"+newSimulationRunId());
+        std::snprintf(view.trainingDirectory_,sizeof(view.trainingDirectory_),"%s",folder.u8string().c_str());view.trainingAppend_=false;view.maximumVehicles_=13;view.automatic_=false;
+        view.trainingMaxRedEnabled_=false;view.trainingTr_=2;view.trainingYellow_=1;view.trainingMinGreen_=1;view.demandConfig_.seed=321;view.demandConfig_.minimum=view.demandConfig_.maximum=3;view.demandConfig_.zeroProbability=0;
+        view.trainingEpisodes_={true,true,true,1.25,3,7};view.trainingEpisodes_.randomizeSpeedFactor=true;view.trainingEpisodes_.minimumSpeedFactor=view.trainingEpisodes_.maximumSpeedFactor=1.25;TrainingEpisodeSequence expected;expected.begin(view.trainingEpisodes_,321,13);
+        auto choice=expected.next();view.startTraining();
+        require(view.trainingEpisode_.seed==choice.seed && view.maximumVehicles_==choice.maximumVehicles && view.runSeed_==static_cast<int>(choice.seed),"First episode did not use the sampled seed/limit");
+        require(view.trainingEpisode_.speedFactor==1.25 && view.simulation_.profile(VehicleKind::Car).motion.speedMean==view.profiles_[2].motion.speedMean*1.25,"Episode did not apply the effective speed recipe");
+        const auto first=view.trainingRecorder_.directory();const auto firstSeed=choice.seed;
+        for(int i=0;i<100 && view.trainingEpisode_.index==1;++i){view.advanceTick(.1);require(view.simulation_.entities().size()+(view.sumo_?view.sumo_->pending():0)<=static_cast<std::size_t>(view.maximumVehicles_),"Training exceeded its episode vehicle limit");}
+        choice=expected.next();require(view.trainingEpisode_.index==2 && view.trainingRecorder_.active() && view.trainingBatchActive_,"Automatic reset did not restart recording");
+        require(view.simulation_.seconds()==0 && view.elapsed_==0 && view.simulation_.entities().empty() && (!view.sumo_ || !view.sumo_->pending()),"Episode reset retained traffic or clocks");
+        require(view.trainingEpisode_.seed==choice.seed && view.maximumVehicles_==choice.maximumVehicles && choice.seed!=firstSeed && view.demandConfig_.seed==321,"Reset did not apply the next variables or changed the starting seed");
+        require(view.trainingEpisode_.speedFactor==1.25 && view.simulation_.profile(VehicleKind::Car).motion.speedMean==view.profiles_[2].motion.speedMean*1.25,"Speed factors compounded across resets");
+        auto read=[](const auto& path){std::ifstream in(path,std::ios::binary);return std::string(std::istreambuf_iterator<char>(in),{});};
+        const auto original=read(std::filesystem::u8path(first)/"transitions.jsonl");require(original.find("\"done\":true")!=std::string::npos && !original.empty(),"Old episode was not terminated before restart");
+        view.running_=false;view.restartTrainingEpisode();choice=expected.next();
+        require(!view.running_ && view.trainingEpisode_.index==3 && view.trainingEpisode_.seed==choice.seed && view.simulation_.seconds()==0,"Paused manual episode reset did not preserve pause or randomize variables");
+        view.stopTraining();require(!view.trainingBatchActive_,"Stop left automatic resets enabled");const auto index=view.trainingEpisode_.index;view.advanceTick(.1);require(view.trainingEpisode_.index==index && !view.trainingRecorder_.active(),"Stopped recording restarted automatically");
+        require(read(std::filesystem::u8path(first)/"transitions.jsonl")==original,"Later episode replaced the first run");
+        view.trainingEpisodes_.automaticReset=false;view.trainingEpisodes_.randomizeSeed=false;view.trainingAppend_=true;view.startTraining();view.advanceTick(.1);view.restartTrainingEpisode();
+        require(view.trainingEpisode_.seed==321 && view.runSeed_==321 && view.maximumVehicles_>=3 && view.maximumVehicles_<=7,"Disabling randomized seeds did not keep the chosen seed");
+        view.stopTraining();view.workspace_=7;ImGui::NewFrame();ImGui::LogToBuffer();view.frame(0);const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
+        require(text.find("Randomize maximum vehicles per episode")!=std::string::npos && text.find("Randomize seed on each training reset")!=std::string::npos,"Episode randomization controls are missing");require(text.find("Vehicle speed sampling")!=std::string::npos && text.find("Randomize speed factor per episode")!=std::string::npos,"Speed controls are missing from Training data");
+        std::cout<<"Episode dataset: "<<folder.u8string()<<'\n';
+    }
+    static void cameraPolicy(SimulationView& view,const char* python,const char* weights){
+        const auto root=std::filesystem::path(TRAFFIC_PROJECT_ROOT)/"Map";
+        view.source_=Map::fromPng((root/"hallo.png").u8string(),1);view.graph_=NodeGraph::load((root/"hallo.nodes").u8string());view.lights_.clear();view.running_=false;view.reset();
+        view.simulation_.loadTrafficLights((root/"hallo.nodes.signals").u8string());view.lights_=view.simulation_.trafficLights();view.policyRegions_=defaultSignalRegions(view.lights_);view.automatic_=false;view.workspace_=6;
+        view.policyRuntime_.load(python,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",weights,"Auto");
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+        while(!view.policyRuntime_.loaded() || view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Camera policy load timed out: "+view.policyStatus_);std::this_thread::sleep_for(std::chrono::milliseconds(5));}
+        require(view.policyRuntime_.contract().cameras.size()==8,"Camera model lost its individual camera bindings");
+        const auto original=view.policyRegions_[0].group;view.policyRegions_[0].group=(original+1)%4;bool rejected=false;
+        try{view.enableLoadedPolicy();}catch(const std::exception&){rejected=true;}require(rejected && !view.holdTiming_.active(),"Mismatched camera binding was accepted");view.policyRegions_[0].group=original;
+        view.enableLoadedPolicy();for(int i=0;i<60;++i)view.advanceTick(.1);render(view);
+        while(view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Camera policy inference timed out");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
+        require(view.policyHoldEnabled_,"Camera model could not control the simulation");
+        auto state=view.trainingSnapshot();auto values=cameraClassificationFeatures(state,view.policyRuntime_.contract().cameras);require(values.size()==24 && state.lights.size()==8,"Camera inference width differs from recording");
+        ImGui::NewFrame();ImGui::LogToBuffer();view.frame(0);const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
+        require(text.find("Individual camera classifications")!=std::string::npos,"RL section does not display individual camera classes");
+        view.stopPolicy();view.policyRuntime_.shutdown();
     }
     static void policySelection(SimulationView& view,const char* python,const char* weights){
         view.workspace_=6;view.running_=false;view.policyRuntime_.load(python,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",weights,"Auto");
@@ -516,7 +571,7 @@ int main(int argc,char** argv){
         unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);
         std::string mode=argc>1?argv[1]:"sumo";
         {
-            traffic::SimulationView view(nullptr,mode=="configuration" || mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-notebook" || mode=="training" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
+            traffic::SimulationView view(nullptr,mode=="configuration" || mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-notebook" || mode=="policy-cameras" || mode=="training" || mode=="training-episodes" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
             if(mode=="configuration" || mode=="configuration-sumo")traffic::SimulationViewTestAccess::configuration(view);
             else if(mode=="testing" || mode=="testing-sumo")traffic::SimulationViewTestAccess::testing(view);
             else if(mode=="policy"){require(argc==4,"Policy UI test requires Python and ONNX paths");traffic::SimulationViewTestAccess::policy(view,argv[2],argv[3]);}
@@ -524,6 +579,8 @@ int main(int argc,char** argv){
             else if(mode=="normal-tr")traffic::SimulationViewTestAccess::normalTr(view);
             else if(mode=="lane-timers")traffic::SimulationViewTestAccess::laneTimers(view);
             else if(mode=="policy-select"){require(argc==4,"Policy selection test requires Python and ONNX paths");traffic::SimulationViewTestAccess::policySelection(view,argv[2],argv[3]);}
+            else if(mode=="training-episodes" || mode=="training-episodes-sumo"){require(argc==2 || argc==3,"Expected optional episode dataset folder");traffic::SimulationViewTestAccess::trainingEpisodes(view,argc==3?argv[2]:nullptr);}
+            else if(mode=="policy-cameras"){require(argc==4,"Expected Python and camera weights");traffic::SimulationViewTestAccess::cameraPolicy(view,argv[2],argv[3]);}
             else if(mode=="policy-notebook"){require(argc==4,"Expected Python and notebook weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3],true);}
             else if(mode=="policy-practical"){require(argc==4,"Expected Python and practical weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3]);}
             else if(mode=="training")traffic::SimulationViewTestAccess::training(view);

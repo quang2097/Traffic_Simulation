@@ -61,8 +61,8 @@ def main():
     from train_traffic_policy import load_dataset, split_forced_transitions
     rows, metadata, skipped = load_dataset(root, args.groups)
     eligible, forced = split_forced_transitions(rows)
-    counts = Counter(int(code) for row in rows for code in row["queue_code"])
-    report = dict(schema=5, transitions=len(rows), sessions=len({r["session_id"] for r in rows}),
+    counts = Counter(int(code) for row in rows for code in row.get("camera_queue_code",row["queue_code"]))
+    report = dict(schema=rows[0]["schema"], transitions=len(rows), sessions=len({r["session_id"] for r in rows}),
                   seeds=sorted({r["seed"] for r in rows}), excluded_older_rows=skipped,
                   queue_classes={str(i): counts[i] for i in range(4)},
                   missing_classes=[i for i in range(4) if not counts[i]],

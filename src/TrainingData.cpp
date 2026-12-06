@@ -16,9 +16,17 @@ WaitSummary summarize(std::vector<double> values){WaitSummary result;result.coun
 int code(LightPhase phase){return phase==LightPhase::Red?0:phase==LightPhase::Yellow?1:2;}
 double offset(double phase,double now,double cycle){double value=std::fmod(phase-now,cycle);return value<0?value+cycle:value;}
 void row(std::ostream& out,double time,std::uint64_t id,const QueueFeatures& q){out<<time<<','<<id<<','<<q.category<<','<<queueCategoryName(q.category)<<','<<q.metres<<','<<q.vehicles<<','<<q.cameraLimit<<','<<q.phase<<','<<q.phaseAge<<','<<q.redAge<<','<<q.countdown<<','<<q.wait.count<<','<<q.wait.minimum<<','<<q.wait.maximum<<','<<q.wait.median<<','<<q.wait.mean<<','<<q.density<<','<<q.tgCountdown<<','<<q.visibleVehicles<<','<<q.flowRate<<'\n';}
-void array(std::ostream& out,const TrainingSnapshot& snapshot,bool practical=false){auto values=practical?classificationFeatures(snapshot):trainingFeatures(snapshot);out<<'[';for(std::size_t i=0;i<values.size();++i){if(i)out<<',';out<<values[i];}out<<']';}
+void array(std::ostream& out,const TrainingSnapshot& snapshot,bool practical=false,const std::vector<SignalRegion>& cameras={}){auto values=!cameras.empty()?cameraClassificationFeatures(snapshot,cameras):practical?classificationFeatures(snapshot):trainingFeatures(snapshot);out<<'[';for(std::size_t i=0;i<values.size();++i){if(i)out<<',';out<<values[i];}out<<']';}
 }
 const char* queueCategoryName(int category){static const char* names[]{"none","short","moderate","long"};return names[std::clamp(category,0,3)];}
+std::array<VehicleProfile,vehicleKindCount> trainingSpeedProfiles(const std::array<VehicleProfile,vehicleKindCount>& base,double factor){
+    if(!std::isfinite(factor) || factor<=0)throw std::invalid_argument("Speed factor must be positive and finite");
+    auto profiles=base;for(auto& p:profiles){
+        p.motion.speedMean*=factor;p.motion.speedStdDev*=factor;
+        if(!std::isfinite(p.motion.speedMean) || !std::isfinite(p.motion.speedStdDev) || p.motion.speedMean<.05 || p.motion.speedMean>50 || p.motion.speedStdDev<0 || p.motion.speedStdDev>50)
+            throw std::invalid_argument("Scaled speed means must stay in 0.05-50 m/s and standard deviations in 0-50 m/s");
+    }return profiles;
+}
 std::vector<double> trainingFeatures(const TrainingSnapshot& snapshot){std::vector<double> result(trainingFeatureCount*snapshot.groups.size());for(std::size_t group=0;group<snapshot.groups.size();++group){const auto& q=snapshot.groups[group];std::array<double,trainingFeatureCount> values{static_cast<double>(q.category),q.metres,static_cast<double>(q.vehicles),q.cameraLimit?1.:0.,static_cast<double>(q.phase),q.phaseAge,q.redAge,q.countdown,static_cast<double>(q.wait.count),q.wait.minimum,q.wait.maximum,q.wait.median,q.wait.mean,q.density};std::copy(values.begin(),values.end(),result.begin()+group*trainingFeatureCount);}return result;}
 std::vector<double> practicalFeatures(const TrainingSnapshot& snapshot){
     std::vector<double> result;result.reserve(practicalFeatureCount*snapshot.groups.size());
@@ -28,6 +36,12 @@ std::vector<double> practicalFeatures(const TrainingSnapshot& snapshot){
 std::vector<double> classificationFeatures(const TrainingSnapshot& snapshot){
     std::vector<double> result;result.reserve(classificationFeatureCount*snapshot.groups.size());
     for(const auto& q:snapshot.groups)result.insert(result.end(),{static_cast<double>(q.category),static_cast<double>(q.phase),q.phaseAge,q.countdown,q.tgCountdown});
+    return result;
+}
+std::vector<double> cameraClassificationFeatures(const TrainingSnapshot& snapshot,const std::vector<SignalRegion>& cameras){
+    std::vector<double> result;result.reserve(cameras.size()+4*snapshot.groups.size());
+    for(const auto& camera:cameras){auto found=snapshot.lights.find(camera.lightId);if(found==snapshot.lights.end())throw std::invalid_argument("A configured camera is missing from the observation");result.push_back(found->second.category);}
+    for(const auto& q:snapshot.groups)result.insert(result.end(),{static_cast<double>(q.phase),q.phaseAge,q.countdown,q.tgCountdown});
     return result;
 }
 void configureTrainingCameras(std::vector<TrafficLight>& lights,std::vector<SignalRegion>& regions,const QueueConfig& queue,bool classification){
@@ -104,13 +118,15 @@ void SignalWaitTracker::update(const std::vector<TrafficLight>& lights,const std
     }
     snapshot_.observedDelayByGroup=observedDelayByGroup_;snapshot_.totalWait=totalWait_;snapshot_.totalWaitByGroup=waitByGroup_;
 }
-void HoldSignalController::begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double maxRed,double tr,double yellow,double minGreen,double tg){
+void HoldSignalController::begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double maxRed,double tr,double yellow,double minGreen,double tg,GroupOrder order){
+    if(order!=GroupOrder::Free && order!=GroupOrder::Fixed)throw std::invalid_argument("Unknown group order");
     if(active_ || !std::isfinite(now) || now<0 || !std::isfinite(maxRed) || !std::isfinite(tr) || !std::isfinite(yellow) || !std::isfinite(minGreen) || !std::isfinite(tg) || tg<0 || tg>120 || minGreen<0 || minGreen>120 || maxRed<0 || (maxRed>0 && maxRed<tr+minGreen) || tr<.1 || yellow<.1 || maxRed>3600 || tr>120 || yellow>30)throw std::invalid_argument("Use maximum red 0 to disable it, or allow Tr plus minimum green; use Tg 0-120 s and positive Tr/yellow");
     if(lights.empty())throw std::invalid_argument("Assign at least one light to a training group");int groupCount=signalGroupCount(regions);std::vector<bool> groups(groupCount);
     for(const auto& light:lights){auto region=std::find_if(regions.begin(),regions.end(),[&](auto& value){return value.lightId==light.id;});if(!light.enabled || region==regions.end() || region->group<0 || region->group>=groupCount)throw std::invalid_argument("Enable and assign every signal to a group");groups[region->group]=true;}groups_.clear();for(int g=0;g<groupCount;++g)if(groups[g])groups_.push_back(g);
-    original_=lights;regions_=regions;maxRed_=maxRed;tr_=tr;yellow_=yellow;minGreen_=minGreen;tg_=tg;switches_=0;stage_=3;current_=target_=groups_.front();requested_=-1;stageStart_=greenStart_=lastNow_=now;redSince_.assign(groupCount,now+yellow);deadline_.assign(groupCount,-1);active_=true;forced_=false;paint(lights,now);
+    order_=order;original_=lights;regions_=regions;maxRed_=maxRed;tr_=tr;yellow_=yellow;minGreen_=minGreen;tg_=tg;switches_=0;stage_=3;current_=target_=groups_.front();requested_=-1;stageStart_=greenStart_=lastNow_=now;redSince_.assign(groupCount,now+yellow);deadline_.assign(groupCount,-1);active_=true;forced_=false;paint(lights,now);
 }
-void HoldSignalController::request(int group){if(group< -1 || (group>=0 && std::find(groups_.begin(),groups_.end(),group)==groups_.end()))throw std::invalid_argument("Request an occupied group, or -1 to hold");if(stage_==0)requested_=group;}
+int HoldSignalController::nextGroup() const {auto current=std::find(groups_.begin(),groups_.end(),current_);return current==groups_.end() || ++current==groups_.end()?groups_.front():*current;}
+void HoldSignalController::request(int group){if(group< -1 || (group>=0 && std::find(groups_.begin(),groups_.end(),group)==groups_.end()))throw std::invalid_argument("Request an occupied group, or -1 to hold");if(stage_==0)requested_=(order_==GroupOrder::Fixed && group>=0 && group!=nextGroup())?-1:group;}
 double HoldSignalController::countdown(int group,double now) const {return active_ && stage_==2 && group==target_?std::max(0.,stageStart_+tr_-now):-1;}
 double HoldSignalController::greenCountdown(int group,double now) const {return active_ && stage_==4 && group==current_?std::max(0.,stageStart_+tg_-now):-1;}
 bool HoldSignalController::decisionReady(double now) const {
@@ -129,7 +145,7 @@ void HoldSignalController::annotate(TrainingSnapshot& state,bool practical,bool 
             q.redAge=q.phase==0?q.phaseAge:0;
         }
         const bool voluntary=classification?(q.phase==0 && q.category>0):(!practical || q.visibleVehicles>0 || q.metres>0);
-        if(state.decisionReady && g!=current_ && std::find(groups_.begin(),groups_.end(),g)!=groups_.end() && voluntary)state.actionMask[g]=1;
+        if(state.decisionReady && g!=current_ && (order_==GroupOrder::Free || g==nextGroup()) && std::find(groups_.begin(),groups_.end(),g)!=groups_.end() && voluntary)state.actionMask[g]=1;
     }
     for(auto& [id,q]:state.lights){auto r=std::find_if(regions_.begin(),regions_.end(),[&](const auto& r){return r.lightId==id;});if(r!=regions_.end()){q.countdown=countdown(r->group,state.time);q.tgCountdown=greenCountdown(r->group,state.time);if(practical && q.phase==state.groups[r->group].phase){q.phaseAge=state.groups[r->group].phaseAge;q.redAge=state.groups[r->group].redAge;}}}
 }
@@ -149,7 +165,7 @@ bool HoldSignalController::update(std::vector<TrafficLight>& lights,double now){
     // boundary may lengthen yellow/clearance, but must never shorten Tr.
     if((stage_==1 || stage_==3) && now+1e-9>=stageStart_+yellow_){stageStart_=now;if(stage_==1)redSince_[current_]=now;else std::fill(redSince_.begin(),redSince_.end(),now);stage_=2;changed=true;}
     if(stage_==2 && now+1e-9>=stageStart_+tr_){stageStart_=now;stage_=0;current_=target_;greenStart_=now;redSince_[current_]=-1;deadline_[current_]=-1;requested_=-1;forced_=false;changed=true;}
-    if(stage_==0){int oldest=-1;for(int g:groups_)if(g!=current_){if(redSince_[g]<0)redSince_[g]=greenStart_;if(oldest<0 || redSince_[g]<redSince_[oldest])oldest=g;}bool expired=maxRed_>0 && oldest>=0 && now-redSince_[oldest]+1e-9>=maxRed_;bool request=requested_>=0 && requested_!=current_ && now-greenStart_+1e-9>=minGreen_;if((expired || request) && now-greenStart_+1e-9>=minGreen_){target_=expired?oldest:requested_;stage_=tg_>0?4:1;stageStart_=now;forced_=expired;requested_=-1;++switches_;changed=true;}}
+    if(stage_==0){int oldest=-1;for(int g:groups_)if(g!=current_){if(redSince_[g]<0)redSince_[g]=greenStart_;if(oldest<0 || redSince_[g]<redSince_[oldest])oldest=g;}bool expired=maxRed_>0 && oldest>=0 && now-redSince_[oldest]+1e-9>=maxRed_;bool request=requested_>=0 && requested_!=current_ && now-greenStart_+1e-9>=minGreen_;if((expired || request) && now-greenStart_+1e-9>=minGreen_){target_=order_==GroupOrder::Fixed?nextGroup():expired?oldest:requested_;stage_=tg_>0?4:1;stageStart_=now;forced_=expired;requested_=-1;++switches_;changed=true;}}
     // Re-anchor constant held phases; no automatic fixed-cycle release is allowed.
     paint(lights,now);return changed;
 }
@@ -165,12 +181,34 @@ void TrainingRecorder::open(const std::string& directory,std::uint32_t seed,cons
     if(!std::isfinite(options.tg) || options.tg<0 || options.tg>120 || !std::isfinite(options.switchPenalty) || options.switchPenalty<0 || !std::isfinite(options.decisionInterval) || options.decisionInterval<=0)throw std::invalid_argument("Invalid training timing or switching penalty");options_=options;
     if(options.practical){std::vector<TrafficLight> lights;std::vector<SignalRegion> regions;configureTrainingCameras(lights,regions,queue);}
     if(groupCount<1 || groupCount>maximumSignalGroups)throw std::invalid_argument("Invalid training group count");groupCount_=groupCount;
+    if(options_.groupOrder!=GroupOrder::Free && options_.groupOrder!=GroupOrder::Fixed)throw std::invalid_argument("Unknown group order");
+    if(!options_.cameras.empty()){
+        if(!options_.practical || options_.cameras.size()>1024)throw std::invalid_argument("Separate cameras require classification mode and at most 1024 cameras");
+        std::sort(options_.cameras.begin(),options_.cameras.end(),[](const auto& a,const auto& b){return a.lightId<b.lightId;});
+        std::uint64_t previous=0;for(const auto& c:options_.cameras){if(c.lightId<=previous || c.group<0 || c.group>=groupCount_)throw std::invalid_argument("Invalid camera ID/group mapping");previous=c.lightId;}
+    }
+    if(options_.episode.maximumVehicles){
+        options_.episodes.validate();
+        if(!std::isfinite(options_.episode.speedFactor) || options_.episode.speedFactor<.1 || options_.episode.speedFactor>5 || options_.episode.maximumVehicles<1 || options_.episode.maximumVehicles>10000 || !options_.episode.index || options_.episode.seed!=seed ||
+           (options_.episodes.randomizeVehicleLimit && (options_.episode.maximumVehicles<options_.episodes.minimumVehicles || options_.episode.maximumVehicles>options_.episodes.maximumVehicles)))throw std::invalid_argument("Training episode metadata does not match its chosen seed/vehicle limit");
+    }
     close();auto path=std::filesystem::u8path(directory);if(std::filesystem::exists(path) && !std::filesystem::is_empty(path))throw std::invalid_argument("Training directory must be new or empty; existing data will not be overwritten");std::filesystem::create_directories(path);directory_=directory;seed_=seed;sessionId_=options.sessionId.empty()?path.filename().u8string():options.sessionId;if(sessionId_.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")!=std::string::npos)throw std::invalid_argument("Invalid training session ID");
     auto file=[&](std::ofstream& stream,const char* name){stream.exceptions(std::ios::badbit|std::ios::failbit);stream.open(path/name);stream<<std::setprecision(17);};
     file(groups_,"groups.csv");file(lights_,"lights.csv");file(waits_,"wait_episodes.csv");file(rates_,"spawn_rates.csv");file(spawns_,"spawn_attempts.csv");file(transitions_,"transitions.jsonl");
     const char* header="time_s,id,queue_code,queue_label,visible_queue_m,queued_vehicles,camera_limit,phase,phase_age_s,red_age_s,tr_remaining_s,wait_count,wait_min_s,wait_max_s,wait_median_s,wait_mean_s,density,tg_remaining_s,visible_vehicles,approach_flow_rate\n";groups_<<header;lights_<<header;waits_<<"episode,vehicle_id,signal_id,group,first_stop_s,end_s,cumulative_wait_s,stop_bursts,outcome\n";rates_<<"time_s,node_id,vehicles_per_s\n";spawns_<<"time_s,node_id,rate,inserted\n";
-    std::ofstream meta(path/"metadata.json");meta<<std::setprecision(17)<<"{\"schema\":"<<(options_.practical?5:groupCount_==2?2:3)<<",\"group_count\":"<<groupCount_<<",\"seed\":"<<seed<<",\"camera_range_m\":"<<queue.horizon<<",\"short_limit_m\":"<<queue.shortLimit<<",\"moderate_limit_m\":"<<queue.moderateLimit<<",\"stopped_speed_m_s\":"<<queue.stoppedSpeed<<",\"max_red_enabled\":"<<(maxRedEnabled_?"true":"false")<<",\"max_red_s\":"<<maxRed<<",\"Tr_s\":"<<tr<<",\"Tg_s\":"<<options_.tg<<",\"min_green_s\":"<<options_.minGreen<<",\"decision_interval_s\":"<<options_.decisionInterval<<",\"switch_penalty\":"<<options_.switchPenalty<<",\"yellow_s\":"<<yellow<<",\"extra_clearance_s\":"<<clearance<<",\"rate_min\":"<<demand.minimum<<",\"rate_max\":"<<demand.maximum<<",\"rate_change_min_s\":"<<demand.changeMin<<",\"rate_change_max_s\":"<<demand.changeMax<<",\"zero_rate_probability\":"<<demand.zeroProbability;
-    if(options_.practical)meta<<",\"voluntary_action_rule\":\"red_and_nonempty_queue\",\"observation_schema\":\"traffic_queue_class_v1\",\"features_per_group\":5,\"feature_names\":[\"queue_code\",\"phase\",\"phase_age_s\",\"tr_remaining_s\",\"tg_remaining_s\"]";
+    std::ofstream meta(path/"metadata.json");meta<<std::setprecision(17)<<"{\"schema\":"<<(!options_.cameras.empty()?6:options_.practical?5:groupCount_==2?2:3)<<",\"group_count\":"<<groupCount_<<",\"group_order\":\""<<groupOrderName(options_.groupOrder)<<"\",\"seed\":"<<seed<<",\"camera_range_m\":"<<queue.horizon<<",\"short_limit_m\":"<<queue.shortLimit<<",\"moderate_limit_m\":"<<queue.moderateLimit<<",\"stopped_speed_m_s\":"<<queue.stoppedSpeed<<",\"max_red_enabled\":"<<(maxRedEnabled_?"true":"false")<<",\"max_red_s\":"<<maxRed<<",\"Tr_s\":"<<tr<<",\"Tg_s\":"<<options_.tg<<",\"min_green_s\":"<<options_.minGreen<<",\"decision_interval_s\":"<<options_.decisionInterval<<",\"switch_penalty\":"<<options_.switchPenalty<<",\"yellow_s\":"<<yellow<<",\"extra_clearance_s\":"<<clearance<<",\"rate_min\":"<<demand.minimum<<",\"rate_max\":"<<demand.maximum<<",\"rate_change_min_s\":"<<demand.changeMin<<",\"rate_change_max_s\":"<<demand.changeMax<<",\"zero_rate_probability\":"<<demand.zeroProbability;
+    meta<<",\"speed_sampling\":\"clamped_gaussian\",\"speed_units\":\"m/s\"";
+    if(options_.episode.maximumVehicles)meta<<",\"max_vehicles\":"<<options_.episode.maximumVehicles<<",\"episode_index\":"<<options_.episode.index<<",\"episode_base_seed\":"<<options_.episodeBaseSeed
+        <<",\"episode_reset_interval_s\":"<<(options_.episodes.automaticReset?options_.episodes.duration:0.)<<",\"randomize_max_vehicles\":"<<(options_.episodes.randomizeVehicleLimit?"true":"false")
+        <<",\"max_vehicles_min\":"<<options_.episodes.minimumVehicles<<",\"max_vehicles_max\":"<<options_.episodes.maximumVehicles<<",\"randomize_seed\":"<<(options_.episodes.randomizeSeed?"true":"false")<<",\"speed_factor\":"<<options_.episode.speedFactor<<",\"randomize_speed_factor\":"<<(options_.episodes.randomizeSpeedFactor?"true":"false")
+        <<",\"speed_factor_min\":"<<options_.episodes.minimumSpeedFactor<<",\"speed_factor_max\":"<<options_.episodes.maximumSpeedFactor;
+    if(!options_.cameras.empty()){
+        meta<<",\"voluntary_action_rule\":\"red_and_any_camera_nonempty\",\"observation_schema\":\"traffic_queue_cameras_v1\",\"features_per_group\":4,\"camera_count\":"<<options_.cameras.size()<<",\"observation_size\":"<<options_.cameras.size()+4*groupCount_<<",\"camera_layout\":[";
+        for(std::size_t i=0;i<options_.cameras.size();++i){if(i)meta<<',';const auto& c=options_.cameras[i];meta<<"{\"signal_id\":"<<c.lightId<<",\"group\":"<<c.group<<'}';}
+        meta<<"],\"feature_names\":[";for(const auto& c:options_.cameras)meta<<"\"camera_"<<c.lightId<<"_queue_code\",";
+        for(int g=0;g<groupCount_;++g)for(const char* f:{"phase","phase_age_s","tr_remaining_s","tg_remaining_s"}){if(g || std::string(f)!="phase")meta<<',';meta<<"\"group_"<<g+1<<'_'<<f<<'"';}meta<<']';
+    }
+    else if(options_.practical)meta<<",\"voluntary_action_rule\":\"red_and_nonempty_queue\",\"observation_schema\":\"traffic_queue_class_v1\",\"features_per_group\":5,\"feature_names\":[\"queue_code\",\"phase\",\"phase_age_s\",\"tr_remaining_s\",\"tg_remaining_s\"]";
     else meta<<",\"observation_schema\":\"traffic_v2\",\"features_per_group\":14,\"feature_names\":[\"queue_code\",\"visible_queue_m\",\"queued_vehicles\",\"camera_limit\",\"phase\",\"phase_age_s\",\"red_age_s\",\"tr_remaining_s\",\"wait_count\",\"wait_min_s\",\"wait_max_s\",\"wait_median_s\",\"wait_mean_s\",\"density\"]";
     meta<<",\"session_id\":\""<<sessionId_<<"\",\"queue_codes\":{\"0\":\"none\",\"1\":\"short\",\"2\":\"moderate\",\"3\":\"long\"},\"hold_action\":"<<groupCount_<<",\"action_codes\":{";for(int g=0;g<groupCount_;++g){if(g)meta<<',';meta<<'"'<<g<<"\":\"request_group_"<<g+1<<'"';}meta<<",\""<<groupCount_<<"\":\"hold\"},\"action_rule\":\"group index requests green; group_count holds\",\"flow_window_s\":15,\"mandatory_timer_order\":[\"Tg\",\"yellow\",\"Tr\"],\"locked_action_rule\":\"hold_only\",\"reward\":\""<<(options_.practical?"negative camera stopped-vehicle seconds minus actual switch penalty":"negative incremental signal wait seconds")<<"\"}\n";
 }
@@ -194,11 +232,17 @@ void TrainingRecorder::transition(const TrainingSnapshot& state,int requested,co
     if(options_.practical && (state.actionMask.size()!=static_cast<std::size_t>(count+1) || next.actionMask.size()!=state.actionMask.size() || requested>=count || requested< -1 || !state.actionMask[requested<0?count:requested]))throw std::invalid_argument("Training action does not match its legal mask");
     if(agentActions.empty()){agentActions.assign(count,0);if(requested>=0)agentActions.at(requested)=1;}
     if(agentActions.size()!=state.groups.size())throw std::invalid_argument("Agent actions must match training groups");
-    transitions_<<"{\"session_id\":\""<<sessionId_<<"\",\"schema\":"<<(options_.practical?5:count==2?2:3)<<",\"group_count\":"<<count<<",\"features_per_group\":"<<(options_.practical?classificationFeatureCount:14)<<",\"seed\":"<<seed_<<",\"time\":"<<state.time<<",\"next_time\":"<<next.time<<",\"duration_s\":"<<next.time-state.time<<",\"observation\":";array(transitions_,state,options_.practical);
+    transitions_<<"{\"session_id\":\""<<sessionId_<<"\",\"schema\":"<<(!options_.cameras.empty()?6:options_.practical?5:count==2?2:3)<<",\"group_count\":"<<count<<",\"group_order\":\""<<groupOrderName(options_.groupOrder)<<"\",\"features_per_group\":"<<(!options_.cameras.empty()?4:options_.practical?classificationFeatureCount:14)<<",\"seed\":"<<seed_<<",\"time\":"<<state.time<<",\"next_time\":"<<next.time<<",\"duration_s\":"<<next.time-state.time<<",\"observation\":";array(transitions_,state,options_.practical,options_.cameras);
     if(options_.practical){auto codes=[&](const TrainingSnapshot& snapshot){transitions_<<'[';for(std::size_t g=0;g<snapshot.groups.size();++g){if(g)transitions_<<',';transitions_<<snapshot.groups[g].category;}transitions_<<']';};transitions_<<",\"queue_code\":";codes(state);transitions_<<",\"next_queue_code\":";codes(next);}
+    if(!options_.cameras.empty()){
+        transitions_<<",\"camera_count\":"<<options_.cameras.size();
+        auto codes=[&](const char* key,const TrainingSnapshot& snapshot){transitions_<<",\""<<key<<"\":[";for(std::size_t i=0;i<options_.cameras.size();++i){if(i)transitions_<<',';transitions_<<snapshot.lights.at(options_.cameras[i].lightId).category;}transitions_<<']';};
+        codes("camera_queue_code",state);codes("next_camera_queue_code",next);
+    }
+    if(options_.episode.maximumVehicles)transitions_<<",\"max_vehicles\":"<<options_.episode.maximumVehicles<<",\"episode_index\":"<<options_.episode.index<<",\"speed_factor\":"<<options_.episode.speedFactor;
     transitions_<<",\"action\":"<<(requested<0?count:requested)<<",\"agent_actions\":[";for(int g=0;g<count;++g){if(g)transitions_<<',';transitions_<<agentActions[g];}
     auto groupRewards=rewards(state,next);transitions_<<"],\"reward\":"<<reward(state,next)<<",\"rewards\":[";for(int g=0;g<count;++g){if(g)transitions_<<',';transitions_<<groupRewards[g];}
-    transitions_<<"],\"next_observation\":";array(transitions_,next,options_.practical);
+    transitions_<<"],\"next_observation\":";array(transitions_,next,options_.practical,options_.cameras);
     auto mask=[&](const std::vector<int>& values){transitions_<<'[';for(std::size_t i=0;i<values.size();++i){if(i)transitions_<<',';transitions_<<values[i];}transitions_<<']';};
     transitions_<<",\"action_mask\":";mask(state.actionMask);transitions_<<",\"next_action_mask\":";mask(next.actionMask);
     transitions_<<",\"observed_delay_delta_s\":"<<next.observedDelay-state.observedDelay<<",\"switches_during_transition\":"<<next.switches-state.switches<<",\"decision\":"<<(state.decisionReady?"true":"false")<<",\"terminated\":false,\"truncated\":"<<(done?"true":"false")<<",\"done\":"<<(done?"true":"false")<<",\"max_red_enabled\":"<<(maxRedEnabled_?"true":"false")<<",\"forced_switch\":"<<(forced?"true":"false")<<"}\n";

@@ -26,6 +26,7 @@ void SimulationView::stopPolicy(){
     policyHoldEnabled_=false;
 }
 void SimulationView::applyPolicyMetadata(const PolicyReply& c,bool includeTg,bool includeCamera){
+    trainingGroupOrder_=c.groupOrder;
     if(includeTg && (c.timingMask&1))trainingTg_=c.tg;
     if(c.timingMask&2)trainingMinGreen_=c.minGreen;
     if(c.timingMask&4)trainingTr_=c.tr;
@@ -39,6 +40,12 @@ void SimulationView::applyPolicyMetadata(const PolicyReply& c,bool includeTg,boo
 }
 void SimulationView::enableLoadedPolicy(){
     if(!policyRuntime_.loaded() || policyRuntime_.busy())throw std::runtime_error("Load a policy and wait for its worker before enabling control");
+    const auto& cameras=policyRuntime_.contract().cameras;
+    if(!cameras.empty()){
+        if(cameras.size()!=policyRegions_.size())throw std::runtime_error("Camera count differs from the loaded model's training layout");
+        for(const auto& camera:cameras){auto found=std::find_if(policyRegions_.begin(),policyRegions_.end(),[&](const auto& r){return r.lightId==camera.lightId;});if(found==policyRegions_.end() || found->group!=camera.group)throw std::runtime_error("Camera IDs/groups differ from the loaded model; match the recorded camera layout before enabling control");}
+    }
+    if(policyRuntime_.groupedSchema() && trainingGroupOrder_!=policyRuntime_.contract().groupOrder)throw std::runtime_error("Group selection order differs from the loaded policy; select the order used for training or load matching weights");
     if(policyRuntime_.groupedSchema() && !policyKeepConfiguration_){
         auto settings=policyRuntime_.contract();
         settings.timingMask&=~16; // Keep the user's maximum-red toggle/value after loading.
@@ -46,7 +53,7 @@ void SimulationView::enableLoadedPolicy(){
     }
     if(policyRuntime_.classificationSchema() && !(std::isfinite(queueConfig_.horizon) && std::isfinite(queueConfig_.shortLimit) && std::isfinite(queueConfig_.moderateLimit) && 0<queueConfig_.shortLimit && queueConfig_.shortLimit<queueConfig_.moderateLimit && queueConfig_.moderateLimit<queueConfig_.horizon))throw std::runtime_error("Camera calibration needs 0 < short cutoff < moderate cutoff < range");
     if(policyRuntime_.trainingSchema()){
-        holdTiming_.begin(lights_,policyRegions_,simulation_.seconds(),trainingMaxRedSeconds(),trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_);policyHoldEnabled_=true;updateTraining();
+        holdTiming_.begin(lights_,policyRegions_,simulation_.seconds(),trainingMaxRedSeconds(),trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_,trainingGroupOrder_);policyHoldEnabled_=true;updateTraining();
     }else policyTiming_.begin(lights_,policyRegions_,simulation_.seconds(),policyYellow_,policyClearance_,trainingTg_);
     simulation_.setTrafficLights(lights_);++policyEpoch_;policyNextDecision_=simulation_.seconds();policyStatus_="Policy enabled. Press Play to advance the simulation.";
 }
@@ -164,6 +171,12 @@ void SimulationView::policyPanel(){
         ImGui::EndDisabled();ImGui::Checkbox("Show observation areas on map",&policyShowRegions_);
         if(ImGui::TreeNode("How density is measured")){ImGui::TextWrapped("Density is occupied vehicle footprint area / observation rectangle area. Only OUT traffic is counted; each group's density is weighted by its observation areas.");ImGui::TreePop();}
     }
+    if(!policyRuntime_.contract().cameras.empty()){
+        ImGui::SeparatorText("Individual camera classifications");auto state=trainingSnapshot();
+        ImGui::Text("Model inputs: %zu camera classes + %zu group timer/state values",policyRuntime_.contract().cameras.size(),state.groups.size()*4);
+        for(const auto& camera:policyRuntime_.contract().cameras){auto q=state.lights.find(camera.lightId);ImGui::Text("Group %d / Camera %llu: %s",camera.group+1,static_cast<unsigned long long>(camera.lightId),q==state.lights.end()?"UNAVAILABLE":queueCategoryName(q->second.category));}
+    }
+    if(policyRuntime_.groupedSchema())ImGui::Text("Group selection order: %s",groupOrderName(policyRuntime_.contract().groupOrder));
     ImGui::SeparatorText("Agent observations");
     for(int group=0;group<2;++group){ImGui::Text("Group %d: %.2f%%",group+1,policyObservation_.density[group]*100);ImGui::ProgressBar(static_cast<float>(policyObservation_.density[group]),ImVec2(-1,0));}
     ImGui::BeginDisabled(policyTiming_.active());

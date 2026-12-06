@@ -12,6 +12,12 @@ def cell(kind, name, source):
     return result
 
 
+def embedded_helpers():
+    helpers=(ROOT/"scripts/classification_notebook.py").read_text(encoding="utf-8")
+    helpers="\n".join(line for line in helpers.splitlines() if not line.startswith("from camera_observations import "))+"\n"
+    return (ROOT/"scripts/camera_observations.py").read_text(encoding="utf-8")+"\n"+helpers
+
+
 def main():
     cells = [cell("markdown", "guide", """
 # Classification-only traffic policy training
@@ -25,6 +31,9 @@ Stage 1 excludes forced-switch outcomes, preserves legal masks and original acti
 and uses `gamma ** duration_s`. It validates complete episodes before filtering and
 splits by simulation seed. Collect at least two seeds (three or more for a separate
 test set). Mixed timer/camera contracts are rejected instead of silently combined.
+Group selection order comes from `group_order`: `free` allows any queued red group;
+`fixed` allows only the next assigned group in numeric cyclic order. Both retain
+hold and all mandatory timers. Older data defaults to free; keep orders in separate datasets/models.
 Maximum-red enforcement comes from `max_red_enabled` / `max_red_s` in the dataset:
 `false` / `0` disables deadline switching. The other safety timers still apply.
 
@@ -58,7 +67,7 @@ missing = [name for name in ('numpy', 'torch', 'matplotlib', 'onnx', 'onnxruntim
            if importlib.util.find_spec(name) is None]
 if missing:
     subprocess.check_call([sys.executable, '-m', 'pip', 'install', *missing])
-"""), cell("code", "helpers", (ROOT/"scripts/classification_notebook.py").read_text(encoding="utf-8")),
+"""), cell("code", "helpers", embedded_helpers()),
     cell("code", "configuration", """
 #@title 3. Configuration
 ROOT_DIR = "/content/drive/MyDrive/shared training folder/Reinforcement learning/dataset5" #@param {type:"string"}
@@ -70,6 +79,27 @@ CQL_ALPHA = 0.12 #@param {type:"number"}
 ONLINE_STEPS = 0 #@param {type:"integer"}
 ONLINE_DURATION = 600.0 #@param {type:"number"}
 # ONLINE_DURATION is simulated seconds per live episode, not total training time.
+# Randomize traffic conditions at each live episode/reset.
+ONLINE_RANDOMIZE_MAX_VEHICLES = True #@param {type:"boolean"}
+ONLINE_MIN_VEHICLES = 50 #@param {type:"integer"}
+ONLINE_MAX_VEHICLES = 500 #@param {type:"integer"}
+ONLINE_RANDOMIZE_SEED = True #@param {type:"boolean"}
+ONLINE_SIMULATION_SEED = 42 #@param {type:"integer"}
+# Spawn-rate bounds are vehicles/second per spawn node.
+ONLINE_MIN_RATE = 0.02 #@param {type:"number"}
+ONLINE_MAX_RATE = 1.5 #@param {type:"number"}
+ONLINE_RATE_CHANGE_MIN = 10.0 #@param {type:"number"}
+ONLINE_RATE_CHANGE_MAX = 40.0 #@param {type:"number"}
+ONLINE_ZERO_PROBABILITY = 0.15 #@param {type:"number"}
+# Desired speeds in m/s, in this order: Bike, Motorbike, Car, Truck, Bus.
+# Divide km/h by 3.6 to get m/s. Std dev 0 gives a constant desired speed.
+ONLINE_SPEED_MEANS_M_S = "4,7,6,4.5,4.5" #@param {type:"string"}
+ONLINE_SPEED_STDDEVS_M_S = "0.6,1,1,0.7,0.7" #@param {type:"string"}
+ONLINE_RANDOMIZE_SPEED = False #@param {type:"boolean"}
+ONLINE_SPEED_FACTOR_MIN = 0.8 #@param {type:"number"}
+ONLINE_SPEED_FACTOR_MAX = 1.2 #@param {type:"number"}
+# 0 keeps map road limits; a positive value overrides all live roads in m/s.
+ONLINE_ROAD_SPEED_LIMIT_M_S = 0.0 #@param {type:"number"}
 # Optional live Stage 2: local project + built runner and matching scenario.
 PROJECT_ROOT = "" #@param {type:"string"}
 LIVE_MAP = "" #@param {type:"string"}
@@ -80,7 +110,17 @@ LIVE_GROUPS = "" #@param {type:"string"}
 cfg = TrainConfig(root_dir=ROOT_DIR, output_dir=OUTPUT_DIR, seed=SEED,
                   cql_epochs=CQL_EPOCHS, cql_batch_size=CQL_BATCH_SIZE, cql_alpha=CQL_ALPHA,
                   online_steps=ONLINE_STEPS, online_duration=ONLINE_DURATION, project_root=PROJECT_ROOT,
-                  live_map=LIVE_MAP, live_nodes=LIVE_NODES, live_signals=LIVE_SIGNALS, live_groups=LIVE_GROUPS)
+                  live_map=LIVE_MAP, live_nodes=LIVE_NODES, live_signals=LIVE_SIGNALS, live_groups=LIVE_GROUPS,
+                  online_randomize_max_vehicles=ONLINE_RANDOMIZE_MAX_VEHICLES,
+                  online_min_vehicles=ONLINE_MIN_VEHICLES, online_max_vehicles=ONLINE_MAX_VEHICLES,
+                  online_randomize_seed=ONLINE_RANDOMIZE_SEED, online_seed=ONLINE_SIMULATION_SEED,
+                  online_min_rate=ONLINE_MIN_RATE, online_max_rate=ONLINE_MAX_RATE,
+                  online_rate_change_min=ONLINE_RATE_CHANGE_MIN, online_rate_change_max=ONLINE_RATE_CHANGE_MAX,
+                  online_zero_probability=ONLINE_ZERO_PROBABILITY,
+                  online_speed_means=ONLINE_SPEED_MEANS_M_S, online_speed_stds=ONLINE_SPEED_STDDEVS_M_S,
+                  online_randomize_speed=ONLINE_RANDOMIZE_SPEED,
+                  online_speed_factor_min=ONLINE_SPEED_FACTOR_MIN, online_speed_factor_max=ONLINE_SPEED_FACTOR_MAX,
+                  online_road_speed_limit=ONLINE_ROAD_SPEED_LIMIT_M_S)
 if not math.isfinite(cfg.online_duration) or cfg.online_duration <= 0:
     raise ValueError('ONLINE_DURATION must be positive simulated seconds per episode')
 set_seed(cfg.seed)
@@ -94,12 +134,12 @@ data = load_schema5_dataset(cfg.root_dir)
 profiles = data['meta']
 splits = split_dataset(data, cfg.seed)
 cfg.group_count = profiles['group_count']
-cfg.obs_dim, cfg.act_dim = cfg.group_count*5, cfg.group_count+1
+cfg.obs_dim, cfg.act_dim = len(data['rows'][0]['observation']), cfg.group_count+1
 print('Groups / inputs / actions:', cfg.group_count, cfg.obs_dim, cfg.act_dim)
 print('Exact training camera/timers:', json.dumps({k: profiles[k] for k in PROFILE_KEYS}, indent=2))
 """), cell("code", "network", """
 #@title 5. Build dynamic-width dueling Q network with hard safety masks
-q_net = TrafficQNetwork(cfg.group_count, cfg.hidden_dims, profiles['min_green_s']).to(device)
+q_net = TrafficQNetwork(cfg.group_count, cfg.hidden_dims, profiles['min_green_s'], profiles['group_order'], profiles.get('camera_layout')).to(device)
 print(q_net)
 """), cell("code", "training", """
 #@title 6. Offline CQL, then optional live C++ Double-DQN

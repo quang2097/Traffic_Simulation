@@ -1,6 +1,6 @@
 # Practical RL signal control and Tg
 
-New app and batch recordings default to **schema 5 / `traffic_queue_class_v1`**.
+New app recordings default to **schema 6 / `traffic_queue_cameras_v1`**, retaining every camera queue class. Use `--observation-schema cameras` for equivalent headless recording. [Separate camera inputs and migration](TRAINING_DATA.md#separate-camera-classifications). The schema-5 group-summary workflow below remains supported.
 Use `build/traffic_classification.exe`, **Training data**, or the commands below.
 The old 14-feature format and existing weights remain available explicitly.
 
@@ -218,6 +218,8 @@ comparing parsed contents against canonical files, ignoring only `session_id`.
 `--quarantine-duplicates` moves proven copies into `.duplicate-archive` under the
 dataset, retaining a recoverable copy. Canonical combined/per-run files and
 nonidentical files are preserved. The trainer does not recursively merge copies.
+
+Live episodes now randomize their vehicle cap and traffic seed by default. Configure `--online-min-vehicles` / `--online-max-vehicles`, `--online-seed`, `--online-min-rate` / `--online-max-rate`, `--online-rate-change-min` / `--online-rate-change-max`, and `--online-zero-probability`. Use `--no-online-randomize-max-vehicles` or `--no-online-randomize-seed` for fixed settings. The notebook exposes equivalent controls in Title 3. Actual settings are logged per reset; see [live DDQN episode controls](RL_CONTROLLER.md#randomized-live-ddqn-episodes).
 
 For optional online fine-tuning, add `--online-steps 5000 --map ... --nodes ...
 --signals ... --camera-groups 0,1,2,3` to the training command. This uses the actual

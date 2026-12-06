@@ -14,10 +14,11 @@ import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
+from camera_observations import CAMERA_SCHEMA, validate_camera_layout, camera_feature_names, camera_group_observation
 
 FEATURE_NAMES = ["queue_code", "phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s"]
 PROFILE_KEYS = ("Tg_s", "yellow_s", "Tr_s", "min_green_s", "max_red_s", "max_red_enabled", "decision_interval_s",
-                "camera_range_m", "short_limit_m", "moderate_limit_m", "switch_penalty")
+                "camera_range_m", "short_limit_m", "moderate_limit_m", "switch_penalty", "group_order")
 
 
 @dataclass
@@ -47,6 +48,80 @@ class TrainConfig:
     live_groups: str = ""
     online_duration: float = 600.
     online_max_vehicles: int = 500
+    online_randomize_max_vehicles: bool = True
+    online_min_vehicles: int = 1
+    online_randomize_seed: bool = True
+    online_seed: int = 42
+    online_min_rate: float = .02
+    online_max_rate: float = 1.5
+    online_rate_change_min: float = 10.
+    online_rate_change_max: float = 40.
+    online_zero_probability: float = .15
+    online_speed_means: tuple = (4.,7.,6.,4.5,4.5)
+    online_speed_stds: tuple = (.6,1.,1.,.7,.7)
+    online_randomize_speed: bool = False
+    online_speed_factor_min: float = .8
+    online_speed_factor_max: float = 1.2
+    online_road_speed_limit: float = 0.  # 0 preserves the authored road limits.
+
+
+class LiveEpisodeSampler:
+    """Independent, reproducible traffic settings for each live episode."""
+    def __init__(self,cfg,offline_seeds=(),reserved_seeds=()):
+        self.cfg=cfg
+        for name in ('online_randomize_max_vehicles','online_randomize_seed','online_randomize_speed'):
+            if type(getattr(cfg,name)) is not bool:raise ValueError(f'{name} must be boolean')
+        if (type(cfg.online_min_vehicles) is not int or type(cfg.online_max_vehicles) is not int or
+            not 1 <= cfg.online_min_vehicles <= cfg.online_max_vehicles <= 10000):
+            raise ValueError('Live vehicle limits require 1 <= minimum <= maximum <= 10000')
+        if type(cfg.online_seed) is not int or not 0 <= cfg.online_seed <= 2**31-1:
+            raise ValueError('Live starting seed must be an integer in 0..2147483647')
+        for name in ('online_duration','online_min_rate','online_max_rate','online_rate_change_min','online_rate_change_max','online_zero_probability'):
+            value=getattr(cfg,name)
+            if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):raise ValueError(f'Invalid {name}')
+        if not .1 <= cfg.online_duration <= 86400:raise ValueError('Live duration must be 0.1..86400 simulated seconds')
+        if not 0 <= cfg.online_min_rate <= cfg.online_max_rate <= 100 or cfg.online_max_rate <= 0:
+            raise ValueError('Live spawn rates require 0 <= minimum <= maximum <= 100, with maximum > 0')
+        if not .1 <= cfg.online_rate_change_min <= cfg.online_rate_change_max <= 86400 or not 0 <= cfg.online_zero_probability <= 1:
+            raise ValueError('Invalid live spawn-rate intervals/quiet probability')
+        def speeds(value,name):
+            if isinstance(value,str):
+                try:value=tuple(float(x.strip()) for x in value.split(','))
+                except ValueError:raise ValueError(f'{name} needs five comma-separated speeds in m/s')
+            if not isinstance(value,(tuple,list)) or len(value)!=5 or any(isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) for x in value):
+                raise ValueError(f'{name} needs five finite values: Bike, Motorbike, Car, Truck, Bus')
+            return tuple(value)
+        self.speed_means=speeds(cfg.online_speed_means,'Speed means')
+        self.speed_stds=speeds(cfg.online_speed_stds,'Speed standard deviations')
+        lo,hi=cfg.online_speed_factor_min,cfg.online_speed_factor_max
+        if any(isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) for x in (lo,hi,cfg.online_road_speed_limit)) or not .1<=lo<=hi<=5:
+            raise ValueError('Speed factors require 0.1 <= minimum <= maximum <= 5')
+        if cfg.online_road_speed_limit!=0 and not .1<=cfg.online_road_speed_limit<=50:
+            raise ValueError('Road speed override must be 0 or 0.1-50 m/s')
+        factors=(lo,hi,1.) if cfg.online_randomize_speed else (1.,)
+        if any(not .05<=mean*factor<=50 for mean in self.speed_means for factor in factors) or any(not 0<=sd*factor<=50 for sd in self.speed_stds for factor in factors):
+            raise ValueError('Effective speed means must be 0.05-50 m/s and standard deviations 0-50 m/s')
+        self.used=set(offline_seeds)|{cfg.online_seed}
+        if not cfg.online_randomize_seed and cfg.online_seed in set(reserved_seeds):
+            raise ValueError('Live seed overlaps a validation/test seed; choose another seed or enable randomization')
+        self.rng=np.random.default_rng(cfg.online_seed)
+
+    def next(self):
+        cfg=self.cfg
+        limit=int(self.rng.integers(cfg.online_min_vehicles,cfg.online_max_vehicles+1)) if cfg.online_randomize_max_vehicles else cfg.online_max_vehicles
+        seed=cfg.online_seed
+        if cfg.online_randomize_seed:
+            seed=int(self.rng.integers(0,2**31))
+            while seed in self.used:seed=int(self.rng.integers(0,2**31))
+            self.used.add(seed)
+        factor=float(self.rng.uniform(cfg.online_speed_factor_min,cfg.online_speed_factor_max)) if cfg.online_randomize_speed else 1.
+        choice=dict(seed=seed,max_vehicles=limit,duration=cfg.online_duration,
+                    min_rate=cfg.online_min_rate,max_rate=cfg.online_max_rate,
+                    rate_change_min=cfg.online_rate_change_min,rate_change_max=cfg.online_rate_change_max,
+                    zero_probability=cfg.online_zero_probability,speed_factor=factor,road_speed_limit=cfg.online_road_speed_limit)
+        choice.update({f'speed_mean_{i}':x for i,x in enumerate(self.speed_means)})
+        choice.update({f'speed_std_{i}':x for i,x in enumerate(self.speed_stds)})
+        return choice
 
 
 def set_seed(seed):
@@ -59,15 +134,26 @@ def set_seed(seed):
     torch.backends.cudnn.deterministic = True
 
 
-def hard_mask(observation, minimum):
-    g = np.asarray(observation).reshape(-1, 5)
+def hard_mask(observation, minimum, group_order="free", camera_layout=None, group_count=None):
+    g = camera_group_observation(np.asarray(observation).reshape(-1),group_count,camera_layout) if camera_layout else np.asarray(observation).reshape(-1, 5)
     green = g[:, 1] == 2
     locked = np.any((g[:, 1] == 1) | (g[:, 3] >= 0) | (g[:, 4] >= 0))
     ready = green.sum() == 1 and np.all(~green | (g[:, 2]+1e-6 >= minimum)) and not locked
-    return np.r_[ready & (g[:, 1] == 0) & (g[:, 0] > 0), True]
+    requests = ready & (g[:, 1] == 0) & (g[:, 0] > 0)
+    if group_order not in ("free", "fixed"):
+        raise ValueError("group_order must be free or fixed")
+    if group_order == "fixed" and ready:
+        current = int(np.flatnonzero(green)[0])
+        active = np.flatnonzero(g[:, 1] >= 0)
+        after = active[active > current]
+        target = int(after[0] if len(after) else active[0])
+        requests &= np.arange(len(g)) == target
+    return np.r_[requests, True]
 
 
 def validate_profile(meta):
+    if meta.setdefault("group_order", "free") not in ("free", "fixed"):
+        raise ValueError("group_order must be free or fixed")
     limits = {"Tg_s": (0,120), "yellow_s": (.1,30), "Tr_s": (.1,120),
               "min_green_s": (0,120), "max_red_s": (0,3600), "decision_interval_s": (.1,60),
               "camera_range_m": (5,2000), "short_limit_m": (0,2000),
@@ -98,8 +184,9 @@ def load_schema5_dataset(data_dir):
                 if not line.strip():
                     continue
                 row = json.loads(line)
-                if row.get("schema") != 5 or row.get("features_per_group") != 5:
-                    raise ValueError(f"{path}:{line_number}: expected schema 5 / five features per group")
+                separate = row.get("schema") == 6
+                if row.get("schema") not in (5,6) or row.get("features_per_group") != (4 if separate else 5):
+                    raise ValueError(f"{path}:{line_number}: expected schema 5 group classes or schema 6 separate cameras")
                 sid, groups = row.get("session_id"), row.get("group_count")
                 if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", sid):
                     raise ValueError("Every transition needs its original indexed session_id")
@@ -112,12 +199,18 @@ def load_schema5_dataset(data_dir):
                         raise ValueError(f"Missing metadata.json for session {sid}; copy the indexed session folders too")
                     meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
                     validate_profile(meta)
-                    if meta.get("group_count") != groups or meta.get("seed") != row["seed"] or meta.get("feature_names") != FEATURE_NAMES or meta.get("observation_schema") != "traffic_queue_class_v1":
+                    camera_layout = validate_camera_layout(meta.get('camera_layout'),groups) if separate else []
+                    names = camera_feature_names(camera_layout,groups) if separate else FEATURE_NAMES
+                    if meta.get("schema") != row['schema'] or meta.get("group_count") != groups or meta.get("seed") != row["seed"] or meta.get("feature_names") != names or meta.get("observation_schema") != (CAMERA_SCHEMA if separate else "traffic_queue_class_v1"):
                         raise ValueError(f"Metadata/feature order mismatch for {sid}")
                     current = {key: meta[key] for key in PROFILE_KEYS}
                     current["group_count"] = groups
+                    current['camera_layout'] = camera_layout
+                    current['observation_schema'] = meta['observation_schema']
+                    if separate and (meta.get('camera_count') != len(camera_layout) or meta.get('observation_size') != len(camera_layout)+4*groups):
+                        raise ValueError("Metadata camera count/observation width differs from its layout")
                     if signature is not None and current != signature:
-                        raise ValueError("Mixed camera, timer, group-count or reward settings; train separate models")
+                        raise ValueError("Mixed camera, timer, group-order, group-count or reward settings; train separate models")
                     signature = current
                     # If camera snapshots accompany the data, verify their physical ROI.
                     camera = [meta[k] for k in ("camera_range_m", "short_limit_m", "moderate_limit_m")]
@@ -127,6 +220,8 @@ def load_schema5_dataset(data_dir):
                             layout = list(csv.DictReader(cameras))
                         if not layout or any(not math.isclose(float(r["camera_range_m"]), camera[0]) for r in layout):
                             raise ValueError("camera_groups.csv and metadata camera ranges disagree")
+                        if separate and sorted((int(r['signal_id']),int(r['group'])) for r in layout) != [(c['signal_id'],c['group']) for c in camera_layout]:
+                            raise ValueError("Camera CSV mapping differs from observation order/groups")
                     for name in ("map.png.signals", "network.nodes.signals"):
                         source = meta_path.parent/name
                         if source.is_file():
@@ -135,6 +230,13 @@ def load_schema5_dataset(data_dir):
                                 raise ValueError(f"{name} and metadata camera calibration disagree")
                     metas[sid] = meta
                 meta = metas[sid]
+                if meta['schema'] != row['schema']:
+                    raise ValueError("A session changes observation schema")
+                camera_layout = meta.get('camera_layout',[]) if separate else []
+                if separate and row.get('camera_count') != len(camera_layout):
+                    raise ValueError("Transition camera count differs from session metadata")
+                if row.setdefault("group_order",meta["group_order"]) != meta["group_order"]:
+                    raise ValueError("Transition group order conflicts with session metadata")
                 if meta["seed"] != row["seed"] or meta["group_count"] != groups:
                     raise ValueError("A session changes seed or group count")
                 for key in ("time", "next_time", "duration_s", "reward"):
@@ -153,15 +255,23 @@ def load_schema5_dataset(data_dir):
                     raise ValueError("Inconsistent termination/truncation flags")
                 for key, mask_name, code_name in (("observation", "action_mask", "queue_code"), ("next_observation", "next_action_mask", "next_queue_code")):
                     values = np.asarray(row.get(key), dtype=np.float32)
-                    if values.shape != (groups*5,) or not np.isfinite(values).all():
+                    if values.shape != ((len(camera_layout)+4*groups) if separate else groups*5,) or not np.isfinite(values).all():
                         raise ValueError(f"Invalid {key} shape/values")
-                    g = values.reshape(groups,5)
+                    g = camera_group_observation(values,groups,camera_layout) if separate else values.reshape(groups,5)
+                    if separate:
+                        codes = values[:len(camera_layout)]
+                        camera_key = 'next_camera_queue_code' if key.startswith('next_') else 'camera_queue_code'
+                        if not np.isin(codes,[0,1,2,3]).all() or row.get(camera_key) != codes.tolist():
+                            raise ValueError("Missing or inconsistent individual camera classes")
+                        occupied = {c['group'] for c in camera_layout}
+                        if any((g[i,1] < 0) != (i not in occupied) for i in range(groups)):
+                            raise ValueError("Camera mapping and active group phases disagree")
                     if not np.isin(g[:,0], [0,1,2,3]).all() or not np.isin(g[:,1], [-1,0,1,2]).all() or (g[:,2] < 0).any() or (g[:,3:] < -1).any():
                         raise ValueError("Invalid queue classes, phases or timer values")
                     if row.get(code_name) != g[:,0].tolist():
                         raise ValueError(f"Missing or inconsistent {code_name}")
                     mask = np.asarray(row.get(mask_name))
-                    if mask.shape != (groups+1,) or not np.isin(mask, [0,1]).all() or not mask[-1] or np.any(mask.astype(bool) & ~hard_mask(values, meta["min_green_s"])):
+                    if mask.shape != (groups+1,) or not np.isin(mask, [0,1]).all() or not mask[-1] or np.any(mask.astype(bool) & ~hard_mask(values, meta["min_green_s"],meta["group_order"],camera_layout,groups)):
                         raise ValueError(f"Invalid {mask_name}: locked/empty/non-red actions must be masked")
                 action = row.get("action")
                 if type(action) is not int or not 0 <= action <= groups or not row["action_mask"][action]:
@@ -196,7 +306,7 @@ def load_schema5_dataset(data_dir):
     print(json.dumps(report, indent=2))
     if any(count == 0 for count in counts[:-1]):
         print('Some voluntary actions have no training examples. Collect more legal hold/switch exploration across seeds before scaling training.')
-    return dict(rows=eligible, meta={**next(iter(metas.values())), **signature}, audit=report)
+    return dict(rows=eligible, all_rows=records, meta={**next(iter(metas.values())), **signature}, audit=report)
 
 
 def split_dataset(data, seed=42):
@@ -214,12 +324,23 @@ def split_dataset(data, seed=42):
 
 
 class TrafficQNetwork(nn.Module):
-    def __init__(self, group_count=4, hidden_dims=(256,256,128), min_green_s=5.):
+    def __init__(self, group_count=4, hidden_dims=(256,256,128), min_green_s=5., group_order="free", camera_layout=None):
         super().__init__()
         self.group_count = group_count
-        self.obs_dim, self.act_dim = group_count*5, group_count+1
+        if group_order not in ("free", "fixed"):
+            raise ValueError("group_order must be free or fixed")
+        self.fixed_order = group_order == "fixed"
+        layout = validate_camera_layout(camera_layout,group_count) if camera_layout else []
+        self.camera_ids = [c['signal_id'] for c in layout]
+        self.camera_groups = [c['group'] for c in layout]
+        self.camera_count = len(layout)
+        self.obs_dim, self.act_dim = self.camera_count+group_count*4 if layout else group_count*5, group_count+1
+        if layout:
+            membership = torch.zeros(self.camera_count,group_count)
+            for i,c in enumerate(layout):membership[i,c['group']]=1
+            self.register_buffer('camera_membership',membership)
         self.register_buffer("min_green_t", torch.tensor(float(min_green_s)))
-        self.register_buffer("obs_scale", torch.tensor([3.,2.,60.,10.,10.]*group_count))
+        self.register_buffer("obs_scale", torch.tensor([3.]*self.camera_count+[2.,60.,10.,10.]*group_count if layout else [3.,2.,60.,10.,10.]*group_count))
         layers, width = [], self.obs_dim
         if not hidden_dims or any(type(h) is not int or h < 1 for h in hidden_dims):
             raise ValueError("Use positive hidden layer widths")
@@ -230,12 +351,24 @@ class TrafficQNetwork(nn.Module):
         self.val_head, self.adv_head = nn.Linear(width,1), nn.Linear(width,self.act_dim)
 
     def compute_action_mask(self, obs):
-        g = obs.reshape(-1,self.group_count,5)
+        if self.camera_count:
+            state = obs[:,self.camera_count:].reshape(-1,self.group_count,4)
+            queued = (obs[:,:self.camera_count] > 0).to(obs.dtype) @ self.camera_membership
+            g = torch.cat((queued.unsqueeze(2),state),dim=2)
+        else:
+            g = obs.reshape(-1,self.group_count,5)
         green = g[:,:,1] == 2
         locked = ((g[:,:,1] == 1) | (g[:,:,3] >= 0) | (g[:,:,4] >= 0)).any(dim=1,keepdim=True)
         mature = (~green | (g[:,:,2]+1e-6 >= self.min_green_t)).all(dim=1,keepdim=True)
         ready = (green.sum(dim=1,keepdim=True) == 1) & mature & ~locked
-        return torch.cat((ready & (g[:,:,1] == 0) & (g[:,:,0] > 0), torch.ones_like(ready)),dim=1)
+        requests = ready & (g[:,:,1] == 0) & (g[:,:,0] > 0)
+        if self.fixed_order:
+            ids = torch.arange(self.group_count,device=obs.device).reshape(1,-1)
+            current = (green.to(torch.long)*ids).sum(dim=1,keepdim=True)
+            distance = (ids-current-1) % self.group_count
+            rank = torch.where(g[:,:,1] >= 0,distance,torch.full_like(distance,self.group_count))
+            requests = requests & (ids == rank.argmin(dim=1,keepdim=True))
+        return torch.cat((requests, torch.ones_like(ready)),dim=1)
 
     def forward(self, obs, action_mask=None):
         h = self.trunk(obs.clamp_min(0)/self.obs_scale)
@@ -332,7 +465,7 @@ def train_offline_cql(model, split, cfg):
 
 
 def train_live_ddqn(model, data, split, cfg, reward_scale):
-    history = dict(ep_returns=[],ddqn_loss=[],forced_rows=0,training_seeds=[])
+    history = dict(ep_returns=[],ddqn_loss=[],forced_rows=0,training_seeds=[],episodes=[])
     if cfg.online_steps == 0:
         print("Live fine-tuning skipped. Optional Stage 2 uses the real C++ engine, not a queue surrogate.")
         return history
@@ -345,22 +478,38 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
     settings = dict(duration=cfg.online_duration,max_vehicles=cfg.online_max_vehicles,
                     tg=meta['Tg_s'],tr=meta['Tr_s'],yellow=meta['yellow_s'],min_green=meta['min_green_s'],
                     max_red=meta['max_red_s'],decision_interval=meta['decision_interval_s'],camera_range=meta['camera_range_m'],
-                    short_limit=meta['short_limit_m'],moderate_limit=meta['moderate_limit_m'],switch_penalty=meta['switch_penalty'])
+                    short_limit=meta['short_limit_m'],moderate_limit=meta['moderate_limit_m'],switch_penalty=meta['switch_penalty'],
+                    group_order=meta['group_order'])
+    layout = meta.get('camera_layout',[])
+    if layout:settings['observation_schema']='cameras'
     if cfg.live_groups:
         settings['groups'] = cfg.live_groups
     reserved = {r['seed'] for name in ('validation','test') for r in split[name]}
-    seed = max(r['seed'] for r in data['rows'])+1000
+    sampler=LiveEpisodeSampler(cfg,{r['seed'] for r in data.get('all_rows',data['rows'])},reserved)
+    history['simulation_config']={name:getattr(cfg,name) for name in cfg.__dataclass_fields__ if name.startswith('online_')}
     rng = np.random.default_rng(cfg.seed+1)
     target = copy.deepcopy(model).eval()
     optimizer = torch.optim.AdamW(model.parameters(),lr=cfg.online_lr)
     replay, replay_slot, episode_return = [], 0, 0.
     with TrafficLightEnv(cfg.live_map,cfg.live_nodes,cfg.live_signals,Path(cfg.output_dir)/'live-data',**settings) as env:
-        obs,info = env.reset(seed)
-        history['training_seeds'].append(seed)
+        log_path=Path(cfg.output_dir)/'live_episode_settings.jsonl'
+        history['episode_log']=str(log_path)
+        def log_episode(event,episode):
+            with log_path.open('a',encoding='utf-8') as stream:stream.write(json.dumps(dict(event=event,**episode))+'\n')
+        def reset_episode():
+            choice=sampler.next();obs,info=env.reset(**choice)
+            episode=dict(index=len(history['episodes'])+1,**choice,directory=info['directory'],initial_spawn_rates=info['spawn_rates'],vehicle_speed_profiles=info['vehicle_speed_profiles'],
+                         steps=0,return_sum=0.,simulated_seconds=0.,completed=False)
+            history['episodes'].append(episode);history['training_seeds'].append(choice['seed']);log_episode('started',episode)
+            print(f"Live episode {episode['index']}: seed={choice['seed']}, max vehicles={choice['max_vehicles']}, spawn={choice['min_rate']}..{choice['max_rate']} vehicles/s/node, speed factor={choice['speed_factor']:.3f}")
+            return obs,info
+        obs,info=reset_episode()
         for step in range(cfg.online_steps):
-            if obs.shape != (model.group_count,5) or info.get('observation_schema') != 'traffic_queue_class_v1':
+            if obs.size != model.obs_dim or info.get('observation_schema') != meta['observation_schema'] or (layout and info.get('camera_layout') != layout):
                 raise ValueError("Live map group layout/schema differs from training")
-            mask = np.asarray(info['action_mask'],dtype=bool) & hard_mask(obs,meta['min_green_s'])
+            if info.get('group_order','free') != meta['group_order']:
+                raise ValueError("Live environment group order differs from the dataset")
+            mask = np.asarray(info['action_mask'],dtype=bool) & hard_mask(obs,meta['min_green_s'],meta['group_order'],layout,model.group_count)
             if rng.random() < max(.02,.15*(1-step/max(1,cfg.online_steps))):
                 action = int(rng.choice(np.flatnonzero(mask)))
             else:
@@ -369,6 +518,7 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
                 action = int(np.where(mask,scores,-np.inf).argmax())
             nxt,_,terminated,truncated,ni = env.step(action)
             episode_return += ni['reward']
+            episode=history['episodes'][-1];episode['steps']+=1;episode['return_sum']=episode_return;episode['simulated_seconds']=ni['time']
             if ni['forced_switch']:
                 history['forced_rows'] += 1
             else:
@@ -396,9 +546,7 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
             obs,info = nxt,ni
             if terminated or truncated:
                 history['ep_returns'].append(episode_return);episode_return=0.
-                seed += 1
-                while seed in reserved:
-                    seed += 1
-                obs,info = env.reset(seed)
-                history['training_seeds'].append(seed)
+                episode['completed']=True;log_episode('finished',episode)
+                if step+1<cfg.online_steps:obs,info=reset_episode()
+        if history['episodes'] and not history['episodes'][-1]['completed']:log_episode('step_budget_reached',history['episodes'][-1])
     return history

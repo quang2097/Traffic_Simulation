@@ -19,6 +19,8 @@ struct PolicyReply {
     double tg=5,minGreen=5,tr=8,yellow=3,maxRed=60,interval=1,camera=50;
     double shortLimit=15,moderateLimit=35;
     int timingMask=511; // Supplied metadata fields; missing notebook settings stay configured.
+    GroupOrder groupOrder=GroupOrder::Free;
+    std::vector<SignalRegion> cameras;
 };
 class PolicyRuntime {
 public:

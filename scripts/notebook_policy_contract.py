@@ -92,7 +92,7 @@ def notebook_contract(path, config, features, groups, minimum=None, state=None):
                    tr=("Tr_s", "tr_seconds"), yellow=("yellow_s", "yellow_seconds"),
                    max_red=("max_red_s", "max_red_seconds"), max_red_enabled=("max_red_enabled",), decision_interval=("decision_interval_s",),
                    camera_range=("camera_range_m",), short_limit=("short_limit_m",),
-                   moderate_limit=("moderate_limit_m",))
+                   moderate_limit=("moderate_limit_m",), group_order=("group_order",))
     supplied = {}
     for name, keys in aliases.items():
         for key in keys:
@@ -107,7 +107,7 @@ def notebook_contract(path, config, features, groups, minimum=None, state=None):
             raise ValueError("Metadata minimum green conflicts with the timer embedded in the weights")
         supplied["min_green"] = minimum
     controller = dict(tg=5., min_green=5., tr=8., yellow=3., max_red=60., decision_interval=1.,
-                      camera_range=50., short_limit=15., moderate_limit=35.)
+                      camera_range=50., short_limit=15., moderate_limit=35., group_order="free")
     controller.update(supplied)
     if "max_red" not in supplied:
         controller["max_red"] = max(60., controller["tr"]+controller["min_green"])

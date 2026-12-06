@@ -1,9 +1,11 @@
 """Synchronous Native environment for up to 64 groups; no gym dependency."""
 import json
+import math
 import subprocess
 from pathlib import Path
 import numpy as np
 from traffic_observations import SCHEMA, sensor_noise, queue_action_mask
+from camera_observations import CAMERA_SCHEMA,camera_group_observation,camera_sensor_noise
 
 
 class TrafficLightEnv:
@@ -39,18 +41,35 @@ class TrafficLightEnv:
         self.last = result
         return result
 
-    def reset(self, seed=42):
+    def reset(self, seed=42, **episode_settings):
+        allowed={'max_vehicles','duration','min_rate','max_rate','rate_change_min','rate_change_max','zero_probability'}|{'speed_factor','road_speed_limit'}|{f'speed_{field}_{kind}' for field in ('mean','std') for kind in range(5)}
+        if isinstance(seed,bool) or not isinstance(seed,(int,np.integer)) or not 0 <= seed <= 2**32-1:raise ValueError('Seed must be an unsigned 32-bit integer')
+        seed=int(seed)
+        if set(episode_settings)-allowed:raise ValueError('Unknown episode setting: '+', '.join(sorted(set(episode_settings)-allowed)))
+        for key,value in episode_settings.items():
+            if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):raise ValueError('Invalid episode setting '+key)
+        if 'max_vehicles' in episode_settings and (type(episode_settings['max_vehicles']) is not int or not 1 <= episode_settings['max_vehicles'] <= 10000):
+            raise ValueError('max_vehicles must be an integer in 1..10000')
+        suffix=''.join(f' {key} {value}' for key,value in episode_settings.items())
+        result = self._call(f"RESET {int(seed)}"+suffix)
+        if episode_settings:
+            actual=result.get('episode_settings',{})
+            if result.get('seed')!=seed or any(key not in actual or not math.isclose(actual[key],value,rel_tol=1e-10,abs_tol=1e-12) for key,value in episode_settings.items()):
+                raise RuntimeError('The runner did not apply the episode settings; rebuild traffic_training with the latest source')
         self.rng = np.random.default_rng(int(seed) ^ 0x274A6D)
-        result = self._call(f"RESET {int(seed)}")
         return self._observation(result), result
 
     def _observation(self, result):
         observation = np.asarray(result["observation"], dtype=np.float32)
         if self.noisy:
-            if result["observation_schema"] != SCHEMA:
+            if result["observation_schema"] not in (SCHEMA,CAMERA_SCHEMA):
                 raise ValueError("Sensor augmentation requires the practical schema")
-            observation = sensor_noise(observation, self.rng, self.camera_range)
-            result["action_mask"] = (np.asarray(result["action_mask"], dtype=bool) & queue_action_mask(observation)).astype(int).tolist()
+            if result['observation_schema']==CAMERA_SCHEMA:
+                observation=camera_sensor_noise(observation,self.rng,result['group_count'],result['camera_layout'])
+                measured=camera_group_observation(observation,result['group_count'],result['camera_layout'])
+            else:
+                observation = sensor_noise(observation, self.rng, self.camera_range);measured=observation
+            result["action_mask"] = (np.asarray(result["action_mask"], dtype=bool) & queue_action_mask(measured,result.get('group_order','free'))).astype(int).tolist()
         return observation
 
     def step(self, action):
@@ -60,7 +79,7 @@ class TrafficLightEnv:
         if isinstance(action, (list, tuple, np.ndarray)):
             # For independent agents: 0=hold, 1=request my group's green.
             requests = np.asarray(action)
-            count = len(self.last["observation"])
+            count = self.last["group_count"]
             if requests.shape != (count,) or not np.isin(requests, [0, 1]).all():
                 raise ValueError(f"Expected {count} hold/request actions")
             active = self.last.get("active_groups", list(range(count)))
@@ -73,21 +92,23 @@ class TrafficLightEnv:
                 action = int(requests.argmax())
             else:
                 schema = self.last.get("observation_schema")
-                practical = schema in (SCHEMA, "traffic_practical_v1")
+                practical = schema in (SCHEMA,CAMERA_SCHEMA, "traffic_practical_v1")
                 phase_index, age_index = (1, 2) if schema == SCHEMA else (3, 4) if practical else (4, 6)
-                phases = np.asarray(self.last["observation"])[:, phase_index]
+                measured=camera_group_observation(np.asarray(self.last["observation"]),count,self.last["camera_layout"]) if schema==CAMERA_SCHEMA else np.asarray(self.last["observation"])
+                if schema==CAMERA_SCHEMA:phase_index,age_index=1,2
+                phases = measured[:, phase_index]
                 green = np.flatnonzero(phases == 2)
                 candidates = [g for g in active if requests[g] and (not len(green) or g != int(green[0]))]
                 # Oldest red requested group wins; ties use group order.
-                ages = np.asarray(self.last["observation"])[:, age_index]
+                ages = measured[:, age_index]
                 action = max(candidates, key=lambda g: ages[g]) if candidates else count
-        count = len(self.last["observation"])
+        count = self.last["group_count"]
         active = self.last.get("active_groups", list(range(count)))
         if not isinstance(action, (int, np.integer)) or (action != count and action not in active):
             raise ValueError(f"Request an occupied group index, or {count} to hold")
         suffix = "" if agent_actions is None else " " + " ".join(map(str, agent_actions))
         result = self._call(f"STEP {action}" + suffix)
-        practical = result.get("observation_schema") in (SCHEMA, "traffic_practical_v1")
+        practical = result.get("observation_schema") in (SCHEMA,CAMERA_SCHEMA, "traffic_practical_v1")
         return (self._observation(result), np.asarray(result["rewards"], dtype=np.float32),
                 bool(result["terminated"] if practical else result["done"]),
                 bool(result["truncated"] if practical else False), result)

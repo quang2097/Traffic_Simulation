@@ -97,6 +97,8 @@ private:
     void updateTraining();
     void stopTraining(const std::string& outcome="stopped");
     void startTraining();
+    void startTrainingEpisode();
+    void restartTrainingEpisode(const std::string& reason="manual_reset");
     TrainingSnapshot trainingSnapshot() const;
     SignalWaitTracker waitTracker_;
     HoldSignalController holdTiming_;
@@ -104,10 +106,15 @@ private:
     TrainingRecorder trainingRecorder_;
     TrainingDataset trainingDataset_;
     bool trainingAppend_=true;
+    TrainingEpisodeSettings trainingEpisodes_;
+    TrainingEpisodeSequence trainingEpisodeSequence_;
+    TrainingEpisodeChoice trainingEpisode_;
+    bool trainingBatchActive_=false,trainingRestarting_=false;
     QueueConfig queueConfig_{15,35,50,.05,false};
     DemandConfig demandConfig_;
     double trainingMaxRed_=60,trainingTr_=8,trainingYellow_=3,trainingMinGreen_=5,trainingTg_=5,trainingSwitchPenalty_=.5,trainingDecisionInterval_=1,trainingNextDecision_=0,trainingNextSample_=0;
-    bool trainingPractical_=true,trainingMaxRedEnabled_=true;
+    bool trainingPractical_=true,trainingMaxRedEnabled_=true,trainingSeparateCameras_=true;
+    GroupOrder trainingGroupOrder_=GroupOrder::Free;
     double trainingMaxRedSeconds() const {return trainingMaxRedEnabled_?trainingMaxRed_:0.;}
     int trainingAction_=-1;
     bool trainingRandomActions_=true,trainingRandomSpawns_=true,trainingForced_=false,policyHoldEnabled_=false;

@@ -13,12 +13,16 @@ import numpy as np
 import torch
 from torch import nn
 from traffic_observations import FEATURES, SCHEMA, sensor_noise, queue_action_mask
+from camera_observations import CAMERA_SCHEMA,camera_group_observation,camera_sensor_noise
 
 
 class DuelingPolicy(nn.Module):
-    def __init__(self, mean, std, actions, min_green=0.):
+    def __init__(self, mean, std, actions, min_green=0., group_order="free"):
         super().__init__()
         self.groups = actions-1
+        if group_order not in ("free", "fixed"):
+            raise ValueError("group_order must be free or fixed")
+        self.fixed_order = group_order == "fixed"
         self.classification = len(mean) == self.groups*len(FEATURES)
         self.min_green = float(min_green)
         self.register_buffer("obs_mean", torch.as_tensor(mean, dtype=torch.float32))
@@ -39,6 +43,12 @@ class DuelingPolicy(nn.Module):
         mature = ((age + 1e-6 >= self.min_green) | ~green).all(dim=1)
         ready = (green.sum(dim=1) == 1) & mature & ~locked
         requests = red & queued & ready.unsqueeze(1)
+        if self.fixed_order:
+            ids = torch.arange(self.groups,device=observation.device).reshape(1,-1)
+            current = (green.to(torch.long)*ids).sum(dim=1,keepdim=True)
+            distance = (ids-current-1) % self.groups
+            rank = torch.where(phase >= 0,distance,torch.full_like(distance,self.groups))
+            requests = requests & (ids == rank.argmin(dim=1,keepdim=True))
         return torch.cat((requests, torch.ones_like(ready.unsqueeze(1))), dim=1)
 
     def forward(self, observation):
@@ -54,11 +64,21 @@ def load_dataset(path, groups=None):
     import re
     path = Path(path).resolve()
     combined = path / "transitions.jsonl" if path.is_dir() else path
+    with combined.open(encoding="utf-8-sig") as stream:
+        first=next((json.loads(line) for line in stream if line.strip()),{})
+    if first.get('schema')==6:
+        from classification_notebook import load_schema5_dataset
+        data=load_schema5_dataset(path);m=data['meta']
+        if groups is not None and groups!=m['group_count']:raise ValueError("Requested group count differs from the camera dataset")
+        keys=dict(tg='Tg_s',min_green='min_green_s',tr='Tr_s',yellow='yellow_s',max_red='max_red_s',decision_interval='decision_interval_s',camera_range='camera_range_m',short_limit='short_limit_m',moderate_limit='moderate_limit_m',max_red_enabled='max_red_enabled',group_order='group_order')
+        metadata=dict(controller={k:m[v] for k,v in keys.items()},group_count=m['group_count'],switch_penalty=m['switch_penalty'],feature_names=m['feature_names'],camera_layout=m['camera_layout'],source_meta=m)
+        return data['all_rows'],metadata,data['audit']['duplicate_rows']
     rows, metadata, skipped, metadata_cache, episodes = [], None, 0, {}, {}
     previous_session = None
     with combined.open(encoding="utf-8") as stream:
         for number, line in enumerate(stream, 1):
             row = json.loads(line)
+            if row.get("schema")==6:raise ValueError("Mixed group-summary and separate-camera schemas; train separate models")
             if row.get("schema") != 5 or (groups is not None and row.get("group_count") != groups):
                 skipped += 1
                 continue
@@ -142,6 +162,14 @@ def load_dataset(path, groups=None):
                 or type(enabled) is not bool or enabled != (maximum>0) or (enabled and (maximum<5 or maximum<controller["tr"]+controller["min_green"]))):
                 raise ValueError("Invalid maximum-red setting; 0 and max_red_enabled=false disable it")
             controller["max_red_enabled"] = enabled
+            order = meta.get("group_order", "free")
+            if order not in ("free","fixed") or row.setdefault("group_order",order) != order:
+                raise ValueError("Invalid or conflicting transition/session group order")
+            controller["group_order"] = order
+            for observation, mask in (("observation","action_mask"),("next_observation","next_action_mask")):
+                legal = queue_action_mask(np.asarray(row[observation]).reshape(count,len(FEATURES)),order)
+                if np.any(np.asarray(row[mask],dtype=bool) & ~legal):
+                    raise ValueError("Action mask conflicts with the session group order")
             if type(row.get("max_red_enabled",enabled)) is not bool or row.get("max_red_enabled",enabled) != enabled or (not enabled and row["forced_switch"]):
                 raise ValueError("Transition maximum-red mode/forced switch conflicts with metadata")
             signature = dict(controller=controller, group_count=count,
@@ -184,10 +212,10 @@ def split_by_seed(rows, seed=42):
             [r for r in rows if r["seed"] in held_out])
 
 
-def batch_tensors(rows, device, rng=None, camera_range=50):
+def batch_tensors(rows, device, rng=None, camera_range=50, camera_layout=None, group_count=None):
     obs = np.asarray([r["observation"] for r in rows], dtype=np.float32)
     nxt = np.asarray([r["next_observation"] for r in rows], dtype=np.float32)
-    if rng is not None:
+    if rng is not None and not camera_layout:
         obs = np.stack([sensor_noise(x.reshape(-1, len(FEATURES)), rng, camera_range).reshape(-1) for x in obs])
         nxt = np.stack([sensor_noise(x.reshape(-1, len(FEATURES)), rng, camera_range).reshape(-1) for x in nxt])
         # A false-negative camera augmentation must not teach a request that the
@@ -196,10 +224,17 @@ def batch_tensors(rows, device, rng=None, camera_range=50):
             action = row["action"]
             if action < obs.shape[1]//len(FEATURES) and obs[i, action*len(FEATURES)] == 0:
                 obs[i, action*len(FEATURES)] = row["observation"][action*len(FEATURES)]
+    if rng is not None and camera_layout:
+        obs=np.stack([camera_sensor_noise(x,rng,group_count,camera_layout) for x in obs])
+        nxt=np.stack([camera_sensor_noise(x,rng,group_count,camera_layout) for x in nxt])
+        for i,row in enumerate(rows):
+            indices=[k for k,c in enumerate(camera_layout) if c['group']==row['action']]
+            if indices and not np.any(obs[i,indices]>0):obs[i,indices]=np.asarray(row['observation'])[indices]
+    eligibility=lambda x:queue_action_mask(camera_group_observation(x,group_count,camera_layout) if camera_layout else x.reshape(-1,len(FEATURES)))
     mask = np.asarray([r["action_mask"] for r in rows], dtype=bool)
     next_mask = np.asarray([r["next_action_mask"] for r in rows], dtype=bool)
-    mask &= np.stack([queue_action_mask(x.reshape(-1, len(FEATURES))) for x in obs])
-    next_mask &= np.stack([queue_action_mask(x.reshape(-1, len(FEATURES))) for x in nxt])
+    mask &= np.stack([eligibility(x) for x in obs])
+    next_mask &= np.stack([eligibility(x) for x in nxt])
     if any(not mask[i, row["action"]] for i, row in enumerate(rows)):
         raise ValueError("A logged voluntary action targets an empty or non-red group")
     def tensor(value, dtype=torch.float32):
@@ -226,6 +261,16 @@ def loss_for_batch(model, target, batch, gamma=.99, cql=.5):
 
 
 def export_policy(model, metadata, output, report):
+    if metadata.get('camera_layout'):
+        from export_notebook_weights import export_notebook_weights
+        output=Path(output);g=metadata['group_count'];layout=metadata['camera_layout'];width=len(layout)+4*g
+        samples=np.zeros((g,width),dtype=np.float32);samples[:,:len(layout)]=2
+        for i in range(g):
+            states=samples[i,len(layout):].reshape(g,4);states[:,1]=model.min_green_t.item()+2;states[:,2:]=-1;states[i,0]=2
+        export_notebook_weights(model,metadata['source_meta'],output,samples)
+        (output/'training_report.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
+        return output/'traffic_policy.pt'
+
     import onnx
     import onnxruntime as ort
     output = Path(output)
@@ -240,12 +285,15 @@ def export_policy(model, metadata, output, report):
                   controller=metadata["controller"], training_report="training_report.json")
     example = torch.zeros(2, count*len(FEATURES))
     pt = output/"traffic_policy.pt"
-    torch.jit.trace(model, example).save(str(pt))
+    encoded = json.dumps(config, indent=2)
+    torch.jit.trace(model, example).save(str(pt),_extra_files={"traffic_policy.json":encoded})
     onnx_path = output/"traffic_policy.onnx"
     torch.onnx.export(model, example, str(onnx_path), input_names=["observation"], output_names=["q_values"],
                       dynamic_axes={"observation": {0: "batch"}, "q_values": {0: "batch"}},
                       opset_version=17, dynamo=False)
-    onnx.checker.check_model(onnx.load(onnx_path))
+    graph = onnx.load(onnx_path)
+    tag = graph.metadata_props.add();tag.key="traffic.policy";tag.value=encoded
+    onnx.checker.check_model(graph);onnx.save(graph,str(onnx_path))
     for path in (pt, onnx_path):
         Path(str(path)+".json").write_text(json.dumps(config, indent=2), encoding="utf-8")
     rng = np.random.default_rng(72)
@@ -292,6 +340,21 @@ def main():
     parser.add_argument("--online-steps", type=int, default=0)
     parser.add_argument("--online-duration", type=float, default=600)
     parser.add_argument("--online-max-vehicles", type=int, default=500)
+    parser.add_argument("--online-min-vehicles",type=int,default=1)
+    parser.add_argument("--online-randomize-max-vehicles",action=argparse.BooleanOptionalAction,default=True)
+    parser.add_argument("--online-randomize-seed",action=argparse.BooleanOptionalAction,default=True)
+    parser.add_argument("--online-seed",type=int,default=42)
+    parser.add_argument("--online-min-rate",type=float,default=.02)
+    parser.add_argument("--online-max-rate",type=float,default=1.5)
+    parser.add_argument("--online-rate-change-min",type=float,default=10.)
+    parser.add_argument("--online-rate-change-max",type=float,default=40.)
+    parser.add_argument("--online-zero-probability",type=float,default=.15)
+    parser.add_argument("--online-speed-means",default="4,7,6,4.5,4.5",help="Mean desired speeds in m/s: Bike,Motorbike,Car,Truck,Bus")
+    parser.add_argument("--online-speed-stds",default=".6,1,1,.7,.7")
+    parser.add_argument("--online-randomize-speed",action=argparse.BooleanOptionalAction,default=False)
+    parser.add_argument("--online-speed-factor-min",type=float,default=.8)
+    parser.add_argument("--online-speed-factor-max",type=float,default=1.2)
+    parser.add_argument("--online-road-speed-limit",type=float,default=0,help="0 keeps authored road limits; otherwise override in m/s")
     parser.add_argument("--map")
     parser.add_argument("--nodes")
     parser.add_argument("--signals")
@@ -312,8 +375,13 @@ def main():
     train, validation = split_by_seed(cql_rows, args.seed)
     print(f"Stage 1: {len(cql_rows)} eligible transitions; excluded {len(forced_rows)} forced-switch transitions", flush=True)
     raw = np.asarray([r["observation"] for r in train], dtype=np.float32)
-    model = DuelingPolicy(raw.mean(0), raw.std(0), metadata["group_count"]+1,
-                          metadata["controller"]["min_green"])
+    camera_layout=metadata.get('camera_layout',[])
+    if camera_layout:
+        from classification_notebook import TrafficQNetwork
+        model=TrafficQNetwork(metadata['group_count'],(128,128),metadata['controller']['min_green'],metadata['controller']['group_order'],camera_layout)
+    else:
+        model = DuelingPolicy(raw.mean(0), raw.std(0), metadata["group_count"]+1,
+                              metadata["controller"]["min_green"],metadata["controller"]["group_order"])
     target = copy.deepcopy(model).eval()
     optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate)
     camera = metadata["controller"]["camera_range"]
@@ -322,7 +390,7 @@ def main():
 
     def update(cql):
         selected = [replay[i] for i in rng.integers(0, len(replay), args.batch_size)]
-        batch = batch_tensors(selected, "cpu", noise_rng, camera)
+        batch = batch_tensors(selected, "cpu", noise_rng, camera,camera_layout,metadata["group_count"])
         optimizer.zero_grad()
         loss, _ = loss_for_batch(model, target, batch, args.gamma_per_second, cql)
         if not torch.isfinite(loss):
@@ -340,31 +408,45 @@ def main():
         if step % 500 == 0:
             print(f"offline update={step} loss={loss:.4f}", flush=True)
 
-    online_seeds = set()
+    online_seeds = set();online_episodes=[];online_simulation_config={}
     online_forced_rows = 0
     if args.online_steps:
         from traffic_rl_env import TrafficLightEnv
         reserved = {r["seed"] for r in validation}
-        episode_seed = max(r["seed"] for r in rows)+1000
+        from classification_notebook import TrainConfig,LiveEpisodeSampler
+        names=('online_duration','online_max_vehicles','online_min_vehicles','online_randomize_max_vehicles','online_randomize_seed','online_seed','online_min_rate','online_max_rate','online_rate_change_min','online_rate_change_max','online_zero_probability','online_speed_means','online_speed_stds','online_randomize_speed','online_speed_factor_min','online_speed_factor_max','online_road_speed_limit')
+        online_simulation_config={name:getattr(args,name) for name in names}
+        live_cfg=TrainConfig(**online_simulation_config)
+        sampler=LiveEpisodeSampler(live_cfg,{r['seed'] for r in rows},reserved)
         timing = metadata["controller"]
         settings = dict(duration=args.online_duration, max_vehicles=args.online_max_vehicles, tg=timing["tg"], tr=timing["tr"], yellow=timing["yellow"],
                         min_green=timing["min_green"], max_red=timing["max_red"],
                         decision_interval=timing["decision_interval"], camera_range=timing["camera_range"], short_limit=timing["short_limit"], moderate_limit=timing["moderate_limit"],
-                        switch_penalty=metadata["switch_penalty"])
+                        switch_penalty=metadata["switch_penalty"],group_order=timing["group_order"])
+        if camera_layout:settings["observation_schema"]="cameras"
         if args.camera_groups:
             settings["groups"] = args.camera_groups
         with TrafficLightEnv(args.map, args.nodes, args.signals, Path(args.output)/"online-data", **settings) as env:
-            observation, info = env.reset(episode_seed)
-            online_seeds.add(episode_seed)
-            if observation.shape != (metadata["group_count"], len(FEATURES)):
+            def reset_episode():
+                choice=sampler.next();obs,info=env.reset(**choice)
+                entry=dict(index=len(online_episodes)+1,**choice,directory=info['directory'],initial_spawn_rates=info['spawn_rates'],vehicle_speed_profiles=info['vehicle_speed_profiles'])
+                online_episodes.append(entry);online_seeds.add(choice['seed'])
+                log=Path(args.output)/'live_episode_settings.jsonl'
+                with log.open('a',encoding='utf-8') as stream:stream.write(json.dumps(dict(event='started',**entry))+'\n')
+                print(f"Live episode {entry['index']}: seed={choice['seed']}, max vehicles={choice['max_vehicles']}, spawn={choice['min_rate']}..{choice['max_rate']} vehicles/s/node, speed factor={choice['speed_factor']:.3f}",flush=True)
+                return obs,info
+            observation,info=reset_episode()
+            if observation.size != raw.shape[1] or (camera_layout and info.get("camera_layout")!=camera_layout):
                 raise ValueError("Live scenario group layout does not match the offline data")
             for step in range(args.online_steps):
+                if info.get("group_order","free") != timing["group_order"]:
+                    raise ValueError("Live environment group order differs from the dataset")
                 mask = np.asarray(info["action_mask"], dtype=bool)
                 epsilon = max(.05, 1-step/max(1, args.online_steps*.8))
                 if rng.random() < epsilon:
                     action = int(rng.choice(np.flatnonzero(mask)))
                 else:
-                    measured = observation if noise_rng is None else sensor_noise(observation, rng, camera)
+                    measured = observation if noise_rng is None else camera_sensor_noise(observation,rng,metadata["group_count"],camera_layout) if camera_layout else sensor_noise(observation, rng, camera)
                     with torch.no_grad():
                         scores = model(torch.from_numpy(measured.reshape(1, -1))).numpy()[0]
                     action = int(np.where(mask, scores, -np.inf).argmax())
@@ -377,18 +459,14 @@ def main():
                     replay.pop(0)
                 update(0)  # Actual C++ dynamics, no hand-written surrogate.
                 observation, info = nxt, next_info
-                if terminated or truncated:
-                    episode_seed += 1
-                    while episode_seed in reserved:
-                        episode_seed += 1
-                    observation, info = env.reset(episode_seed)
-                    online_seeds.add(episode_seed)
+                if (terminated or truncated) and step+1<args.online_steps:
+                    observation,info=reset_episode()
 
     validation_total = 0.
     with torch.no_grad():
         for start in range(0, len(validation), 1024):
             chunk = validation[start:start+1024]
-            _, td = loss_for_batch(model, target, batch_tensors(chunk, "cpu"), args.gamma_per_second, 0)
+            _, td = loss_for_batch(model, target, batch_tensors(chunk, "cpu",camera_layout=camera_layout,group_count=metadata["group_count"]), args.gamma_per_second, 0)
             validation_total += float(td)*len(chunk)
     report = dict(training_rows=len(train), validation_rows=len(validation), excluded_rows=skipped,
                   dataset_rows=len(rows), stage1_eligible_rows=len(cql_rows),
@@ -396,7 +474,7 @@ def main():
                   stage1_forced_switch_policy="exclude_before_normalization_and_seed_split",
                   online_forced_switch_rows=online_forced_rows,
                   training_seeds=sorted({r["seed"] for r in train}), validation_seeds=sorted({r["seed"] for r in validation}),
-                  online_training_seeds=sorted(online_seeds),
+                  online_training_seeds=sorted(online_seeds),online_episodes=online_episodes,online_simulation_config=online_simulation_config,
                   held_out_td_loss=validation_total/len(validation), online_steps=args.online_steps,
                   online_duration=args.online_duration, online_max_vehicles=args.online_max_vehicles,
                   sensor_noise=not args.no_sensor_noise, gamma_per_second=args.gamma_per_second,

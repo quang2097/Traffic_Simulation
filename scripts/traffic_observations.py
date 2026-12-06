@@ -11,7 +11,7 @@ TRAINING_FEATURES = ("queue_code", "visible_queue_m", "queued_vehicles", "camera
                      "wait_min_s", "wait_max_s", "wait_median_s", "wait_mean_s", "density")
 
 
-def queue_action_mask(observation):
+def queue_action_mask(observation, group_order="free"):
     """Voluntary requests target queued red groups; hold is always allowed.
 
     Intersect this with the controller's clock/occupied-group mask. Maximum-red
@@ -20,7 +20,19 @@ def queue_action_mask(observation):
     x = np.asarray(observation)
     if x.ndim != 2 or x.shape[1] != len(FEATURES):
         raise ValueError("Expected classification observations with five features per group")
-    return np.concatenate(((x[:, 0] > 0) & (x[:, 1] == 0), [True]))
+    if group_order not in ("free", "fixed"):
+        raise ValueError("group_order must be free or fixed")
+    requests = (x[:, 0] > 0) & (x[:, 1] == 0)
+    if group_order == "fixed":
+        green = np.flatnonzero(x[:, 1] == 2)
+        if len(green) != 1:
+            requests[:] = False
+        else:
+            active = np.flatnonzero(x[:, 1] >= 0)
+            after = active[active > green[0]]
+            target = after[0] if len(after) else active[0]
+            requests &= np.arange(len(x)) == target
+    return np.concatenate((requests, [True]))
 
 
 def sensor_noise(observation, rng, camera_range=50.0, dropout=0.02, confusion=0.1):

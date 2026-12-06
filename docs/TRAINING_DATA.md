@@ -1,6 +1,66 @@
 # Queue and wait data for traffic-light reinforcement learning
 
-**New default:** schema 5 uses five queue-class/controller features per group, including a configurable **Tg (5 s)** countdown before yellow. Use the [practical RL guide](PRACTICAL_RL.md) for recording, CQL/Double-DQN training, live fine-tuning, export and evaluation. The 14-feature traffic-v2 contract below is retained as an explicit legacy format.
+**New UI default:** schema 6 retains one queue class per camera and four controller features per group, including a configurable **Tg (5 s)** countdown before yellow. Schema 5 group summaries remain available. Use the [practical RL guide](PRACTICAL_RL.md) for recording, CQL/Double-DQN training, live fine-tuning, export and evaluation. The 14-feature traffic-v2 contract below is retained as an explicit legacy format.
+
+## Randomized vehicle limits and episode resets
+
+Open **Training data → Training episodes and vehicle limits** before recording:
+
+- Enable **Automatically reset training episodes** and set **Reset after simulated seconds**. Pausing does not consume this interval.
+- Enable **Randomize maximum vehicles per episode**, then set the inclusive minimum/maximum limit (1-10000). This limits vehicles present at once, including pending SUMO insertions.
+- Optionally enable **Randomize seed on each training reset**. Each episode then gets a different seed. Otherwise every reset keeps **Starting seed**.
+
+Starting seed also controls the randomization sequence: restarting collection with identical settings reproduces the same sequence of limits and seeds. The first episode samples its enabled variables too. With automatic reset disabled, the variables are still sampled when recording starts or when you choose **Reset training episode now**. **Reset traffic** has the same episode-reset behavior while recording. Manual resets preserve pause; automatic resets continue playback.
+
+A reset finishes and publishes the current episode before clearing traffic. Vehicles, pending insertions, simulation/controller clocks, spawn clocks, wait tracking, counters and action state restart. Minimum green and Tg/yellow/Tr guards start afresh. Every episode has its own session ID and terminal/truncated transition; later episodes append to the same dataset, including when the first episode used New dataset mode. Stop recording ends automatic resets. A save/restart failure stops the sequence and preserves the per-run recording for recovery.
+
+`metadata.json` records the actual `seed`, `max_vehicles`, `episode_index` (within the collection batch), `episode_base_seed`, reset interval and randomization settings/range. Transitions also carry the actual `max_vehicles` and episode index; `environment.json` retains the actual `vehicle_limit`. These are scenario settings, so input features and safety rules do not change. Both trainers accept episodes with different population limits and split by their actual seeds. Configuration files preserve the episode controls; older configurations keep automatic/randomized episodes off.
+
+## Vehicle speed sampling
+
+**Training data → Vehicle speed sampling** exposes each type's mean desired speed and standard deviation, in **m/s**. The type order is Bike, Motorbike, Car, Truck, Bus. Multiply by 3.6 for km/h. Every new vehicle draws from its type's Gaussian distribution; draws are clipped to 0.05-50 m/s. Standard deviation zero gives a constant desired speed for that type.
+
+Optionally enable **Randomize speed factor per episode** and configure the factor range. Each episode/reset samples one factor and multiplies all base means and standard deviations by it. Base profiles stay as entered, so scaling does not compound across resets. Invalid combinations that exceed supported speed ranges are rejected before recording. Starting seed reproduces the factor sequence alongside the other episode variables.
+
+Effective means/deviations are written to `vehicle_profiles.csv`. Episode metadata/transitions include the actual `speed_factor` and randomization recipe. Saved configurations retain base profiles and the episode speed controls. Existing recordings/models retain their observation formats; speeds are simulation conditions, not extra policy inputs.
+
+These are **desired free-flow speeds**. Road speed limits, acceleration, traffic, turns and red lights still affect actual speed. The panel shows your map's road-limit range; edit road speeds if they would cap the conditions you need. Native and SUMO use the configured per-vehicle samples.
+
+The local DDQN notebook has equivalent speed controls in Title 3, including an optional live-only road-limit override. See [live speed settings](RL_CONTROLLER.md#live-vehicle-speed-settings).
+
+## Separate camera classifications
+
+Enable **Training data → Separate queue class for each camera** (on for new setups). Each existing upstream signal observation region is one camera. Assign three signals/cameras to Group 1 to retain a pattern such as `[short, long, short]`; it is no longer replaced by the group's longest queue in the model input. The Training data and RL controller sections display each camera's current class and group.
+
+Schema **6**, `traffic_queue_cameras_v1`, uses **C + 4 × G** inputs:
+
+1. One `queue_code` per camera, in ascending stable signal-ID order.
+2. For each group in numeric order: `phase`, `phase_age_s`, `tr_remaining_s`, `tg_remaining_s`.
+
+For eight cameras and four groups this is **24 inputs** and five actions (four group requests plus hold). Camera identities and their zero-based group assignments are explicit in `camera_layout`. Metadata also records `camera_count`, `observation_size`, and the complete ordered feature names. Every transition includes `camera_queue_code` / `next_camera_queue_code`; the existing group `queue_code` fields are diagnostics. `camera_groups.csv` must match the recorded layout.
+
+Actions remain group-level. A voluntary request requires a red group with **at least one non-empty camera**, in addition to the selected fixed/free order and all timer interlocks. No camera measurements are dropped from the network input when calculating this eligibility rule. Maximum-red relief and the full Tg/yellow/Tr pipeline retain their existing behavior.
+
+Both notebook editions automatically read either schema 5 or 6, size the network, validate camera order/groups, and embed that mapping in exported TorchScript/ONNX weights. Live fine-tuning uses the same schema and camera layout. Loading a camera model requires matching signal IDs/groups and rejects a changed binding instead of silently feeding another camera's class. Camera distance/cutoff controls keep their existing behavior.
+
+Record a **new dataset folder** and retrain to use the additional inputs. Group-summary models/datasets remain supported; keep different schemas and camera layouts in separate datasets/models. Disabling the checkbox produces schema 5. Older saved configurations retain their previous group-summary recording setting.
+
+Headless recording: add `--observation-schema cameras`. The Python environment accepts `observation_schema="cameras"`. The headless default `practical` remains schema 5 for existing clients; `legacy` retains the 14-feature format.
+
+## Fixed or free group selection
+
+Choose **Training data → Hold / switch and final Tr → Group selection order** before recording:
+
+- **Free order** (default): request any assigned red group with a non-empty queue, for example `1 → 3 → 2 → 3 → 1`.
+- **Fixed cyclic order**: requests may advance only to the next assigned group in ascending numeric order, wrapping to the first, for example `1 → 2 → 3 → 4 → 1`. Unassigned group numbers are omitted. Hold remains available, so this fixes the order rather than green durations.
+
+Only one group receives green at a time in both modes. Minimum green and the complete `Tg → yellow → Tr` sequence remain mandatory. Empty red groups remain masked for voluntary requests. In fixed mode, an empty next group leaves only hold available; enabled maximum-red relief can advance to that group even when it is empty. With maximum-red relief disabled, the controller can keep holding until a legal request is available. In free mode, maximum-red relief continues to serve the oldest red group.
+
+The existing **Traffic lights → Fixed-time group rotation** uses its configured durations and numeric cyclic order. The selection above affects hold/request training and grouped RL control.
+
+The runner accepts `--group-order free` or `--group-order fixed` (default: free). The Python environment accepts `group_order="fixed"`. Every new transition, session metadata file, and live response records `group_order`. The observation stays at five features per group and actions remain group indices plus hold; no input conversion is required.
+
+Both notebook editions and the CLI trainer read the order from the dataset, enforce it in the network's action mask, and include it in TorchScript/ONNX deployment metadata. Live fine-tuning inherits the recorded order. Use a separate dataset/model for each order; mixing orders is rejected. Older files without this field retain the previous free-order behavior. The simulator restores the order on model load and checks it before enabling control. Configuration files save it too; older configurations default to free order.
 
 Use **Training data** in `build/traffic_classification.exe` to collect from a map you design. For many episodes without rendering, use `build/traffic_training.exe`. For agent-controlled rollouts, use `scripts/traffic_rl_env.py`.
 

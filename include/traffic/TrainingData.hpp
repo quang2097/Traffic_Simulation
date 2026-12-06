@@ -1,11 +1,14 @@
 #pragma once
 #include "traffic/SignalLearning.hpp"
+#include "traffic/TrainingEpisodes.hpp"
 #include <fstream>
 #include <map>
 #include <random>
 #include <set>
 
 namespace traffic {
+enum class GroupOrder { Free, Fixed };
+inline const char* groupOrderName(GroupOrder order){return order==GroupOrder::Fixed?"fixed":"free";}
 struct QueueConfig {double shortLimit=15,moderateLimit=35,horizon=50,stoppedSpeed=.05;bool byCount=false;};
 struct WaitSummary {int count=0;double minimum=0,maximum=0,median=0,mean=0;};
 struct QueueFeatures {
@@ -32,11 +35,18 @@ constexpr int practicalFeatureCount=8;
 std::vector<double> practicalFeatures(const TrainingSnapshot& snapshot);
 constexpr int classificationFeatureCount=5;
 std::vector<double> classificationFeatures(const TrainingSnapshot& snapshot);
+std::vector<double> cameraClassificationFeatures(const TrainingSnapshot& snapshot,const std::vector<SignalRegion>& cameras);
+std::array<VehicleProfile,vehicleKindCount> trainingSpeedProfiles(const std::array<VehicleProfile,vehicleKindCount>& base,double factor);
 void configureTrainingCameras(std::vector<TrafficLight>& lights,std::vector<SignalRegion>& regions,const QueueConfig& queue,bool classification=true);
 struct TrainingOptions {
     bool practical=false; // Explicit legacy API compatibility; app/runner default to practical.
     double tg=5,minGreen=5,decisionInterval=1,switchPenalty=.5;
     std::string sessionId;
+    GroupOrder groupOrder=GroupOrder::Free;
+    std::vector<SignalRegion> cameras; // Schema 6: stable signal-ID order, one class per camera.
+    TrainingEpisodeSettings episodes;
+    TrainingEpisodeChoice episode;
+    std::uint32_t episodeBaseSeed=42;
 };
 class SignalWaitTracker {
 public:
@@ -67,7 +77,7 @@ private:
 // for the full Tr clearance period before the waiting group receives green.
 class HoldSignalController {
 public:
-    void begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double maxRed=60,double tr=8,double yellow=3,double minGreen=5,double tg=5);
+    void begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double maxRed=60,double tr=8,double yellow=3,double minGreen=5,double tg=5,GroupOrder order=GroupOrder::Free);
     bool update(std::vector<TrafficLight>& lights,double now);
     void request(int group); // -1 = hold; otherwise request an occupied group.
     const std::vector<int>& groups() const {return groups_;}
@@ -88,6 +98,8 @@ private:
     std::vector<int> groups_;
     int stage_=2,current_=0,target_=0,requested_=-1;
     bool active_=false,forced_=false;
+    GroupOrder order_=GroupOrder::Free;
+    int nextGroup() const;
     void paint(std::vector<TrafficLight>& lights,double now);
 };
 struct DemandConfig {std::uint32_t seed=42;double minimum=.02,maximum=1.5,changeMin=10,changeMax=40,zeroProbability=.15;};
