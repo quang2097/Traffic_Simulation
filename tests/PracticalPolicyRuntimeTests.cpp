@@ -13,7 +13,7 @@ int main(int argc,char** argv){try{
     if(argc<5 || argc>8)throw std::runtime_error("Expected python, worker, weights and group count");
     int groups=std::stoi(argv[4]);PolicyRuntime runtime;runtime.load(argv[1],argv[2],argv[3],"Auto");auto ready=wait(runtime);
     if(!runtime.groupedSchema() || runtime.groupCount()!=groups || ready.tg!=5)throw std::runtime_error("Lost practical schema/timer/group metadata");
-    if(argc>=6){int features=std::stoi(argv[5]);if((features==14)!=runtime.legacyGroupSchema() || (features==4 || features==5)!=runtime.classificationSchema())throw std::runtime_error("Lost notebook feature layout");}
+    if(argc>=6){int features=std::stoi(argv[5]);if((features==14)!=runtime.legacyGroupSchema() || (features==4 || features==5 || features==6)!=runtime.classificationSchema())throw std::runtime_error("Lost notebook feature layout");}
     const int expected=argc>=7?std::stoi(argv[6]):groups-1;
     if(argc==8 && groupOrderName(ready.groupOrder)!=std::string(argv[7]))throw std::runtime_error("Lost policy group order");
     const int target=expected<0?groups-1:expected;

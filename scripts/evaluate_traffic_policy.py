@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 from rl_policy_worker import Policy
 from traffic_rl_env import TrafficLightEnv
-from camera_observations import camera_group_observation
+from camera_observations import camera_group_observation,group_summary_observation
 
 
 def evaluate(policy, args, seed, baseline=False):
@@ -18,7 +18,8 @@ def evaluate(policy, args, seed, baseline=False):
                     group_order=timing.get('group_order','free'),max_vehicles=args.max_vehicles,
                     min_rate=args.min_rate,max_rate=args.max_rate,zero_probability=args.zero_probability,
                     rate_change_min=args.rate_change_min,rate_change_max=args.rate_change_max)
-    if policy.camera_schema:settings['observation_schema']='cameras-timed' if policy.camera_timing else 'cameras'
+    if policy.camera_schema:settings['observation_schema']='cameras-timed' if policy.green_history else 'cameras-v2' if policy.camera_timing else 'cameras'
+    if not policy.camera_schema:settings['observation_schema']='practical' if policy.green_history else 'practical-v1'
     if args.groups:
         settings["groups"] = args.groups
     elif policy.camera_schema:
@@ -35,7 +36,7 @@ def evaluate(policy, args, seed, baseline=False):
             choice=any(mask[:-1]);choice_rows+=int(choice);hold_only+=int(not choice)
             if baseline:
                 action = policy.groups
-                state=camera_group_observation(observation,policy.groups,policy.camera_layout) if policy.camera_schema else observation
+                state=camera_group_observation(observation,policy.groups,policy.camera_layout) if policy.camera_schema else group_summary_observation(observation,policy.groups)
                 green = np.flatnonzero(state[:, 1] == 2)
                 if len(green) and state[green[0], 2] >= args.fixed_green:
                     candidates = [(int(green[0])+i) % policy.groups for i in range(1, policy.groups)]
@@ -52,6 +53,7 @@ def evaluate(policy, args, seed, baseline=False):
                 mean_stopped_seconds=info["mean_stopped_s"], max_stopped_seconds=info["max_stopped_s"],
                 active=info["active_vehicles"], offered=info["requested_spawns"], inserted=info["inserted_spawns"],
                 physical_collisions=info["physical_collisions"],choice_rows=choice_rows,hold_only_rows=hold_only,
+                current_max_stop_s=info['current_max_stop_s'],max_wait_penalty_total=info['max_wait_penalty_total'],
                 voluntary_holds=voluntary_holds,switch_requests=sum(counts[:-1]),action_counts=counts)
 
 

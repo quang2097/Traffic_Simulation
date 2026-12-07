@@ -3,7 +3,9 @@ import numpy as np
 
 CAMERA_SCHEMA = "traffic_queue_cameras_v1"
 TIMED_CAMERA_SCHEMA = "traffic_queue_cameras_v2"
-CAMERA_SCHEMAS = (CAMERA_SCHEMA, TIMED_CAMERA_SCHEMA)
+GREEN_CAMERA_SCHEMA = "traffic_queue_cameras_v3"
+GREEN_GROUP_SCHEMA = "traffic_queue_class_v2"
+CAMERA_SCHEMAS = (CAMERA_SCHEMA, TIMED_CAMERA_SCHEMA, GREEN_CAMERA_SCHEMA)
 GROUP_STATE_FEATURES = ("phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s")
 
 
@@ -20,20 +22,27 @@ def validate_camera_layout(layout, groups):
     return layout
 
 
-def camera_feature_names(layout, groups, timing=False):
+def camera_feature_names(layout, groups, timing=False, green_history=False):
     return ([f"camera_{c['signal_id']}_queue_code" for c in layout] +
             ([f"camera_{c['signal_id']}_queue_age_s" for c in layout] if timing else []) +
-            [f"group_{g+1}_{name}" for g in range(groups) for name in GROUP_STATE_FEATURES])
+            [f"group_{g+1}_{name}" for g in range(groups) for name in GROUP_STATE_FEATURES+(('time_since_green_s',) if green_history else ())])
+
+
+def group_summary_observation(observation, groups):
+    x=np.asarray(observation)
+    if x.size not in (5*groups,6*groups):raise ValueError('Observation width differs from group count')
+    return x.reshape(groups,-1)[:,:5]
 
 
 def camera_group_observation(observation, groups, layout):
     """Summarize only for eligibility checks; the network receives every camera."""
     x = np.asarray(observation)
-    offset = x.size-4*groups
+    features=5 if x.size==2*len(layout)+5*groups else 4
+    offset = x.size-features*groups
     if x.ndim != 1 or offset not in (len(layout),2*len(layout)):
         raise ValueError("Observation width differs from the camera/group layout")
     result = np.zeros((groups,5),dtype=x.dtype)
-    result[:,1:] = x[offset:].reshape(groups,4)
+    result[:,1:] = x[offset:].reshape(groups,features)[:,:4]
     for i,camera in enumerate(layout):
         result[camera['group'],0] = max(result[camera['group'],0],x[i])
     return result
@@ -46,7 +55,7 @@ def camera_sensor_noise(observation, rng, groups, layout, dropout=.02, confusion
     changed=rng.random(len(codes)) < confusion
     codes[changed]=np.clip(codes[changed]+rng.choice([-1,1],changed.sum()),0,3)
     codes[rng.random(len(codes)) < dropout]=0
-    if len(x)==2*len(layout)+4*groups:
+    if len(x) in (2*len(layout)+4*groups,2*len(layout)+5*groups):
         ages=x[len(layout):2*len(layout)]
         ages[codes!=original]=0
     return x

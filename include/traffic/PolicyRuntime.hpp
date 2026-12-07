@@ -22,6 +22,7 @@ struct PolicyReply {
     GroupOrder groupOrder=GroupOrder::Free;
     std::vector<SignalRegion> cameras;
     bool cameraTiming=false;
+    bool greenHistory=false;
 };
 class PolicyRuntime {
 public:

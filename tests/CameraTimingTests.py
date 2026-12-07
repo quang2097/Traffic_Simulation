@@ -75,7 +75,7 @@ class CameraTimingTests(unittest.TestCase):
             root=Path(temporary)
             for seed in (70,71):
                 with TrafficLightEnv(ROOT/'Map/hallo.png',ROOT/'Map/hallo.nodes',ROOT/'Map/hallo.nodes.signals',root/'data',
-                    observation_schema='cameras-timed',duration=8,tg=5,tr=2,yellow=1,min_green=1,max_red=0,zero_probability=1,
+                    observation_schema='cameras-v2',duration=8,tg=5,tr=2,yellow=1,min_green=1,max_red=0,zero_probability=1,
                     camera_range=73,short_limit=17,moderate_limit=49) as env:
                     obs,info=env.reset(seed);self.assertEqual(obs.shape,(32,));self.assertEqual(obs[8:16].tolist(),[0]*8)
                     while not info['done']:obs,_,_,_,info=env.step(4)

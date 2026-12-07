@@ -24,7 +24,7 @@ def main():
 
 Run cells in order. Set your indexed dataset folder and output folder in Configuration.
 The notebook is self-contained for Colab; it also runs locally. Dataset metadata sets
-group count, camera ROI, queue cutoffs and all controller timers. Group-summary schema 5 uses 20
+group count, camera ROI, queue cutoffs and all controller timers. Earlier group-summary schema 5 uses 20
 inputs for four groups: `[queue_code, phase, phase_age_s, tr_remaining_s, tg_remaining_s]` per group.
 
 New separate-camera schema-7 data uses queue class and seconds since its last class change for each camera, plus four controller values per group (32 inputs for eight cameras/four groups). Schema-5/6 data remains supported; keep observation schemas in separate datasets.
@@ -147,7 +147,7 @@ print('Groups / inputs / actions:', cfg.group_count, cfg.obs_dim, cfg.act_dim)
 print('Exact training camera/timers:', json.dumps({k: profiles[k] for k in PROFILE_KEYS}, indent=2))
 """), cell("code", "network", """
 #@title 5. Build dynamic-width dueling Q network with hard safety masks
-q_net = TrafficQNetwork(cfg.group_count, cfg.hidden_dims, profiles['min_green_s'], profiles['group_order'], profiles.get('camera_layout'), profiles.get('observation_schema') == TIMED_CAMERA_SCHEMA).to(device)
+q_net = TrafficQNetwork(cfg.group_count, cfg.hidden_dims, profiles['min_green_s'], profiles['group_order'], profiles.get('camera_layout'), profiles.get('observation_schema') in (TIMED_CAMERA_SCHEMA,GREEN_CAMERA_SCHEMA), profiles.get('fairness_features',False)).to(device)
 print(q_net)
 """), cell("code", "training", """
 #@title 6. Offline CQL, then optional live C++ Double-DQN
@@ -167,6 +167,7 @@ report = dict(dataset=data['audit'], config=asdict(cfg), reward_scale=reward_sca
               seeds={name: sorted({r['seed'] for r in rows}) for name,rows in splits.items()},
               validation=validation, test=test_metrics, live=ddqn_hist,
               controller={k: profiles[k] for k in PROFILE_KEYS},
+              reward_profile={k: profiles[k] for k in ('reward_version','max_wait_threshold_s','max_wait_penalty_weight','max_wait_penalty_curve','green_history_rule') if k in profiles},
               note='TD loss/action counts are diagnostics. Compare held-out simulator rollouts with fixed-time control.')
 (out_dir/'training_report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
 print(json.dumps({'validation': validation, 'test': test_metrics}, indent=2))

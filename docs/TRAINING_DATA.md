@@ -28,9 +28,27 @@ These are **desired free-flow speeds**. Road speed limits, acceleration, traffic
 
 The local DDQN notebook has equivalent speed controls in Title 3, including an optional live-only road-limit override. See [live speed settings](RL_CONTROLLER.md#live-vehicle-speed-settings).
 
+## Built-in maximum-wait penalty and green history
+
+New classification recordings use **schema 8** automatically. No extra checkbox is required. Existing camera/group aggregation controls select only how queue classes are represented.
+
+The simulation tracks `current_max_stop_s`: the largest **stop timer since the last light** among vehicles currently present. This is not the lifetime maximum recorded in trip results. The current maximum can fall as a waiting vehicle crosses a stop line or leaves. The per-vehicle timer accumulates stopped seconds and retains that accumulated value while rolling toward the light; it resets at the forward crossing.
+
+An extra reward cost starts above **60 s**. Its rate is `max(0, (current_max_stop_s - 60) / 60) ** 2`, with built-in weight 1. At 120 s it costs 1 additional reward unit per simulated second; at 180 s it costs 4. The tracker integrates this rate with simulated time, and transitions subtract the increase in its cumulative integral. Resetting a vehicle's timer drops the current rate without erasing past reward costs. Growing waits are integrated analytically; other changes use the adjacent observation rates. This avoids charging the full penalty once per decision, which would depend on action duration.
+
+The joint reward is **negative camera stopped-vehicle seconds, minus the excessive-wait integral, minus actual switch costs**. Group rewards share the extra joint cost among occupied groups so their sum agrees with the joint reward. Mandatory Tg, yellow, Tr and minimum-green locks still apply. Maximum-red enforcement remains a separate optional hard rule.
+
+Each group also tracks `time_since_green_s` and `last_green_at_s`. The elapsed clock resets when the group enters green, then increases through green, yellow and red until the next green. Groups not yet served use time since episode start, with `last_green_at_s = -1`. Restarting an episode clears the histories. The input clock is elapsed simulated seconds, suitable for a real controller's local clock.
+
+New camera observations are all queue codes, all queue ages, then `[phase, phase_age_s, tr_remaining_s, tg_remaining_s, time_since_green_s]` per group. Their width is **2 × cameras + 5 × groups**: eight cameras/four groups use **36 inputs**. Group-summary observations use `[queue_code, phase, phase_age_s, tr_remaining_s, tg_remaining_s, time_since_green_s]`, or **24 inputs** for four groups. Actual per-vehicle waiting measurements supply the training reward; they are not additional sensor inputs to the classification-only policy.
+
+Transitions include current/next maximum stop, group elapsed clocks and last-green timestamps, `max_wait_penalty_delta`, and a `reward_components` breakdown. Metadata embeds `reward_version: max_wait_v1`, the threshold, weight, curve and clock convention. CSV camera/group rows contain both green-history fields. Both notebooks infer the new model width, validate reward components and export the matching TorchScript/ONNX contract. Collect episodes long and busy enough to include waits above the threshold.
+
+Use a **new dataset folder and retrain**. Older datasets retain their original rewards/layouts and must not be mixed with schema 8. New headless defaults and `--observation-schema practical` / `cameras-timed` use schema 8. Compatibility names are `practical-v1` (schema 5), `cameras` (schema 6), and `cameras-v2` (schema 7). Older weights still load with their original input contract.
+
 ## Queue-state timing and stop timers
 
-New separate-camera recordings use **schema 7**, `traffic_queue_cameras_v2`. Inputs are all camera `queue_code` values in signal-ID order, then all camera `queue_age_s` values in the same order, then each group's `[phase, phase_age_s, tr_remaining_s, tg_remaining_s]`. Width is **2 × cameras + 4 × groups**: eight cameras/four groups use **32 inputs**.
+Earlier separate-camera recordings use **schema 7**, `traffic_queue_cameras_v2`. Inputs are all camera `queue_code` values in signal-ID order, then all camera `queue_age_s` values in the same order, then each group's `[phase, phase_age_s, tr_remaining_s, tg_remaining_s]`. Width is **2 × cameras + 4 × groups**: eight cameras/four groups use **32 inputs**.
 
 `queue_age_s` is simulated seconds since that camera's latest class change. Every change resets it to zero, including none → short, short → moderate and short → none. A stable empty camera also ages. Each episode starts fresh at zero; the first observed class initializes the clock without inventing a change. Camera clocks are independent of signal phase clocks. The model receives elapsed age, which also works with a real classifier and a local monotonic clock, rather than an absolute episode timestamp.
 

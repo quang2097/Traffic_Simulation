@@ -174,11 +174,16 @@ void SimulationView::policyPanel(){
     if(!policyRuntime_.contract().cameras.empty()){
         ImGui::SeparatorText("Individual camera classifications");auto state=trainingSnapshot();
         const auto& contract=policyRuntime_.contract();
-        if(contract.cameraTiming)ImGui::Text("Model inputs: %zu camera classes + %zu queue ages + %zu group timer/state values",contract.cameras.size(),contract.cameras.size(),state.groups.size()*4);
-        else ImGui::Text("Model inputs: %zu camera classes + %zu group timer/state values",contract.cameras.size(),state.groups.size()*4);
+        if(contract.cameraTiming)ImGui::Text("Model inputs: %zu camera classes + %zu queue ages + %zu group timer/state values",contract.cameras.size(),contract.cameras.size(),state.groups.size()*(contract.greenHistory?5:4));
+        else ImGui::Text("Model inputs: %zu camera classes + %zu group timer/state values",contract.cameras.size(),state.groups.size()*(contract.greenHistory?5:4));
         for(const auto& camera:contract.cameras){auto q=state.lights.find(camera.lightId);ImGui::Text("Group %d / Camera %llu: %s for %.1f s",camera.group+1,static_cast<unsigned long long>(camera.lightId),q==state.lights.end()?"UNAVAILABLE":queueCategoryName(q->second.category),q==state.lights.end()?0:q->second.queueAge);}
     }
-    if(policyRuntime_.groupedSchema())ImGui::Text("Group selection order: %s",groupOrderName(policyRuntime_.contract().groupOrder));
+    if(policyRuntime_.groupedSchema()){
+        ImGui::Text("Group selection order: %s",groupOrderName(policyRuntime_.contract().groupOrder));auto state=trainingSnapshot();
+        ImGui::Text("Current maximum stop since last light: %.1f s",state.currentMaxStop);
+        ImGui::Text("Excessive-wait penalty rate: %.2f / s",maxWaitPenaltyRate(state.currentMaxStop));
+        for(std::size_t g=0;g<state.groups.size();++g)if(state.groups[g].phase>=0)ImGui::Text("Group %zu: last green started %.1f s ago",g+1,state.groups[g].sinceGreen);
+    }
     ImGui::SeparatorText("Agent observations");
     for(int group=0;group<2;++group){ImGui::Text("Group %d: %.2f%%",group+1,policyObservation_.density[group]*100);ImGui::ProgressBar(static_cast<float>(policyObservation_.density[group]),ImVec2(-1,0));}
     ImGui::BeginDisabled(policyTiming_.active());

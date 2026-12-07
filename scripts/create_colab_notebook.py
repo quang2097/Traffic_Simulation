@@ -43,7 +43,7 @@ def offline_helpers(source):
             node.body = [field for field in node.body if not (isinstance(field, ast.AnnAssign) and isinstance(field.target, ast.Name) and (field.target.id in excluded or field.target.id.startswith("online_")))]
         body.append(node)
     module.body = body
-    return '"""Offline schema-5/6/7 dataset validation, safety-masked network and CQL training."""\n'+ast.unparse(module)+"\n"
+    return '"""Offline schema-5/6/7/8 dataset validation, safety-masked network and CQL training."""\n'+ast.unparse(module)+"\n"
 
 
 def main():
@@ -67,7 +67,7 @@ order. Everything needed for offline training and export is included in this fil
 Timed schema-7 data includes independent camera queue classes and queue-state ages. The model width is inferred from metadata; eight cameras/four groups use 32 inputs. Existing schema-5/6 data keeps its original input layout.
 
 1. Mount Google Drive and install missing Python packages.
-2. Set `ROOT_DIR` to your indexed schema-5, schema-6 or schema-7 dataset folder and `OUTPUT_DIR` to a
+2. Set `ROOT_DIR` to your indexed schema-5, schema-6, schema-7 or schema-8 dataset folder and `OUTPUT_DIR` to a
    separate folder for this notebook's results.
 3. Run training, inspect held-out diagnostics, and export/download the ZIP bundle.
 

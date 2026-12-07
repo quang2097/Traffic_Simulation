@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
-from camera_observations import CAMERA_SCHEMA, TIMED_CAMERA_SCHEMA, CAMERA_SCHEMAS, validate_camera_layout, camera_feature_names, camera_group_observation
+from camera_observations import CAMERA_SCHEMA, TIMED_CAMERA_SCHEMA, GREEN_CAMERA_SCHEMA, GREEN_GROUP_SCHEMA, CAMERA_SCHEMAS, group_summary_observation, validate_camera_layout, camera_feature_names, camera_group_observation
 
 FEATURE_NAMES = ["queue_code", "phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s"]
 PROFILE_KEYS = ("Tg_s", "yellow_s", "Tr_s", "min_green_s", "max_red_s", "max_red_enabled", "decision_interval_s",
@@ -137,7 +137,7 @@ def set_seed(seed):
 
 
 def hard_mask(observation, minimum, group_order="free", camera_layout=None, group_count=None):
-    g = camera_group_observation(np.asarray(observation).reshape(-1),group_count,camera_layout) if camera_layout else np.asarray(observation).reshape(-1, 5)
+    g = camera_group_observation(np.asarray(observation).reshape(-1),group_count,camera_layout) if camera_layout else group_summary_observation(observation,group_count) if group_count else np.asarray(observation).reshape(-1, 5)
     green = g[:, 1] == 2
     locked = np.any((g[:, 1] == 1) | (g[:, 3] >= 0) | (g[:, 4] >= 0))
     ready = green.sum() == 1 and np.all(~green | (g[:, 2]+1e-6 >= minimum)) and not locked
@@ -186,10 +186,12 @@ def load_schema5_dataset(data_dir):
                 if not line.strip():
                     continue
                 row = json.loads(line)
-                separate = row.get("schema") in (6,7)
-                timing = row.get("schema") == 7
-                if row.get("schema") not in (5,6,7) or row.get("features_per_group") != (4 if separate else 5):
-                    raise ValueError(f"{path}:{line_number}: expected schema 5 group classes or schema 6/7 separate cameras")
+                fair = row.get("schema") == 8
+                separate = row.get("schema") in (6,7) or (fair and row.get("camera_count",0)>0)
+                timing = row.get("schema") == 7 or (fair and separate)
+                state_features = (5 if separate else 6) if fair else (4 if separate else 5)
+                if row.get("schema") not in (5,6,7,8) or row.get("features_per_group") != state_features:
+                    raise ValueError(f"{path}:{line_number}: expected schema 5 group classes or schema 6/7/8 classified cameras/groups")
                 sid, groups = row.get("session_id"), row.get("group_count")
                 if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", sid):
                     raise ValueError("Every transition needs its original indexed session_id")
@@ -203,16 +205,22 @@ def load_schema5_dataset(data_dir):
                     meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
                     validate_profile(meta)
                     camera_layout = validate_camera_layout(meta.get('camera_layout'),groups) if separate else []
-                    names = camera_feature_names(camera_layout,groups,timing) if separate else FEATURE_NAMES
-                    if meta.get("schema") != row['schema'] or meta.get("group_count") != groups or meta.get("seed") != row["seed"] or meta.get("feature_names") != names or meta.get("observation_schema") != (TIMED_CAMERA_SCHEMA if timing else CAMERA_SCHEMA if separate else "traffic_queue_class_v1"):
+                    names = camera_feature_names(camera_layout,groups,timing,fair) if separate else FEATURE_NAMES+(["time_since_green_s"] if fair else [])
+                    if meta.get("schema") != row['schema'] or meta.get("group_count") != groups or meta.get("seed") != row["seed"] or meta.get("feature_names") != names or meta.get("observation_schema") != (GREEN_CAMERA_SCHEMA if fair and separate else GREEN_GROUP_SCHEMA if fair else TIMED_CAMERA_SCHEMA if timing else CAMERA_SCHEMA if separate else "traffic_queue_class_v1"):
                         raise ValueError(f"Metadata/feature order mismatch for {sid}")
                     current = {key: meta[key] for key in PROFILE_KEYS}
                     current["group_count"] = groups
                     current['camera_layout'] = camera_layout
                     current['observation_schema'] = meta['observation_schema']
+                    current['fairness_features'] = fair
+                    if fair:
+                        profile=dict(reward_version='max_wait_v1',max_wait_threshold_s=60.,max_wait_penalty_weight=1.,max_wait_penalty_curve='squared_excess',green_history_rule='since_last_green_start')
+                        if meta.get('fairness_features') is not True or isinstance(meta.get('max_wait_penalty_weight'),bool) or any(meta.get(k)!=v for k,v in profile.items()):
+                            raise ValueError('Missing or incompatible built-in maximum-wait reward profile')
+                        current.update(profile)
                     if timing and meta.get('features_per_camera') != 2:
                         raise ValueError('Timed cameras require queue code and queue age per camera')
-                    if separate and (meta.get('camera_count') != len(camera_layout) or meta.get('observation_size') != len(camera_layout)*(2 if timing else 1)+4*groups):
+                    if separate and (meta.get('camera_count') != len(camera_layout) or meta.get('observation_size') != len(camera_layout)*(2 if timing else 1)+state_features*groups):
                         raise ValueError("Metadata camera count/observation width differs from its layout")
                     if signature is not None and current != signature:
                         raise ValueError("Mixed camera, timer, group-order, group-count or reward settings; train separate models")
@@ -260,9 +268,9 @@ def load_schema5_dataset(data_dir):
                     raise ValueError("Inconsistent termination/truncation flags")
                 for key, mask_name, code_name in (("observation", "action_mask", "queue_code"), ("next_observation", "next_action_mask", "next_queue_code")):
                     values = np.asarray(row.get(key), dtype=np.float32)
-                    if values.shape != ((len(camera_layout)*(2 if timing else 1)+4*groups) if separate else groups*5,) or not np.isfinite(values).all():
+                    if values.shape != ((len(camera_layout)*(2 if timing else 1)+state_features*groups) if separate else groups*state_features,) or not np.isfinite(values).all():
                         raise ValueError(f"Invalid {key} shape/values")
-                    g = camera_group_observation(values,groups,camera_layout) if separate else values.reshape(groups,5)
+                    g = camera_group_observation(values,groups,camera_layout) if separate else group_summary_observation(values,groups)
                     if separate:
                         codes = values[:len(camera_layout)]
                         camera_key = 'next_camera_queue_code' if key.startswith('next_') else 'camera_queue_code'
@@ -283,11 +291,30 @@ def load_schema5_dataset(data_dir):
                             raise ValueError("Camera mapping and active group phases disagree")
                     if not np.isin(g[:,0], [0,1,2,3]).all() or not np.isin(g[:,1], [-1,0,1,2]).all() or (g[:,2] < 0).any() or (g[:,3:] < -1).any():
                         raise ValueError("Invalid queue classes, phases or timer values")
+                    if fair:
+                        prefix='next_' if key.startswith('next_') else ''
+                        at=row['next_time'] if prefix else row['time']
+                        ages=values[2*len(camera_layout):].reshape(groups,5)[:,-1] if separate else values.reshape(groups,6)[:,-1]
+                        logged=np.asarray(row.get(prefix+'time_since_green_s'),dtype=np.float64)
+                        timestamps=np.asarray(row.get(prefix+'last_green_at_s'),dtype=np.float64)
+                        maximum=row.get(prefix+'current_max_stop_s')
+                        if (logged.shape!=(groups,) or timestamps.shape!=(groups,) or not np.isfinite(timestamps).all() or not np.isfinite(logged).all()
+                            or (ages<0).any() or not np.allclose(ages,logged,atol=1e-4) or (timestamps < -1).any() or ((timestamps<0)&(timestamps!=-1)).any()
+                            or (timestamps>at+1e-6).any() or ((g[:,1]==2)&(timestamps<0)).any() or not np.allclose(ages,at-np.maximum(timestamps,0),atol=1e-4)
+                            or isinstance(maximum,bool) or not isinstance(maximum,(int,float)) or not math.isfinite(maximum) or maximum<0):
+                            raise ValueError('Invalid green-history clocks or current maximum stop')
                     if row.get(code_name) != g[:,0].tolist():
                         raise ValueError(f"Missing or inconsistent {code_name}")
                     mask = np.asarray(row.get(mask_name))
                     if mask.shape != (groups+1,) or not np.isin(mask, [0,1]).all() or not mask[-1] or np.any(mask.astype(bool) & ~hard_mask(values, meta["min_green_s"],meta["group_order"],camera_layout,groups)):
                         raise ValueError(f"Invalid {mask_name}: locked/empty/non-red actions must be masked")
+                if fair:
+                    components=row.get('reward_components',{})
+                    costs=[components.get(k) for k in ('stopped_vehicle_seconds','max_wait_penalty','switch_penalty')]
+                    if any(isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) or x < -1e-6 for x in costs):
+                        raise ValueError('Invalid maximum-wait reward components')
+                    if not math.isclose(row['reward'],-sum(costs),rel_tol=1e-6,abs_tol=1e-5) or not math.isclose(row.get('max_wait_penalty_delta',-1),costs[1],rel_tol=1e-6,abs_tol=1e-5):
+                        raise ValueError('Maximum-wait reward breakdown differs from reward')
                 action = row.get("action")
                 if type(action) is not int or not 0 <= action <= groups or not row["action_mask"][action]:
                     raise ValueError("Illegal logged action; reject it instead of relabelling it as hold")
@@ -318,6 +345,9 @@ def load_schema5_dataset(data_dir):
     counts = np.bincount([r['action'] for r in eligible],minlength=groups+1).tolist()
     report = dict(total_rows=len(records), stage1_rows=len(eligible), excluded_forced_rows=forced, duplicate_rows=duplicates,
                   sessions=len(metas), action_counts=counts, simulation_seeds=sorted({r['seed'] for r in eligible}))
+    if signature.get('fairness_features'):
+        report['max_wait_penalty_total']=sum(r['max_wait_penalty_delta'] for r in records)
+        report['max_observed_current_stop_s']=max(max(r['current_max_stop_s'],r['next_current_max_stop_s']) for r in records)
     report['decision_coverage']=decision_coverage(eligible,groups+1)
     report['decision_coverage_by_seed']=decision_coverage_by_seed(eligible,groups+1)
     print(json.dumps({k:v for k,v in report.items() if k != "decision_coverage_by_seed"}, indent=2))
@@ -349,7 +379,7 @@ def split_dataset(data, seed=42):
 
 
 class TrafficQNetwork(nn.Module):
-    def __init__(self, group_count=4, hidden_dims=(256,256,128), min_green_s=5., group_order="free", camera_layout=None, camera_timing=False):
+    def __init__(self, group_count=4, hidden_dims=(256,256,128), min_green_s=5., group_order="free", camera_layout=None, camera_timing=False, green_history=False):
         super().__init__()
         self.group_count = group_count
         if group_order not in ("free", "fixed"):
@@ -359,15 +389,18 @@ class TrafficQNetwork(nn.Module):
         self.camera_ids = [c['signal_id'] for c in layout]
         self.camera_groups = [c['group'] for c in layout]
         self.camera_count = len(layout)
-        self.camera_timing = bool(camera_timing) and bool(layout)
+        self.green_history = bool(green_history)
+        self.group_features = 6 if self.green_history else 5
+        self.state_features = 5 if self.green_history else 4
+        self.camera_timing = (bool(camera_timing) or self.green_history) and bool(layout)
         self.camera_state_offset = self.camera_count*(2 if self.camera_timing else 1)
-        self.obs_dim, self.act_dim = self.camera_state_offset+group_count*4 if layout else group_count*5, group_count+1
+        self.obs_dim, self.act_dim = self.camera_state_offset+group_count*self.state_features if layout else group_count*self.group_features, group_count+1
         if layout:
             membership = torch.zeros(self.camera_count,group_count)
             for i,c in enumerate(layout):membership[i,c['group']]=1
             self.register_buffer('camera_membership',membership)
         self.register_buffer("min_green_t", torch.tensor(float(min_green_s)))
-        self.register_buffer("obs_scale", torch.tensor([3.]*self.camera_count+([60.]*self.camera_count if self.camera_timing else [])+[2.,60.,10.,10.]*group_count if layout else [3.,2.,60.,10.,10.]*group_count))
+        self.register_buffer("obs_scale", torch.tensor([3.]*self.camera_count+([60.]*self.camera_count if self.camera_timing else [])+([2.,60.,10.,10.]+([60.] if self.green_history else []))*group_count if layout else ([3.,2.,60.,10.,10.]+([60.] if self.green_history else []))*group_count))
         layers, width = [], self.obs_dim
         if not hidden_dims or any(type(h) is not int or h < 1 for h in hidden_dims):
             raise ValueError("Use positive hidden layer widths")
@@ -379,11 +412,11 @@ class TrafficQNetwork(nn.Module):
 
     def compute_action_mask(self, obs):
         if self.camera_count:
-            state = obs[:,self.camera_state_offset:].reshape(-1,self.group_count,4)
+            state = obs[:,self.camera_state_offset:].reshape(-1,self.group_count,self.state_features)[:,:,:4]
             queued = (obs[:,:self.camera_count] > 0).to(obs.dtype) @ self.camera_membership
             g = torch.cat((queued.unsqueeze(2),state),dim=2)
         else:
-            g = obs.reshape(-1,self.group_count,5)
+            g = obs.reshape(-1,self.group_count,self.group_features)[:,:,:5]
         green = g[:,:,1] == 2
         locked = ((g[:,:,1] == 1) | (g[:,:,3] >= 0) | (g[:,:,4] >= 0)).any(dim=1,keepdim=True)
         mature = (~green | (g[:,:,2]+1e-6 >= self.min_green_t)).all(dim=1,keepdim=True)
@@ -601,7 +634,8 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
                     short_limit=meta['short_limit_m'],moderate_limit=meta['moderate_limit_m'],switch_penalty=meta['switch_penalty'],
                     group_order=meta['group_order'])
     layout = meta.get('camera_layout',[])
-    if layout:settings['observation_schema']='cameras-timed' if meta['observation_schema']==TIMED_CAMERA_SCHEMA else 'cameras'
+    if layout:settings['observation_schema']='cameras-timed' if meta['observation_schema']==GREEN_CAMERA_SCHEMA else 'cameras-v2' if meta['observation_schema']==TIMED_CAMERA_SCHEMA else 'cameras'
+    else:settings['observation_schema']='practical' if meta['observation_schema']==GREEN_GROUP_SCHEMA else 'practical-v1'
     if cfg.live_groups:
         settings['groups'] = cfg.live_groups
     reserved = {r['seed'] for name in ('validation','test') for r in split[name]}

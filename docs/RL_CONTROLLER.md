@@ -46,7 +46,7 @@ CLI equivalents are `--online-speed-means`, `--online-speed-stds`, `--online-ran
 
 ## Camera queue-change clocks
 
-New schema-7 weights (`traffic_queue_cameras_v2`) receive a queue class and seconds since its last change for each camera. Eight cameras/four groups use 32 inputs. Both training notebooks infer this layout from dataset metadata; exported TorchScript and ONNX files embed the timing layout and camera mapping. The RL controller supplies current camera ages automatically and displays them beside each camera class. Its Tg, yellow, Tr, minimum-green and optional maximum-red rules still control legal actions.
+Schema-7 weights (`traffic_queue_cameras_v2`) receive a queue class and seconds since its last change for each camera. Eight cameras/four groups use 32 inputs. Both training notebooks infer this layout from dataset metadata; exported TorchScript and ONNX files embed the timing layout and camera mapping. The RL controller supplies current camera ages automatically and displays them beside each camera class. Its Tg, yellow, Tr, minimum-green and optional maximum-red rules still control legal actions.
 
 A real camera adapter must track each classifier's most recent output and a monotonic change time independently: on a new class, record the current time; supply `now - changed_time` with that class. Start each camera at age zero and update the clock on every classifier observation, including changes between policy decisions. Do not use traffic-light phase age for queue age. New timing features require a newly trained model; older weights retain their original input width. See [recording fields and reset rules](TRAINING_DATA.md#queue-state-timing-and-stop-timers).
 
@@ -340,3 +340,10 @@ camera persistence and the full safety pipeline in Native/SUMO paired tests.
 `evaluate_traffic_policy.py` supports group-summary, individual-camera and timed-camera weights. Camera models restore their trained group mapping and require matching signal IDs. Use `--max-vehicles`, `--min-rate`, `--max-rate`, `--zero-probability`, and `--rate-change-min/max` to control the compared demand; both controllers use the same seed and conditions. Outputs include switch requests, voluntary holds, throughput and camera-observed stopped time. The `fixed_green` baseline gives a green group its configured service time, then requests the next eligible queued red group; it retains the full Tg/yellow/Tr sequence.
 
 The local notebook also records `live.validation_before_live` and `live.validation_after_live`, including choice-state TD and voluntary hold rates. These distinguish an offline policy's existing bias from a regression during live DDQN. Neither checkpoint selection nor final weights are changed automatically by these diagnostics. Compare traffic rollouts before choosing a policy; a reduction in Hold frequency alone is not a performance measure.
+
+
+## Built-in long-wait objective and last-green clock
+
+Schema-8 models receive `time_since_green_s` for every group. The clock resets on each entry into green and then increases until the next entry, including time spent green. Camera models (`traffic_queue_cameras_v3`) use 2C + 5G inputs; group summaries (`traffic_queue_class_v2`) use 6G. Eight cameras/four groups use 36 inputs. These models are trained with the automatic excessive-current-wait penalty described in the [dataset guide](TRAINING_DATA.md#built-in-maximum-wait-penalty-and-green-history).
+
+The Training data and RL controller panels display the current maximum stop timer, current extra penalty rate and group green-history clocks. A real controller can maintain these group clocks from its own green activation events. Simulator per-vehicle wait timers are used for the training reward, preserving classifier-only deployment inputs. New weights embed their reward profile and observation layout; old weights retain their previous layout. Regenerate data and retrain to use the new objective and clock inputs.

@@ -27,7 +27,7 @@ class OptionalMaxRedTests(unittest.TestCase):
             directory=Path(temporary);dataset=directory/'data'
             for seed in (70,71):
                 with TrafficLightEnv(fixture/'custom-map3.png',fixture/'seven-lane-routing4.nodes',fixture/'seven-lane-routing4.nodes.signals',dataset,
-                                     groups='0,1,2,3',duration=24,tg=5,tr=2,yellow=1,min_green=1,max_red=5,max_red_enabled=False,
+                                     groups='0,1,2,3',observation_schema='practical-v1',duration=24,tg=5,tr=2,yellow=1,min_green=1,max_red=5,max_red_enabled=False,
                                      zero_probability=1,max_vehicles=10) as env:
                     obs,info=env.reset(seed)
                     self.assertFalse(info['max_red_enabled'])
@@ -79,7 +79,7 @@ class OptionalMaxRedTests(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             # Same seed/camera/timers except for maximum-red mode must not mix.
             with TrafficLightEnv(fixture/'custom-map3.png',fixture/'seven-lane-routing4.nodes',fixture/'seven-lane-routing4.nodes.signals',dataset,
-                                 groups='0,1,2,3',duration=8,tg=5,tr=2,yellow=1,min_green=1,max_red=5,zero_probability=1,max_vehicles=10) as env:
+                                 groups='0,1,2,3',observation_schema='practical-v1',duration=8,tg=5,tr=2,yellow=1,min_green=1,max_red=5,zero_probability=1,max_vehicles=10) as env:
                 env.reset(72)
                 ended=False
                 while not ended:

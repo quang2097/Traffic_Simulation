@@ -163,7 +163,7 @@ class PracticalTests(unittest.TestCase):
             dataset = Path(temporary)/"dataset"
             for seed in (74, 75):
                 with TrafficLightEnv(fixture/"custom-map3.png", fixture/"seven-lane-routing4.nodes", fixture/"seven-lane-routing4.nodes.signals", dataset,
-                                     groups="0,1,2,3", duration=32, decision_interval=1, max_red=10,
+                                     groups="0,1,2,3", observation_schema="practical-v1", duration=32, decision_interval=1, max_red=10,
                                      tg=5, tr=2, yellow=1, min_green=1, camera_range=50,
                                      min_rate=.1, max_rate=.2, zero_probability=0) as env:
                     obs, info = env.reset(seed)

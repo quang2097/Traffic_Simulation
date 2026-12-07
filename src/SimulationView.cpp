@@ -359,6 +359,9 @@ void SimulationView::frame(double realSeconds) {
     ImGui::Text("Completed by green junction clearing: %llu",static_cast<unsigned long long>(simulation_.completedOnGreen()));
     ImGui::Text("Completed by manual deletion: %llu",static_cast<unsigned long long>(simulation_.manuallyCompleted()));
     auto stops=simulation_.stopStatistics(includeCompletedStops_);
+    double currentMaxStop=0;for(const auto& vehicle:simulation_.entities())currentMaxStop=std::max(currentMaxStop,vehicle.signalStopSeconds);
+    ImGui::Text("Current maximum stop since last light: %.2f s",currentMaxStop);
+    ImGui::Text("Excessive-wait training cost: %.2f / s",maxWaitPenaltyRate(currentMaxStop));
     ImGui::Text("Stopped seconds / vehicle: mean (average) %.2f | min %.2f | max %.2f",
         stops.meanSeconds,stops.minSeconds,stops.maxSeconds);
     if(editorMode_==7) ImGui::TextColored(ImVec4(.3f,.9f,1,1),"Permissive light: click %s %s",linkedStage_==0?"stop-line":"allowed-exit",linePending_?"end":"start");
@@ -712,6 +715,11 @@ void SimulationView::lightGroupEditor(){
                 ImGui::PushID(group);
                 auto text="Group "+std::to_string(group+1);
                 if(ImGui::TreeNodeEx("##Group timing",group==selected.trGroup?ImGuiTreeNodeFlags_DefaultOpen:0,"%s",text.c_str())){
+                    const auto& state=waitTracker_.snapshot();if(group>=0 && group<static_cast<int>(state.groups.size())){
+                        const auto& history=state.groups[group];
+                        if(history.lastGreenAt<0)ImGui::Text("No green yet; %.1f s since reset",history.sinceGreen);
+                        else ImGui::Text("Last green started %.1f s ago",history.sinceGreen);
+                    }
                     bool changed=typedDouble("Group green (s)",&green,.1,3600,"%.3f");
                     changed|=typedDouble("Group yellow (s)",&yellow,0,3600,"%.3f");
                     ImGui::BeginDisabled(shared);

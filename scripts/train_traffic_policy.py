@@ -13,7 +13,7 @@ import numpy as np
 import torch
 from torch import nn
 from traffic_observations import FEATURES, SCHEMA, sensor_noise, queue_action_mask
-from camera_observations import CAMERA_SCHEMA,TIMED_CAMERA_SCHEMA,camera_group_observation,camera_sensor_noise
+from camera_observations import CAMERA_SCHEMA,TIMED_CAMERA_SCHEMA,GREEN_CAMERA_SCHEMA,GREEN_GROUP_SCHEMA,group_summary_observation,camera_group_observation,camera_sensor_noise
 
 
 class DuelingPolicy(nn.Module):
@@ -66,7 +66,7 @@ def load_dataset(path, groups=None):
     combined = path / "transitions.jsonl" if path.is_dir() else path
     with combined.open(encoding="utf-8-sig") as stream:
         first=next((json.loads(line) for line in stream if line.strip()),{})
-    if first.get('schema') in (6,7):
+    if first.get('schema') in (6,7,8):
         from classification_notebook import load_schema5_dataset
         data=load_schema5_dataset(path);m=data['meta']
         if groups is not None and groups!=m['group_count']:raise ValueError("Requested group count differs from the camera dataset")
@@ -78,7 +78,7 @@ def load_dataset(path, groups=None):
     with combined.open(encoding="utf-8") as stream:
         for number, line in enumerate(stream, 1):
             row = json.loads(line)
-            if row.get("schema") in (6,7):raise ValueError("Mixed group-summary and separate-camera schemas; train separate models")
+            if row.get("schema") in (6,7,8):raise ValueError("Mixed group-summary and separate-camera schemas; train separate models")
             if row.get("schema") != 5 or (groups is not None and row.get("group_count") != groups):
                 skipped += 1
                 continue
@@ -216,21 +216,23 @@ def batch_tensors(rows, device, rng=None, camera_range=50, camera_layout=None, g
     obs = np.asarray([r["observation"] for r in rows], dtype=np.float32)
     nxt = np.asarray([r["next_observation"] for r in rows], dtype=np.float32)
     if rng is not None and not camera_layout:
-        obs = np.stack([sensor_noise(x.reshape(-1, len(FEATURES)), rng, camera_range).reshape(-1) for x in obs])
-        nxt = np.stack([sensor_noise(x.reshape(-1, len(FEATURES)), rng, camera_range).reshape(-1) for x in nxt])
+        width=obs.shape[1]//group_count if group_count else len(FEATURES)
+        def augment(x):
+            groups=x.reshape(-1,width).copy();groups[:,:5]=sensor_noise(groups[:,:5],rng,camera_range);return groups.reshape(-1)
+        obs = np.stack([augment(x) for x in obs]);nxt = np.stack([augment(x) for x in nxt])
         # A false-negative camera augmentation must not teach a request that the
         # embedded policy must mask. Preserve presence only for the logged action.
         for i, row in enumerate(rows):
             action = row["action"]
-            if action < obs.shape[1]//len(FEATURES) and obs[i, action*len(FEATURES)] == 0:
-                obs[i, action*len(FEATURES)] = row["observation"][action*len(FEATURES)]
+            if action < obs.shape[1]//width and obs[i, action*width] == 0:
+                obs[i, action*width] = row["observation"][action*width]
     if rng is not None and camera_layout:
         obs=np.stack([camera_sensor_noise(x,rng,group_count,camera_layout) for x in obs])
         nxt=np.stack([camera_sensor_noise(x,rng,group_count,camera_layout) for x in nxt])
         for i,row in enumerate(rows):
             indices=[k for k,c in enumerate(camera_layout) if c['group']==row['action']]
             if indices and not np.any(obs[i,indices]>0):obs[i,indices]=np.asarray(row['observation'])[indices]
-    eligibility=lambda x:queue_action_mask(camera_group_observation(x,group_count,camera_layout) if camera_layout else x.reshape(-1,len(FEATURES)))
+    eligibility=lambda x:queue_action_mask(camera_group_observation(x,group_count,camera_layout) if camera_layout else group_summary_observation(x,group_count) if group_count else x.reshape(-1,len(FEATURES)))
     mask = np.asarray([r["action_mask"] for r in rows], dtype=bool)
     next_mask = np.asarray([r["next_action_mask"] for r in rows], dtype=bool)
     mask &= np.stack([eligibility(x) for x in obs])
@@ -261,12 +263,14 @@ def loss_for_batch(model, target, batch, gamma=.99, cql=.5):
 
 
 def export_policy(model, metadata, output, report):
-    if metadata.get('camera_layout'):
+    if metadata.get('camera_layout') or metadata.get('source_meta',{}).get('schema')==8:
         from export_notebook_weights import export_notebook_weights
-        output=Path(output);g=metadata['group_count'];layout=metadata['camera_layout'];offset=len(layout)*(2 if getattr(model,'camera_timing',False) else 1);width=offset+4*g
+        output=Path(output);g=metadata['group_count'];layout=metadata['camera_layout'];state_width=5 if getattr(model,'green_history',False) else 4;offset=len(layout)*(2 if getattr(model,'camera_timing',False) else 1);width=model.obs_dim
         samples=np.zeros((g,width),dtype=np.float32);samples[:,:len(layout)]=2
         for i in range(g):
-            states=samples[i,offset:].reshape(g,4);states[:,1]=model.min_green_t.item()+2;states[:,2:]=-1;states[i,0]=2
+            states=samples[i,offset:].reshape(g,state_width) if layout else samples[i].reshape(g,model.group_features)[:,1:]
+            if not layout:samples[i].reshape(g,model.group_features)[:,0]=2
+            states[:,1]=model.min_green_t.item()+2;states[:,2:4]=-1;states[i,0]=2
         export_notebook_weights(model,metadata['source_meta'],output,samples)
         (output/'training_report.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
         return output/'traffic_policy.pt'
@@ -383,9 +387,9 @@ def main():
     print(f"Stage 1: {len(cql_rows)} eligible transitions; excluded {len(forced_rows)} forced-switch transitions", flush=True)
     raw = np.asarray([r["observation"] for r in train], dtype=np.float32)
     camera_layout=metadata.get('camera_layout',[])
-    if camera_layout:
+    if camera_layout or metadata.get('source_meta',{}).get('schema')==8:
         from classification_notebook import TrafficQNetwork
-        model=TrafficQNetwork(metadata['group_count'],(128,128),metadata['controller']['min_green'],metadata['controller']['group_order'],camera_layout,metadata['source_meta']['observation_schema']==TIMED_CAMERA_SCHEMA)
+        model=TrafficQNetwork(metadata['group_count'],(128,128),metadata['controller']['min_green'],metadata['controller']['group_order'],camera_layout,metadata['source_meta']['observation_schema'] in (TIMED_CAMERA_SCHEMA,GREEN_CAMERA_SCHEMA),metadata['source_meta'].get('fairness_features',False))
     else:
         model = DuelingPolicy(raw.mean(0), raw.std(0), metadata["group_count"]+1,
                               metadata["controller"]["min_green"],metadata["controller"]["group_order"])
@@ -431,7 +435,8 @@ def main():
                         min_green=timing["min_green"], max_red=timing["max_red"],
                         decision_interval=timing["decision_interval"], camera_range=timing["camera_range"], short_limit=timing["short_limit"], moderate_limit=timing["moderate_limit"],
                         switch_penalty=metadata["switch_penalty"],group_order=timing["group_order"])
-        if camera_layout:settings["observation_schema"]="cameras-timed" if metadata["source_meta"]["observation_schema"]==TIMED_CAMERA_SCHEMA else "cameras"
+        if camera_layout:settings["observation_schema"]="cameras-timed" if metadata["source_meta"]["observation_schema"]==GREEN_CAMERA_SCHEMA else "cameras-v2" if metadata["source_meta"]["observation_schema"]==TIMED_CAMERA_SCHEMA else "cameras"
+        else:settings["observation_schema"]="practical" if metadata.get('source_meta',{}).get('schema')==8 else "practical-v1"
         if args.camera_groups:
             settings["groups"] = args.camera_groups
         with TrafficLightEnv(args.map, args.nodes, args.signals, Path(args.output)/"online-data", **settings) as env:
@@ -454,7 +459,7 @@ def main():
                 if rng.random() < epsilon:
                     action = int(rng.choice(np.flatnonzero(mask)))
                 else:
-                    measured = observation if noise_rng is None else camera_sensor_noise(observation,rng,metadata["group_count"],camera_layout) if camera_layout else sensor_noise(observation, rng, camera)
+                    measured = observation if noise_rng is None else camera_sensor_noise(observation,rng,metadata["group_count"],camera_layout) if camera_layout else np.concatenate((sensor_noise(observation[:,:5],rng,camera),observation[:,5:]),axis=1) if observation.shape[-1]==6 else sensor_noise(observation, rng, camera)
                     with torch.no_grad():
                         scores = model(torch.from_numpy(measured.reshape(1, -1))).numpy()[0]
                     action = int(np.where(mask, scores, -np.inf).argmax())

@@ -5,7 +5,7 @@ import subprocess
 from pathlib import Path
 import numpy as np
 from traffic_observations import SCHEMA, sensor_noise, queue_action_mask
-from camera_observations import CAMERA_SCHEMA, CAMERA_SCHEMAS,camera_group_observation,camera_sensor_noise
+from camera_observations import CAMERA_SCHEMA, GREEN_GROUP_SCHEMA, CAMERA_SCHEMAS, group_summary_observation,camera_group_observation,camera_sensor_noise
 
 
 class TrafficLightEnv:
@@ -62,13 +62,17 @@ class TrafficLightEnv:
     def _observation(self, result):
         observation = np.asarray(result["observation"], dtype=np.float32)
         if self.noisy:
-            if result["observation_schema"] not in (SCHEMA,*CAMERA_SCHEMAS):
+            if result["observation_schema"] not in (SCHEMA,GREEN_GROUP_SCHEMA,*CAMERA_SCHEMAS):
                 raise ValueError("Sensor augmentation requires the practical schema")
             if result['observation_schema'] in CAMERA_SCHEMAS:
                 observation=camera_sensor_noise(observation,self.rng,result['group_count'],result['camera_layout'])
                 measured=camera_group_observation(observation,result['group_count'],result['camera_layout'])
             else:
-                observation = sensor_noise(observation, self.rng, self.camera_range);measured=observation
+
+                if result['observation_schema']==GREEN_GROUP_SCHEMA:
+                    measured=sensor_noise(observation[:,:5],self.rng,self.camera_range)
+                    observation[:,:5]=measured
+                else:observation = sensor_noise(observation, self.rng, self.camera_range);measured=observation
             result["action_mask"] = (np.asarray(result["action_mask"], dtype=bool) & queue_action_mask(measured,result.get('group_order','free'))).astype(int).tolist()
         return observation
 
@@ -92,10 +96,10 @@ class TrafficLightEnv:
                 action = int(requests.argmax())
             else:
                 schema = self.last.get("observation_schema")
-                practical = schema in (SCHEMA,*CAMERA_SCHEMAS, "traffic_practical_v1")
+                practical = schema in (SCHEMA,GREEN_GROUP_SCHEMA,*CAMERA_SCHEMAS, "traffic_practical_v1")
                 phase_index, age_index = (1, 2) if schema == SCHEMA else (3, 4) if practical else (4, 6)
-                measured=camera_group_observation(np.asarray(self.last["observation"]),count,self.last["camera_layout"]) if schema in CAMERA_SCHEMAS else np.asarray(self.last["observation"])
-                if schema in CAMERA_SCHEMAS:phase_index,age_index=1,2
+                measured=camera_group_observation(np.asarray(self.last["observation"]),count,self.last["camera_layout"]) if schema in CAMERA_SCHEMAS else group_summary_observation(self.last["observation"],count) if schema==GREEN_GROUP_SCHEMA else np.asarray(self.last["observation"])
+                if schema in CAMERA_SCHEMAS or schema==GREEN_GROUP_SCHEMA:phase_index,age_index=1,2
                 phases = measured[:, phase_index]
                 green = np.flatnonzero(phases == 2)
                 candidates = [g for g in active if requests[g] and (not len(green) or g != int(green[0]))]
@@ -108,7 +112,7 @@ class TrafficLightEnv:
             raise ValueError(f"Request an occupied group index, or {count} to hold")
         suffix = "" if agent_actions is None else " " + " ".join(map(str, agent_actions))
         result = self._call(f"STEP {action}" + suffix)
-        practical = result.get("observation_schema") in (SCHEMA,*CAMERA_SCHEMAS, "traffic_practical_v1")
+        practical = result.get("observation_schema") in (SCHEMA,GREEN_GROUP_SCHEMA,*CAMERA_SCHEMAS, "traffic_practical_v1")
         return (self._observation(result), np.asarray(result["rewards"], dtype=np.float32),
                 bool(result["terminated"] if practical else result["done"]),
                 bool(result["truncated"] if practical else False), result)

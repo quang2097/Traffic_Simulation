@@ -15,37 +15,38 @@ def export_notebook_weights(model, metadata, output, observations):
     model = copy.deepcopy(model).cpu().eval()
     separate = getattr(model,'camera_count',0) > 0
     timing = getattr(model,'camera_timing',False) if separate else False
+    green_history = getattr(model,'green_history',False)
     if hasattr(model, "obs_scale"):
-        features, width = 5, len(model.obs_scale)
-        names = ["queue_code", "phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s"]
+        features, width = (6 if green_history else 5), len(model.obs_scale)
+        names = ["queue_code", "phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s"]+(["time_since_green_s"] if green_history else [])
     elif hasattr(model, "obs_mean") and hasattr(model, "obs_std"):
         features, width = 14, len(model.obs_mean)
         names = ["queue_code", "visible_queue_m", "queued_vehicles", "camera_limit", "phase", "phase_age_s",
                  "red_age_s", "tr_remaining_s", "wait_count", "wait_min_s", "wait_max_s", "wait_median_s", "wait_mean_s", "density"]
     else:
         raise ValueError("Expected the notebook's obs_scale or obs_mean/obs_std inference network")
-    groups = model.group_count if separate else width//features
+    groups = model.group_count if separate or green_history else width//features
     layout = [{'signal_id':i,'group':g} for i,g in zip(model.camera_ids,model.camera_groups)] if separate else []
     if separate:
-        features = 4
+        features = 5 if green_history else 4
         names = ([f"camera_{c['signal_id']}_queue_code" for c in layout] +
                  ([f"camera_{c['signal_id']}_queue_age_s" for c in layout] if timing else []) +
-                 [f"group_{g+1}_{f}" for g in range(groups) for f in ('phase','phase_age_s','tr_remaining_s','tg_remaining_s')])
-    if width != (len(layout)*(2 if timing else 1)+groups*4 if separate else groups*features) or not 2 <= groups <= 64:
+                 [f"group_{g+1}_{f}" for g in range(groups) for f in ('phase','phase_age_s','tr_remaining_s','tg_remaining_s')+(('time_since_green_s',) if green_history else ())])
+    if width != (len(layout)*(2 if timing else 1)+groups*features if separate else groups*features) or not 2 <= groups <= 64:
         raise ValueError("Invalid notebook observation/group dimensions")
     samples = np.asarray(observations, dtype=np.float32)
     if samples.ndim != 2 or samples.shape[1] != width or not len(samples) or not np.isfinite(samples).all():
         raise ValueError("Supply raw observations with the same width as the trained network")
     meta = dict(metadata) if isinstance(metadata, dict) else {}
     order = meta.setdefault("group_order", "free")
-    if order not in ("free", "fixed") or (features in (4,5) and getattr(model,"fixed_order",False) != (order == "fixed")):
+    if order not in ("free", "fixed") or (features in (4,5,6) and getattr(model,"fixed_order",False) != (order == "fixed")):
         raise ValueError("Dataset group order differs from the rule embedded in the network")
     if meta.get("group_count", groups) != groups or meta.get("features_per_group", features) != features:
         raise ValueError("Dataset metadata differs from the trained network's input layout")
     if separate and (meta.get('camera_layout') != layout or meta.get('feature_names') != names):
         raise ValueError("Camera mapping/order differs from the trained network")
     minimum = float(model.min_green_t.item())
-    if features in (4,5):
+    if features in (4,5,6):
         # Cover active requests and every safety lock, not just all-zero input
         # where all exported Q values except hold could be constant -1e9.
         probes = np.zeros((7,groups,5),dtype=np.float32)
@@ -57,10 +58,13 @@ def export_notebook_weights(model, metadata, output, observations):
         probes[4,0,1] = 0;probes[4,-1,3] = 4  # All-red Tr.
         probes[5,0,2] = 0  # Minimum green (when positive).
         probes[6,-1,1] = -1;probes[6,-1,0] = 0  # Unused group.
+        if green_history:
+            history=np.arange(7,dtype=np.float32)[:,None,None]*np.ones((1,groups,1),dtype=np.float32)*17
+            probes=np.concatenate((probes,history),axis=2)
         if separate:
             codes=np.stack([probes[:,c['group'],0] for c in layout],axis=1)
             ages=np.arange(7,dtype=np.float32)[:,None]*np.ones((1,len(layout)),dtype=np.float32)*13
-            probes = np.concatenate((codes,*([ages] if timing else []),probes[:,:,1:].reshape(7,4*groups)),axis=1)
+            probes = np.concatenate((codes,*([ages] if timing else []),probes[:,:,1:].reshape(7,(5 if green_history else 4)*groups)),axis=1)
         samples = np.concatenate((samples,probes.reshape(7,width)))
     if "min_green_s" in meta and not np.isclose(meta["min_green_s"], minimum):
         raise ValueError("Dataset minimum green differs from the timer embedded in the network")
@@ -80,11 +84,15 @@ def export_notebook_weights(model, metadata, output, observations):
         enabled = meta.setdefault("max_red_enabled",meta["max_red_s"]>0)
         if type(enabled) is not bool or enabled != (meta["max_red_s"]>0):
             raise ValueError("max_red_enabled must agree with max_red_s (0 disables forced switching)")
-        config = dict(schema=1, algorithm="DuelingDQN", observation_schema="traffic_queue_cameras_v2" if timing else "traffic_queue_cameras_v1" if separate else "traffic_queue_class_v1" if features==5 else "traffic_v3",
+        config = dict(schema=1, algorithm="DuelingDQN", observation_schema="traffic_queue_cameras_v3" if green_history and separate else "traffic_queue_class_v2" if green_history else "traffic_queue_cameras_v2" if timing else "traffic_queue_cameras_v1" if separate else "traffic_queue_class_v1" if features==5 else "traffic_v3",
                       group_count=groups, feature_names=names, layout="joint", action_mode="joint_hold_scores",
                       observation_input="observation", output="q_values", controller={key: meta[value] for key, value in keys.items()})
         config["controller"]["max_red_enabled"] = enabled
         config["controller"]["group_order"] = order
+        if green_history:
+            fields=('reward_version','max_wait_threshold_s','max_wait_penalty_weight','max_wait_penalty_curve','green_history_rule')
+            if any(k not in meta for k in fields):raise ValueError('Missing maximum-wait reward/green-history metadata')
+            config['reward_profile']={k:meta[k] for k in fields}
         if separate:
             config.update(camera_layout=layout,camera_count=len(layout),observation_size=width)
         limits = dict(tg=(0,120), min_green=(0,120), tr=(.1,120), yellow=(.1,30),

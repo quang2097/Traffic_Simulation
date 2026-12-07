@@ -71,6 +71,8 @@ def main():
                   decision_coverage=decision_coverage(eligible),
                   decision_coverage_by_seed=decision_coverage_by_seed(eligible),
                   stage1_eligible_seeds=sorted({r["seed"] for r in eligible}),
+                  max_observed_current_stop_s=max((max(r.get('current_max_stop_s',0),r.get('next_current_max_stop_s',0)) for r in rows),default=0),
+                  total_max_wait_penalty=sum(r.get('max_wait_penalty_delta',0) for r in rows),
                   camera_consistent=True,
                   camera=metadata["controller"], duplicate_files=duplicates)
     print(json.dumps(report, indent=2))
