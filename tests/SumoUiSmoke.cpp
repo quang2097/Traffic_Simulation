@@ -291,7 +291,7 @@ struct SimulationViewTestAccess {
         auto hiddenStart=view.simulation_.seconds();render(view,.1);require(view.simulation_.seconds()>hiddenStart,"Hidden training display stopped physics");
         require(view.trainingSnapshot().groups.size()==view.lights_.size() && view.holdTiming_.groups().size()==view.lights_.size(),"Training UI collapsed configured groups");
         view.stopTraining();view.simulationDisplay_=true;render(view);
-        require(read(combined).find("\"schema\":6")!=std::string::npos,"Practical multi-group UI recording did not append alongside two-group data");
+        require(read(combined).find("\"schema\":7")!=std::string::npos && read(combined).find("\"camera_queue_age_s\":")!=std::string::npos,"Timed camera UI recording did not append alongside two-group data");
     }
     static void practicalPolicy(SimulationView& view,const char* python,const char* weights,bool notebook=false){
         loadEditorFixture(view);view.automatic_=false;view.workspace_=6;
@@ -386,9 +386,10 @@ struct SimulationViewTestAccess {
         view.enableLoadedPolicy();for(int i=0;i<60;++i)view.advanceTick(.1);render(view);
         while(view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Camera policy inference timed out");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
         require(view.policyHoldEnabled_,"Camera model could not control the simulation");
-        auto state=view.trainingSnapshot();auto values=cameraClassificationFeatures(state,view.policyRuntime_.contract().cameras);require(values.size()==24 && state.lights.size()==8,"Camera inference width differs from recording");
+        auto state=view.trainingSnapshot();const auto& contract=view.policyRuntime_.contract();auto values=cameraClassificationFeatures(state,contract.cameras,contract.cameraTiming);require(values.size()==(contract.cameraTiming?32:24) && state.lights.size()==8,"Camera inference width differs from recording");
         ImGui::NewFrame();ImGui::LogToBuffer();view.frame(0);const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
         require(text.find("Individual camera classifications")!=std::string::npos,"RL section does not display individual camera classes");
+        if(contract.cameraTiming)require(text.find("queue ages")!=std::string::npos,"RL section omits the timed camera inputs");
         view.stopPolicy();view.policyRuntime_.shutdown();
     }
     static void policySelection(SimulationView& view,const char* python,const char* weights){

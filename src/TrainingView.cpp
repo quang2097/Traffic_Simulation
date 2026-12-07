@@ -17,7 +17,7 @@ TrainingSnapshot SimulationView::trainingSnapshot() const {
 }
 void SimulationView::updateTraining(){
     waitTracker_.update(lights_,simulation_.entities(),policyRegions_,simulation_.seconds(),queueConfig_);
-    trainingRecorder_.waits(waitTracker_.takeCompleted());
+    trainingRecorder_.waits(waitTracker_.takeCompleted());trainingRecorder_.queueChanges(waitTracker_.takeQueueChanges());
     if(trainingRecorder_.active() && simulation_.seconds()+1e-9>=trainingNextSample_){trainingRecorder_.sample(trainingSnapshot());trainingNextSample_=simulation_.seconds()+1;}
 }
 void SimulationView::stopTraining(const std::string& outcome){
@@ -29,7 +29,7 @@ void SimulationView::stopTraining(const std::string& outcome){
     if(outcome=="start_failed"){trainingRecorder_.close();trainingDataset_.cancel();}
     else if(trainingRecorder_.active()){
         auto final=trainingSnapshot();trainingRecorder_.transition(trainingPrevious_,trainingAction_,final,true,trainingForced_);
-        waitTracker_.finish(simulation_.seconds(),outcome);trainingRecorder_.waits(waitTracker_.takeCompleted());trainingRecorder_.close();trainingStatus_="Saved training run: "+trainingRecorder_.directory();
+        waitTracker_.finish(simulation_.seconds(),outcome);trainingRecorder_.waits(waitTracker_.takeCompleted());trainingRecorder_.queueChanges(waitTracker_.takeQueueChanges());trainingRecorder_.close();trainingStatus_="Saved training run: "+trainingRecorder_.directory();
     }
     if(trainingDataset_.active()){auto root=trainingDataset_.root();trainingDataset_.finish();trainingStatus_="Appended training run to "+root+"/transitions.jsonl";}
     }catch(...){failure=std::current_exception();trainingStatus_="Dataset append failed; the per-run recording is preserved. Close programs holding the CSV/JSON files and retry saving.";}
@@ -73,7 +73,7 @@ void SimulationView::startTrainingEpisode(){
     configureTrainingCameras(lights_,policyRegions_,queueConfig_,trainingPractical_);simulation_.setTrafficLights(lights_);
     auto directory=std::filesystem::u8path(trainingDataset_.begin(root.u8string(),trainingAppend_ || trainingEpisode_.index>1,episodeDemand.seed));
     try{
-        trainingRecorder_.open(directory.u8string(),episodeDemand.seed,queueConfig_,episodeDemand,trainingMaxRedSeconds(),trainingTr_,trainingYellow_,0,signalGroupCount(policyRegions_),{trainingPractical_,trainingTg_,trainingMinGreen_,trainingDecisionInterval_,trainingSwitchPenalty_,{},trainingGroupOrder_,trainingPractical_ && trainingSeparateCameras_?policyRegions_:std::vector<SignalRegion>{},trainingEpisodes_,trainingEpisode_,demandConfig_.seed});
+        trainingRecorder_.open(directory.u8string(),episodeDemand.seed,queueConfig_,episodeDemand,trainingMaxRedSeconds(),trainingTr_,trainingYellow_,0,signalGroupCount(policyRegions_),{trainingPractical_,trainingTg_,trainingMinGreen_,trainingDecisionInterval_,trainingSwitchPenalty_,{},trainingGroupOrder_,trainingPractical_ && trainingSeparateCameras_?policyRegions_:std::vector<SignalRegion>{},trainingEpisodes_,trainingEpisode_,demandConfig_.seed,true});
         source_.savePng((directory/"map.png").u8string());graph_.save((directory/"network.nodes").u8string());simulation_.saveTrafficLights((directory/"map.png.signals").u8string());simulation_.saveTrafficLights((directory/"network.nodes.signals").u8string());
         std::ofstream layout(directory/"camera_groups.csv");layout<<std::setprecision(17)<<"signal_id,group,camera_range_m,camera_width_m\n";for(auto& region:policyRegions_)layout<<region.lightId<<','<<region.group<<','<<queueConfig_.horizon<<','<<(region.width>0?region.width:length(std::find_if(lights_.begin(),lights_.end(),[&](auto& light){return light.id==region.lightId;})->b-std::find_if(lights_.begin(),lights_.end(),[&](auto& light){return light.id==region.lightId;})->a))<<'\n';
         std::ofstream environment(directory/"environment.json");environment<<std::setprecision(17)<<"{\"meters_per_pixel\":"<<source_.metersPerPixel<<",\"decision_interval\":"<<trainingDecisionInterval_<<",\"min_green\":"<<trainingMinGreen_<<",\"vehicle_limit\":"<<maximumVehicles_<<",\"random_spawns\":"<<(trainingRandomSpawns_?"true":"false")<<",\"random_actions\":"<<(trainingRandomActions_?"true":"false")<<",\"engine\":\""<<(engine_==SimulationEngine::Native?"Native":"SUMO")<<"\"}\n";
@@ -137,7 +137,7 @@ void SimulationView::trainingPanel(){
     }
     ImGui::Checkbox("Classification-only observations",&trainingPractical_);
     ImGui::BeginDisabled(!trainingPractical_);ImGui::Checkbox("Separate queue class for each camera",&trainingSeparateCameras_);ImGui::EndDisabled();
-    ImGui::TextWrapped("Separate-camera recording keeps each signal camera class individually, followed by four controller state/timer values per group. Group-summary recording retains five features per group. One upstream signal region is one camera.");
+    ImGui::TextWrapped("Separate-camera recording keeps each camera class and seconds since its last class change, followed by four controller state/timer values per group. Group-summary recording retains five features per group. One upstream signal region is one camera.");
     ImGui::TextWrapped("Classification data records queue_code (0 none, 1 short, 2 moderate, 3 long) and four controller clocks/states, with legal-action masks and duration-aware transitions. Legacy mode retains the previous 14-feature input order.");
     if(ImGui::CollapsingHeader("Camera and queue categories",ImGuiTreeNodeFlags_DefaultOpen)){
         if(ImGui::Button("50 m camera: short 15 m / moderate 35 m",ImVec2(-1,0)))queueConfig_={15,35,50,.05,false};
@@ -172,7 +172,7 @@ void SimulationView::trainingPanel(){
     for(std::size_t group=0;group<snapshot.groups.size();++group){auto& q=snapshot.groups[group];ImGui::Text("Group %zu: %s (%.1f m)",group+1,queueCategoryName(q.category),q.metres);ImGui::Text("%s for %.1f s | red %.1f s",q.phase==0?"RED":q.phase==1?"YELLOW":q.phase==2?"GREEN":"MIXED",q.phaseAge,q.redAge);if(q.tgCountdown>=0)ImGui::Text("Tg: green countdown remaining: %.1f s",q.tgCountdown);if(q.countdown>=0)ImGui::Text("Final Tr remaining: %.1f s",q.countdown);ImGui::Text("Wait min / max: %.1f / %.1f s",q.wait.minimum,q.wait.maximum);ImGui::Text("Median / mean: %.1f / %.1f s",q.wait.median,q.wait.mean);ImGui::TextDisabled("%d vehicle wait samples%s",q.wait.count,q.cameraLimit?" | camera limit reached":"");}
     if(trainingSeparateCameras_ || (policyRuntime_.loaded() && !policyRuntime_.contract().cameras.empty())){
         ImGui::SeparatorText("Individual camera queues");
-        for(std::size_t group=0;group<snapshot.groups.size();++group){ImGui::Text("Group %zu cameras:",group+1);for(const auto& region:policyRegions_)if(region.group==static_cast<int>(group)){auto q=snapshot.lights.find(region.lightId);if(q!=snapshot.lights.end())ImGui::Text("Camera %llu: %s",static_cast<unsigned long long>(region.lightId),queueCategoryName(q->second.category));}}
+        for(std::size_t group=0;group<snapshot.groups.size();++group){ImGui::Text("Group %zu cameras:",group+1);for(const auto& region:policyRegions_)if(region.group==static_cast<int>(group)){auto q=snapshot.lights.find(region.lightId);if(q!=snapshot.lights.end())ImGui::Text("Camera %llu: %s for %.1f s",static_cast<unsigned long long>(region.lightId),queueCategoryName(q->second.category),q->second.queueAge);}}
     }
     if(randomDemand_.active())for(auto& source:randomDemand_.sources())ImGui::Text("Spawn N%d: %.3f vehicles/s",source.node,source.rate);
 }

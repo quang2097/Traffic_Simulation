@@ -24,6 +24,22 @@ bool touches(const QueueDetector& line,const Footprint& body) {
 std::size_t Simulation::openJunctionVehicles() const {
     return std::count_if(entities_.begin(),entities_.end(),[](const Entity& e) { return e.inOpenJunction; });
 }
+void Simulation::updateSignalStopTimer(Entity& e,Vec2 previousCenter) {
+    if(e.reversing) return;
+    const Vec2 forward{std::cos(e.heading),std::sin(e.heading)};
+    const Vec2 front=e.center+forward*(e.length*.5),before=front+previousCenter-e.center;
+    for(const auto& light:lights_) {
+        if(!light.enabled || !light.controlsDirection(forward)) continue;
+        const auto direction=light.controlledDirection(),line=light.b-light.a;
+        const double was=(before.x-light.a.x)*direction.x+(before.y-light.a.y)*direction.y;
+        const double now=(front.x-light.a.x)*direction.x+(front.y-light.a.y)*direction.y;
+        if(was>0 || now<=0 || now<=was) continue;
+        const auto crossing=before+(front-before)*(-was/(now-was));
+        const double station=(crossing.x-light.a.x)*line.x+(crossing.y-light.a.y)*line.y;
+        if(station<0 || station>line.x*line.x+line.y*line.y) continue;
+        e.signalStopSeconds=0;e.currentStopSeconds=0;
+    }
+}
 void Simulation::reconcileQueueDetectors() {
     std::vector<DetectorHistory> next;
     for(const auto& light:lights_) for(const auto& line:light.queueDetectors) {

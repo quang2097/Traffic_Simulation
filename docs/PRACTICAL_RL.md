@@ -281,3 +281,18 @@ Regenerate recordings and retrain after adopting queued-red masks. Older rows
 that permit voluntary requests to empty/non-red groups are rejected by the loader;
 relabeling those switches as hold would retain the wrong reward/outcome. Previously
 exported classification weights are also constrained by the updated C++/worker masks.
+
+
+## Interpreting a dominant Hold bar
+
+The action histogram counts **model predictions**, not which actions were available or how often they were recorded. Hold is the only legal action during locks or when no queued red group is eligible. Do not target equal bars or remove the safety mask to change this histogram.
+
+Both notebooks now show (1) TD diagnostics, (2) predictions over all held-out rows, and (3) recorded actions versus model predictions **only where at least one switch is legal**. `training_report.json` includes `choice_rows`, `hold_only_rows`, `choice_action_counts`, `choice_hold_fraction`, `legal_action_counts`, per-seed dataset coverage and training-split coverage. The loader reports each seed split's switch-opportunity fraction. A model holding in 95% of eligible states is different from a dataset containing 95% mandatory holds. Neither action counts nor TD alone measure traffic performance.
+
+Avoid correlating traffic intensity with seed: collect light and busy demand, vehicle limits, and queue patterns across seeds. Very small vehicle caps on a multi-approach map produce long empty periods and many hold-only rows. Because a switch is recorded as a long macro-transition, one second of hold and a full clearance count as one row each; a row histogram is not a share of simulated time. Use the episode randomization controls to cover the physical operating conditions you intend to control, rather than collecting mostly empty intersections.
+
+Title 3 retains `CQL_SAMPLING = "uniform"` by default. Optional `"decision_balanced"` with `CQL_DECISION_FRACTION = 0.75` resamples actual Stage 1 transitions so about 75% of sampled rows have legal switch alternatives when both pools exist. Hold-only examples remain in the other pool. Recorded actions, rewards, durations, masks and held-out rows are never rewritten. This is state-coverage sampling, not forced action balancing. If a pool is absent, sampling falls back to the available data. The CLI exposes `--cql-sampling` and `--cql-decision-fraction`.
+
+With decision-balanced sampling, checkpoint selection weights the two held-out TD means by that fraction, while the report and plots retain unresampled overall/conditional TD and counts. This prevents a large empty-state pool from being the only useful-looking score; TD remains a diagnostic. The sampling option does **not** guarantee fewer holds or improved traffic flow. Keep uniform for the baseline and compare held-out rollouts before choosing a model.
+
+Long mandatory clearance increases the real cost of switching. With maximum-red enforcement disabled, indefinite holding is legal. Keep physically required Tg/yellow/Tr values and choose the red-limit rule for your intended controller. Additional reward penalties or compulsory switching would change the objective/controller and are not part of these diagnostics.

@@ -257,6 +257,7 @@ struct Entity {
     double priorityYieldSince=-1;
     std::size_t blockedTurnEntry=0;
     double stoppedSeconds=0,currentStopSeconds=0,longestStopSeconds=0,ageSeconds=0;
+    double signalStopSeconds=0; // Stopped time since the last forward stop-line crossing.
     double junctionStationarySeconds=0;
     double stuckSeconds=0;
     double movingSinceRefresh=0;
@@ -496,6 +497,7 @@ private:
     void advance(double seconds);
     void clearStuckVehicles();
     void updateTrafficMonitoring(double seconds);
+    void updateSignalStopTimer(Entity& entity,Vec2 previousCenter);
     void updateGridlockEscapes();
     void recordEscapeOverlaps();
     void prepareDrivingSnapshot(double dt);

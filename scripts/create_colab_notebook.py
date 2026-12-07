@@ -43,7 +43,7 @@ def offline_helpers(source):
             node.body = [field for field in node.body if not (isinstance(field, ast.AnnAssign) and isinstance(field.target, ast.Name) and (field.target.id in excluded or field.target.id.startswith("online_")))]
         body.append(node)
     module.body = body
-    return '"""Offline schema-5/6 dataset validation, safety-masked network and CQL training."""\n'+ast.unparse(module)+"\n"
+    return '"""Offline schema-5/6/7 dataset validation, safety-masked network and CQL training."""\n'+ast.unparse(module)+"\n"
 
 
 def main():
@@ -64,8 +64,10 @@ def main():
 Upload this notebook to Colab, select a GPU runtime if available, and run cells in
 order. Everything needed for offline training and export is included in this file.
 
+Timed schema-7 data includes independent camera queue classes and queue-state ages. The model width is inferred from metadata; eight cameras/four groups use 32 inputs. Existing schema-5/6 data keeps its original input layout.
+
 1. Mount Google Drive and install missing Python packages.
-2. Set `ROOT_DIR` to your indexed schema-5 or schema-6 dataset folder and `OUTPUT_DIR` to a
+2. Set `ROOT_DIR` to your indexed schema-5, schema-6 or schema-7 dataset folder and `OUTPUT_DIR` to a
    separate folder for this notebook's results.
 3. Run training, inspect held-out diagnostics, and export/download the ZIP bundle.
 
@@ -103,11 +105,17 @@ SEED = 42 #@param {type:"integer"}
 CQL_EPOCHS = 200 #@param {type:"integer"}
 CQL_BATCH_SIZE = 128 #@param {type:"integer"}
 CQL_ALPHA = 0.12 #@param {type:"number"}
+CQL_SAMPLING = "uniform" #@param ["decision_balanced", "uniform"]
+CQL_DECISION_FRACTION = 0.75 #@param {type:"number"}
+# CQL_DECISION_FRACTION is used only with decision_balanced sampling.
+# Decision-balanced sampling gives switch-eligible states more training exposure.
+# Hold-only states remain in training; actions, rewards and safety masks stay intact.
 EARLY_STOPPING_PATIENCE = 25 #@param {type:"integer"}
 USE_GPU = True #@param {type:"boolean"}
 
 cfg = TrainConfig(root_dir=ROOT_DIR, output_dir=OUTPUT_DIR, seed=SEED,
                   cql_epochs=CQL_EPOCHS, cql_batch_size=CQL_BATCH_SIZE, cql_alpha=CQL_ALPHA,
+                  cql_sampling=CQL_SAMPLING,cql_decision_fraction=CQL_DECISION_FRACTION,
                   patience=EARLY_STOPPING_PATIENCE,
                   device='cuda' if USE_GPU and torch.cuda.is_available() else 'cpu')
 set_seed(cfg.seed)

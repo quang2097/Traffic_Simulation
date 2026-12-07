@@ -24,8 +24,10 @@ def main():
 
 Run cells in order. Set your indexed dataset folder and output folder in Configuration.
 The notebook is self-contained for Colab; it also runs locally. Dataset metadata sets
-group count, camera ROI, queue cutoffs and all controller timers. Four groups use 20
-inputs: `[queue_code, phase, phase_age_s, tr_remaining_s, tg_remaining_s]` per group.
+group count, camera ROI, queue cutoffs and all controller timers. Group-summary schema 5 uses 20
+inputs for four groups: `[queue_code, phase, phase_age_s, tr_remaining_s, tg_remaining_s]` per group.
+
+New separate-camera schema-7 data uses queue class and seconds since its last class change for each camera, plus four controller values per group (32 inputs for eight cameras/four groups). Schema-5/6 data remains supported; keep observation schemas in separate datasets.
 
 Stage 1 excludes forced-switch outcomes, preserves legal masks and original actions,
 and uses `gamma ** duration_s`. It validates complete episodes before filtering and
@@ -76,6 +78,11 @@ SEED = 42 #@param {type:"integer"}
 CQL_EPOCHS = 200 #@param {type:"integer"}
 CQL_BATCH_SIZE = 128 #@param {type:"integer"}
 CQL_ALPHA = 0.12 #@param {type:"number"}
+CQL_SAMPLING = "uniform" #@param ["decision_balanced", "uniform"]
+CQL_DECISION_FRACTION = 0.75 #@param {type:"number"}
+# CQL_DECISION_FRACTION is used only with decision_balanced sampling.
+# Decision-balanced sampling gives switch-eligible states more training exposure.
+# Hold-only states remain in training; actions, rewards and safety masks stay intact.
 ONLINE_STEPS = 0 #@param {type:"integer"}
 ONLINE_DURATION = 600.0 #@param {type:"number"}
 # ONLINE_DURATION is simulated seconds per live episode, not total training time.
@@ -109,6 +116,7 @@ LIVE_GROUPS = "" #@param {type:"string"}
 
 cfg = TrainConfig(root_dir=ROOT_DIR, output_dir=OUTPUT_DIR, seed=SEED,
                   cql_epochs=CQL_EPOCHS, cql_batch_size=CQL_BATCH_SIZE, cql_alpha=CQL_ALPHA,
+                  cql_sampling=CQL_SAMPLING,cql_decision_fraction=CQL_DECISION_FRACTION,
                   online_steps=ONLINE_STEPS, online_duration=ONLINE_DURATION, project_root=PROJECT_ROOT,
                   live_map=LIVE_MAP, live_nodes=LIVE_NODES, live_signals=LIVE_SIGNALS, live_groups=LIVE_GROUPS,
                   online_randomize_max_vehicles=ONLINE_RANDOMIZE_MAX_VEHICLES,
@@ -139,7 +147,7 @@ print('Groups / inputs / actions:', cfg.group_count, cfg.obs_dim, cfg.act_dim)
 print('Exact training camera/timers:', json.dumps({k: profiles[k] for k in PROFILE_KEYS}, indent=2))
 """), cell("code", "network", """
 #@title 5. Build dynamic-width dueling Q network with hard safety masks
-q_net = TrafficQNetwork(cfg.group_count, cfg.hidden_dims, profiles['min_green_s'], profiles['group_order'], profiles.get('camera_layout')).to(device)
+q_net = TrafficQNetwork(cfg.group_count, cfg.hidden_dims, profiles['min_green_s'], profiles['group_order'], profiles.get('camera_layout'), profiles.get('observation_schema') == TIMED_CAMERA_SCHEMA).to(device)
 print(q_net)
 """), cell("code", "training", """
 #@title 6. Offline CQL, then optional live C++ Double-DQN
@@ -154,20 +162,17 @@ out_dir.mkdir(parents=True, exist_ok=True)
 validation = validation_metrics(q_net, splits['validation'], cfg, reward_scale)
 test_metrics = validation_metrics(q_net, splits['test'], cfg, reward_scale)
 report = dict(dataset=data['audit'], config=asdict(cfg), reward_scale=reward_scale, best_epoch=best_epoch,
+              checkpoint_selection=cfg.cql_sampling,
+              training_decision_coverage=decision_coverage(splits['train']),
               seeds={name: sorted({r['seed'] for r in rows}) for name,rows in splits.items()},
               validation=validation, test=test_metrics, live=ddqn_hist,
               controller={k: profiles[k] for k in PROFILE_KEYS},
               note='TD loss/action counts are diagnostics. Compare held-out simulator rollouts with fixed-time control.')
 (out_dir/'training_report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
 print(json.dumps({'validation': validation, 'test': test_metrics}, indent=2))
-fig, axes = plt.subplots(1, 2, figsize=(12,4))
-axes[0].plot(cql_hist['td_loss'], label='Training TD')
-axes[0].plot(cql_hist['validation_td'], label='Held-out TD')
-axes[0].set_xlabel('Epoch'); axes[0].legend()
 metrics = test_metrics or validation
-axes[1].bar([f'Group {g+1}' for g in range(cfg.group_count)]+['Hold'], metrics['action_counts'])
-axes[1].set_title('Legal actions on held-out data')
-plt.tight_layout(); plt.show()
+plot_training_diagnostics(cql_hist, metrics, cfg.group_count)
+plt.show()
 """), cell("code", "export-helper", (ROOT/"scripts/export_notebook_weights.py").read_text(encoding="utf-8")),
     cell("code", "export", """
 #@title 8. Export verified weights with embedded camera calibration

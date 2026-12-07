@@ -379,7 +379,7 @@ struct SumoBackend::Impl {
     void advanceFree(){
         mirror();s.drivingStep_=stepLength;s.prepareDrivingSnapshot(stepLength);
         for(auto& e:s.entities_) {auto it=trips.find(e.id);if(it==trips.end())continue;auto& t=it->second;
-            if(t.returning && !t.free){t.e.speed=0;t.e.ageSeconds+=stepLength;t.e.stoppedSeconds+=stepLength;t.e.currentStopSeconds+=stepLength;t.e.longestStopSeconds=std::max(t.e.longestStopSeconds,t.e.currentStopSeconds);continue;}
+            if(t.returning && !t.free){t.e.speed=0;t.e.ageSeconds+=stepLength;t.e.stoppedSeconds+=stepLength;t.e.signalStopSeconds+=stepLength;t.e.currentStopSeconds+=stepLength;t.e.longestStopSeconds=std::max(t.e.longestStopSeconds,t.e.currentStopSeconds);continue;}
             if(!t.free)continue;
             auto before=e.center;
             if(!t.returning){
@@ -395,7 +395,8 @@ struct SumoBackend::Impl {
                 }
             }
             double moved=length(t.e.center-before);t.e.ageSeconds+=stepLength;
-            if(moved<=Simulation::stoppedSpeedThreshold*stepLength){t.e.stoppedSeconds+=stepLength;t.e.currentStopSeconds+=stepLength;t.e.junctionStationarySeconds+=stepLength;t.e.longestStopSeconds=std::max(t.e.longestStopSeconds,t.e.currentStopSeconds);}else {t.e.currentStopSeconds=0;t.e.junctionStationarySeconds=0;}
+            if(moved<=Simulation::stoppedSpeedThreshold*stepLength){t.e.stoppedSeconds+=stepLength;t.e.signalStopSeconds+=stepLength;t.e.currentStopSeconds+=stepLength;t.e.junctionStationarySeconds+=stepLength;t.e.longestStopSeconds=std::max(t.e.longestStopSeconds,t.e.currentStopSeconds);}else {t.e.currentStopSeconds=0;t.e.junctionStationarySeconds=0;}
+            s.updateSignalStopTimer(t.e,before);
         }
         std::vector<std::uint64_t> expired;for(auto& [id,t]:trips)if(t.free && s.stuckVehicleSettings_.junctionEnabled && t.e.junctionStationarySeconds>=s.stuckVehicleSettings_.junctionTimeoutSeconds)expired.push_back(id);
         for(auto id:expired){auto& t=trips.at(id);if(t.ghost)remove(std::to_string(id));finish(id,true);}
@@ -428,10 +429,10 @@ struct SumoBackend::Impl {
             auto& shape=sumoShapes.at(laneID);double station=values[base+5].value;Vec2 tangent{1,0};
             for(std::size_t k=1;k<shape.size();++k){auto delta=shape[k]-shape[k-1];double distance=length(delta);tangent=unit(delta);if(station<=distance)break;station-=distance;}
             e.heading=std::atan2(tangent.y,tangent.x);e.center={values[base].x-tangent.x*e.length*.5,-values[base].y-tangent.y*e.length*.5};e.speed=values[base+2].value;
-            e.ageSeconds+=stepLength;if(e.speed<=Simulation::stoppedSpeedThreshold){e.stoppedSeconds+=stepLength;e.currentStopSeconds+=stepLength;e.longestStopSeconds=std::max(e.longestStopSeconds,e.currentStopSeconds);}else e.currentStopSeconds=0;
+            e.ageSeconds+=stepLength;if(e.speed<=Simulation::stoppedSpeedThreshold){e.stoppedSeconds+=stepLength;e.signalStopSeconds+=stepLength;e.currentStopSeconds+=stepLength;e.longestStopSeconds=std::max(e.longestStopSeconds,e.currentStopSeconds);}else e.currentStopSeconds=0;
             auto road=values[base+3].text;e.internalJunction=road.size() && road[0]==':'?0:-1;e.inOpenJunction=false;t.stage=t.baseStage+values[base+6].number;
             e.laneChangeStatus="SUMO SL2015";if(laneCompiled.count(laneID)){int l=laneCompiled.at(laneID);if(!e.laneRoute.empty() && e.laneRoute.front()!=l && compiledEdge[e.laneRoute.front()]==compiledEdge[l] && !first){++e.laneChanges;++s.totalLaneChanges_;}e.laneRoute={l};e.networkRoute={l};e.networkStage=0;}
-            (void)before;
+            if(!first)s.updateSignalStopTimer(e,before);
         }
         mirror();
         for(std::size_t n=0;n<live.size();++n){auto it=trips.find(live[n]);if(it==trips.end())continue;auto& t=it->second;auto road=values[n*7+3].text,laneID=values[n*7+4].text;

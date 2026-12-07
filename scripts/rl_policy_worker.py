@@ -178,11 +178,12 @@ class Policy:
 
     def configure_contract(self):
         self.schema = self.config.get("observation_schema", "density_v1")
-        if self.schema not in ("density_v1", "traffic_v2", "traffic_practical_v1", "traffic_queue_class_v1", "traffic_queue_cameras_v1", "traffic_v3"):
+        if self.schema not in ("density_v1", "traffic_v2", "traffic_practical_v1", "traffic_queue_class_v1", "traffic_queue_cameras_v1", "traffic_queue_cameras_v2", "traffic_v3"):
             raise ValueError("Unknown observation_schema")
-        self.camera_schema = self.schema == "traffic_queue_cameras_v1"
-        self.classification = self.schema in ("traffic_queue_class_v1","traffic_queue_cameras_v1")
-        self.practical = self.schema in ("traffic_practical_v1", "traffic_queue_class_v1","traffic_queue_cameras_v1")
+        self.camera_timing = self.schema == "traffic_queue_cameras_v2"
+        self.camera_schema = self.schema in ("traffic_queue_cameras_v1","traffic_queue_cameras_v2")
+        self.classification = self.schema in ("traffic_queue_class_v1","traffic_queue_cameras_v1","traffic_queue_cameras_v2")
+        self.practical = self.schema in ("traffic_practical_v1", "traffic_queue_class_v1","traffic_queue_cameras_v1","traffic_queue_cameras_v2")
         self.legacy_groups = self.schema == "traffic_v3"
         self.grouped = self.practical or self.legacy_groups
         self.features = 14 if self.legacy_groups else 5 if self.classification else 8
@@ -192,12 +193,12 @@ class Policy:
             raise ValueError("group_count must be an integer from 2 to 64")
         from camera_observations import validate_camera_layout,camera_feature_names
         self.camera_layout=validate_camera_layout(self.config.get('camera_layout'),self.groups) if self.camera_schema else []
-        self.observation_size=len(self.camera_layout)+4*self.groups if self.camera_schema else self.features*self.groups if self.grouped else 28 if self.training else 2
+        self.observation_size=len(self.camera_layout)*(2 if self.camera_timing else 1)+4*self.groups if self.camera_schema else self.features*self.groups if self.grouped else 28 if self.training else 2
         if self.camera_schema and (self.config.get('camera_count')!=len(self.camera_layout) or self.config.get('observation_size')!=self.observation_size):
             raise ValueError("Camera count/input width differs from the recorded camera layout")
         if self.grouped:
             from traffic_observations import FEATURES, LEGACY_FEATURES, TRAINING_FEATURES
-            expected = camera_feature_names(self.camera_layout,self.groups) if self.camera_schema else TRAINING_FEATURES if self.legacy_groups else FEATURES if self.classification else LEGACY_FEATURES
+            expected = camera_feature_names(self.camera_layout,self.groups,self.camera_timing) if self.camera_schema else TRAINING_FEATURES if self.legacy_groups else FEATURES if self.classification else LEGACY_FEATURES
             if self.config.get("feature_names") != list(expected):
                 raise ValueError("Practical policy feature order is missing or incompatible")
             self.timing = self.config.get("controller", {})
@@ -271,6 +272,8 @@ class Policy:
             raise ValueError("Practical action mask must be binary and always allow hold")
         if self.classification and any(v not in (0, 1, 2, 3) for v in (densities[:len(self.camera_layout)] if self.camera_schema else densities[::5])):
             raise ValueError("queue_code must be an integer class 0..3")
+        if self.camera_timing and any(v<0 for v in densities[len(self.camera_layout):2*len(self.camera_layout)]):
+            raise ValueError("Camera queue ages must be nonnegative seconds")
         if self.classification:
             from traffic_observations import queue_action_mask
             mask = (np.asarray(mask, dtype=bool) & queue_action_mask(self.camera_groups_observation(densities),self.timing['group_order'])).astype(int).tolist()
@@ -353,7 +356,7 @@ def main():
             policy = Policy(args.weights, args.algorithm)
         contract = ""
         if policy.grouped:
-            contract = (" V6 HOLD " if policy.camera_schema else " V3 HOLD " if policy.legacy_groups else " V5 HOLD " if policy.classification else " V4 HOLD ") + str(policy.groups) + " " + " ".join(str(policy.timing[k]) for k in
+            contract = (" V7 HOLD " if policy.camera_timing else " V6 HOLD " if policy.camera_schema else " V3 HOLD " if policy.legacy_groups else " V5 HOLD " if policy.classification else " V4 HOLD ") + str(policy.groups) + " " + " ".join(str(policy.timing[k]) for k in
                 ("tg", "min_green", "tr", "yellow", "max_red", "decision_interval", "camera_range"))
             if policy.classification or policy.legacy_groups:
                 contract += " " + str(policy.timing["short_limit"]) + " " + str(policy.timing["moderate_limit"])
@@ -378,7 +381,7 @@ def main():
                 return
             count = policy.observation_size
             mask_count = policy.groups+1 if policy.grouped else 2
-            command = "OBS6" if policy.camera_schema else "OBS3" if policy.legacy_groups else "OBS5" if policy.classification else "OBS4" if policy.practical else "OBS2" if policy.training else "OBS"
+            command = "OBS7" if policy.camera_timing else "OBS6" if policy.camera_schema else "OBS3" if policy.legacy_groups else "OBS5" if policy.classification else "OBS4" if policy.practical else "OBS2" if policy.training else "OBS"
             if len(values) != count + mask_count + 1 or values[0] != command:
                 raise ValueError("Observation protocol does not match the policy schema")
             with contextlib.redirect_stdout(sys.stderr):

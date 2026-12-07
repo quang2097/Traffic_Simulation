@@ -1056,9 +1056,10 @@ void Simulation::advance(double dt) {
         // Actual displacement also handles blocked/reversing vehicles and every
         // early-continue above, rather than trusting the requested speed.
         if(displacement<=stoppedSpeedThreshold*dt) {
-            e.stoppedSeconds+=dt; e.currentStopSeconds+=dt;
+            e.stoppedSeconds+=dt; e.signalStopSeconds+=dt; e.currentStopSeconds+=dt;
             e.longestStopSeconds=std::max(e.longestStopSeconds,e.currentStopSeconds);
         } else e.currentStopSeconds=0;
+        updateSignalStopTimer(e,before[i]);
         // The deletion policy uses a tighter threshold than telemetry, so a
         // deliberately slow vehicle is not classified as a stuck blocker.
         if(displacement<=.01*dt) e.stuckSeconds+=dt;

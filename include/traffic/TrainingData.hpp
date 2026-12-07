@@ -17,8 +17,10 @@ struct QueueFeatures {
     WaitSummary wait;
     int visibleVehicles=0;
     double tgCountdown=-1,flowRate=0;
+    double queueAge=0,queueChanged=0;
 };
 struct WaitEpisode {std::uint64_t episode=0,vehicle=0,light=0;int group=0,bursts=0;double firstStop=0,end=0,wait=0;std::string outcome;};
+struct QueueChange {std::uint64_t light=0;int group=0,previous=0,current=0;double time=0,previousDuration=0;};
 struct TrainingSnapshot {
     double time=0,totalWait=0,observedDelay=0;
     std::vector<double> totalWaitByGroup=std::vector<double>(2),observedDelayByGroup=std::vector<double>(2);
@@ -35,7 +37,7 @@ constexpr int practicalFeatureCount=8;
 std::vector<double> practicalFeatures(const TrainingSnapshot& snapshot);
 constexpr int classificationFeatureCount=5;
 std::vector<double> classificationFeatures(const TrainingSnapshot& snapshot);
-std::vector<double> cameraClassificationFeatures(const TrainingSnapshot& snapshot,const std::vector<SignalRegion>& cameras);
+std::vector<double> cameraClassificationFeatures(const TrainingSnapshot& snapshot,const std::vector<SignalRegion>& cameras,bool timing=false);
 std::array<VehicleProfile,vehicleKindCount> trainingSpeedProfiles(const std::array<VehicleProfile,vehicleKindCount>& base,double factor);
 void configureTrainingCameras(std::vector<TrafficLight>& lights,std::vector<SignalRegion>& regions,const QueueConfig& queue,bool classification=true);
 struct TrainingOptions {
@@ -43,10 +45,11 @@ struct TrainingOptions {
     double tg=5,minGreen=5,decisionInterval=1,switchPenalty=.5;
     std::string sessionId;
     GroupOrder groupOrder=GroupOrder::Free;
-    std::vector<SignalRegion> cameras; // Schema 6: stable signal-ID order, one class per camera.
+    std::vector<SignalRegion> cameras; // Schema 6/7: stable signal-ID order; optional class ages.
     TrainingEpisodeSettings episodes;
     TrainingEpisodeChoice episode;
     std::uint32_t episodeBaseSeed=42;
+    bool cameraTiming=false; // Schema 7 adds one queue-state age per camera.
 };
 class SignalWaitTracker {
 public:
@@ -54,12 +57,16 @@ public:
     void update(const std::vector<TrafficLight>& lights,const std::vector<Entity>& vehicles,const std::vector<SignalRegion>& regions,double now,const QueueConfig& config={});
     const TrainingSnapshot& snapshot() const {return snapshot_;}
     std::vector<WaitEpisode> takeCompleted();
+    std::vector<QueueChange> takeQueueChanges();
     void finish(double now,const std::string& outcome="episode_end");
 private:
     struct Pending {WaitEpisode episode;bool stopped=false;};
     struct Clock {int phase=-1;double changed=0,redSince=0;};
     std::map<std::uint64_t,Pending> pending_;
     std::map<std::uint64_t,Clock> clocks_;
+    struct QueueClock {int category=0;double changed=0;};
+    std::map<std::uint64_t,QueueClock> queueClocks_;
+    std::vector<QueueChange> queueChanges_;
     std::vector<WaitEpisode> completed_;
     TrainingSnapshot snapshot_;
     double previousTime_=0,totalWait_=0;
@@ -124,6 +131,7 @@ public:
     void open(const std::string& directory,std::uint32_t seed,const QueueConfig& queue,const DemandConfig& demand,double maxRed,double tr,double yellow,double clearance,int groupCount=2,const TrainingOptions& options={});
     void sample(const TrainingSnapshot& snapshot);
     void waits(const std::vector<WaitEpisode>& episodes);
+    void queueChanges(const std::vector<QueueChange>& events);
     void demand(const std::vector<DemandEvent>& events);
     void spawn(double now,int node,double rate,bool inserted);
     void transition(const TrainingSnapshot& state,int requested,const TrainingSnapshot& next,bool done,bool forced,std::vector<int> agentActions={});
@@ -133,7 +141,7 @@ public:
     double reward(const TrainingSnapshot& state,const TrainingSnapshot& next) const;
     std::vector<double> rewards(const TrainingSnapshot& state,const TrainingSnapshot& next) const;
 private:
-    std::string directory_,sessionId_;std::ofstream groups_,lights_,waits_,rates_,spawns_,transitions_;std::uint32_t seed_=0;int groupCount_=2;
+    std::string directory_,sessionId_;std::ofstream groups_,lights_,waits_,rates_,spawns_,transitions_,queueChanges_;std::uint32_t seed_=0;int groupCount_=2;
     TrainingOptions options_;
     bool maxRedEnabled_=true;
 };

@@ -1765,7 +1765,8 @@ void SimulationView::inspector() {
     if(ImGui::Button("Delete vehicle (complete trip)")){deleteSelectedVehicle();return;}
     ImGui::SameLine();ImGui::TextDisabled("Delete key");
     ImGui::TextDisabled("Controller: %s",selected->inOpenJunction?"native free junction":sumo_?"SUMO lane / guided junction":"native lane / junction");
-    ImGui::Text("Stopped: total %.2f s | current %.2f s | longest %.2f s | trip %.2f s",
+    ImGui::Text("Stop timer since last light: %.2f s",selected->signalStopSeconds);
+    ImGui::Text("Trip stopped total %.2f s | current stop %.2f s | longest %.2f s | trip %.2f s",
         selected->stoppedSeconds,selected->currentStopSeconds,selected->longestStopSeconds,selected->ageSeconds);
     if(selected->inOpenJunction) ImGui::Text("Stationary inside junction: %.2f s / %.2f s%s",selected->junctionStationarySeconds,stuckVehicleSettings_.junctionTimeoutSeconds,stuckVehicleSettings_.junctionEnabled?"":" (deletion disabled)");
     if(!selected->junctionStatus.empty()) ImGui::TextWrapped("Junction: %s",selected->junctionStatus.c_str());

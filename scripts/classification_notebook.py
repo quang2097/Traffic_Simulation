@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
-from camera_observations import CAMERA_SCHEMA, validate_camera_layout, camera_feature_names, camera_group_observation
+from camera_observations import CAMERA_SCHEMA, TIMED_CAMERA_SCHEMA, CAMERA_SCHEMAS, validate_camera_layout, camera_feature_names, camera_group_observation
 
 FEATURE_NAMES = ["queue_code", "phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s"]
 PROFILE_KEYS = ("Tg_s", "yellow_s", "Tr_s", "min_green_s", "max_red_s", "max_red_enabled", "decision_interval_s",
@@ -33,6 +33,8 @@ class TrainConfig:
     cql_lr: float = 2e-4
     cql_alpha: float = .12
     cql_temp: float = 1.
+    cql_sampling: str = "uniform"
+    cql_decision_fraction: float = .75
     gamma: float = .99  # Discount per simulated second, including locked timers.
     tau: float = .005
     grad_clip: float = 5.
@@ -184,9 +186,10 @@ def load_schema5_dataset(data_dir):
                 if not line.strip():
                     continue
                 row = json.loads(line)
-                separate = row.get("schema") == 6
-                if row.get("schema") not in (5,6) or row.get("features_per_group") != (4 if separate else 5):
-                    raise ValueError(f"{path}:{line_number}: expected schema 5 group classes or schema 6 separate cameras")
+                separate = row.get("schema") in (6,7)
+                timing = row.get("schema") == 7
+                if row.get("schema") not in (5,6,7) or row.get("features_per_group") != (4 if separate else 5):
+                    raise ValueError(f"{path}:{line_number}: expected schema 5 group classes or schema 6/7 separate cameras")
                 sid, groups = row.get("session_id"), row.get("group_count")
                 if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", sid):
                     raise ValueError("Every transition needs its original indexed session_id")
@@ -200,14 +203,16 @@ def load_schema5_dataset(data_dir):
                     meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
                     validate_profile(meta)
                     camera_layout = validate_camera_layout(meta.get('camera_layout'),groups) if separate else []
-                    names = camera_feature_names(camera_layout,groups) if separate else FEATURE_NAMES
-                    if meta.get("schema") != row['schema'] or meta.get("group_count") != groups or meta.get("seed") != row["seed"] or meta.get("feature_names") != names or meta.get("observation_schema") != (CAMERA_SCHEMA if separate else "traffic_queue_class_v1"):
+                    names = camera_feature_names(camera_layout,groups,timing) if separate else FEATURE_NAMES
+                    if meta.get("schema") != row['schema'] or meta.get("group_count") != groups or meta.get("seed") != row["seed"] or meta.get("feature_names") != names or meta.get("observation_schema") != (TIMED_CAMERA_SCHEMA if timing else CAMERA_SCHEMA if separate else "traffic_queue_class_v1"):
                         raise ValueError(f"Metadata/feature order mismatch for {sid}")
                     current = {key: meta[key] for key in PROFILE_KEYS}
                     current["group_count"] = groups
                     current['camera_layout'] = camera_layout
                     current['observation_schema'] = meta['observation_schema']
-                    if separate and (meta.get('camera_count') != len(camera_layout) or meta.get('observation_size') != len(camera_layout)+4*groups):
+                    if timing and meta.get('features_per_camera') != 2:
+                        raise ValueError('Timed cameras require queue code and queue age per camera')
+                    if separate and (meta.get('camera_count') != len(camera_layout) or meta.get('observation_size') != len(camera_layout)*(2 if timing else 1)+4*groups):
                         raise ValueError("Metadata camera count/observation width differs from its layout")
                     if signature is not None and current != signature:
                         raise ValueError("Mixed camera, timer, group-order, group-count or reward settings; train separate models")
@@ -255,7 +260,7 @@ def load_schema5_dataset(data_dir):
                     raise ValueError("Inconsistent termination/truncation flags")
                 for key, mask_name, code_name in (("observation", "action_mask", "queue_code"), ("next_observation", "next_action_mask", "next_queue_code")):
                     values = np.asarray(row.get(key), dtype=np.float32)
-                    if values.shape != ((len(camera_layout)+4*groups) if separate else groups*5,) or not np.isfinite(values).all():
+                    if values.shape != ((len(camera_layout)*(2 if timing else 1)+4*groups) if separate else groups*5,) or not np.isfinite(values).all():
                         raise ValueError(f"Invalid {key} shape/values")
                     g = camera_group_observation(values,groups,camera_layout) if separate else values.reshape(groups,5)
                     if separate:
@@ -263,6 +268,16 @@ def load_schema5_dataset(data_dir):
                         camera_key = 'next_camera_queue_code' if key.startswith('next_') else 'camera_queue_code'
                         if not np.isin(codes,[0,1,2,3]).all() or row.get(camera_key) != codes.tolist():
                             raise ValueError("Missing or inconsistent individual camera classes")
+                        if timing:
+                            prefix='next_' if key.startswith('next_') else ''
+                            ages=values[len(camera_layout):2*len(camera_layout)]
+                            changed=np.asarray(row.get(prefix+'camera_queue_changed_at_s'),dtype=np.float64)
+                            recorded=np.asarray(row.get(prefix+'camera_queue_age_s'),dtype=np.float64)
+                            at=row['next_time'] if prefix else row['time']
+                            if (changed.shape!=ages.shape or recorded.shape!=ages.shape or not np.isfinite(changed).all() or not np.isfinite(recorded).all()
+                                or (ages<0).any() or (changed<0).any() or (changed>at+1e-6).any()
+                                or not np.allclose(ages,recorded,atol=1e-4) or not np.allclose(ages,at-changed,atol=1e-4)):
+                                raise ValueError('Invalid camera queue-state ages/change times')
                         occupied = {c['group'] for c in camera_layout}
                         if any((g[i,1] < 0) != (i not in occupied) for i in range(groups)):
                             raise ValueError("Camera mapping and active group phases disagree")
@@ -303,7 +318,9 @@ def load_schema5_dataset(data_dir):
     counts = np.bincount([r['action'] for r in eligible],minlength=groups+1).tolist()
     report = dict(total_rows=len(records), stage1_rows=len(eligible), excluded_forced_rows=forced, duplicate_rows=duplicates,
                   sessions=len(metas), action_counts=counts, simulation_seeds=sorted({r['seed'] for r in eligible}))
-    print(json.dumps(report, indent=2))
+    report['decision_coverage']=decision_coverage(eligible,groups+1)
+    report['decision_coverage_by_seed']=decision_coverage_by_seed(eligible,groups+1)
+    print(json.dumps({k:v for k,v in report.items() if k != "decision_coverage_by_seed"}, indent=2))
     if any(count == 0 for count in counts[:-1]):
         print('Some voluntary actions have no training examples. Collect more legal hold/switch exploration across seeds before scaling training.')
     return dict(rows=eligible, all_rows=records, meta={**next(iter(metas.values())), **signature}, audit=report)
@@ -320,11 +337,19 @@ def split_dataset(data, seed=42):
     split = {name: [r for r in data["rows"] if (r["seed"] in reserved)] for name,reserved in (("validation",validation),("test",testing))}
     split["train"] = [r for r in data["rows"] if r["seed"] not in validation|testing]
     print("Whole-seed split:", {name: sorted({r['seed'] for r in rows}) for name,rows in split.items()})
+    fractions=[]
+    for name,rows in split.items():
+        if rows:
+            coverage=decision_coverage(rows)
+            fraction=coverage['choice_rows']/coverage['rows'];fractions.append(fraction)
+            print(f"{name}: {coverage['choice_rows']}/{coverage['rows']} states allow a switch ({fraction:.1%})")
+    if fractions and max(fractions)-min(fractions)>.25:
+        print('Traffic decision coverage differs substantially between seed splits. Collect both light and busy traffic across seeds; overall TD can be dominated by empty/hold-only states.')
     return split
 
 
 class TrafficQNetwork(nn.Module):
-    def __init__(self, group_count=4, hidden_dims=(256,256,128), min_green_s=5., group_order="free", camera_layout=None):
+    def __init__(self, group_count=4, hidden_dims=(256,256,128), min_green_s=5., group_order="free", camera_layout=None, camera_timing=False):
         super().__init__()
         self.group_count = group_count
         if group_order not in ("free", "fixed"):
@@ -334,13 +359,15 @@ class TrafficQNetwork(nn.Module):
         self.camera_ids = [c['signal_id'] for c in layout]
         self.camera_groups = [c['group'] for c in layout]
         self.camera_count = len(layout)
-        self.obs_dim, self.act_dim = self.camera_count+group_count*4 if layout else group_count*5, group_count+1
+        self.camera_timing = bool(camera_timing) and bool(layout)
+        self.camera_state_offset = self.camera_count*(2 if self.camera_timing else 1)
+        self.obs_dim, self.act_dim = self.camera_state_offset+group_count*4 if layout else group_count*5, group_count+1
         if layout:
             membership = torch.zeros(self.camera_count,group_count)
             for i,c in enumerate(layout):membership[i,c['group']]=1
             self.register_buffer('camera_membership',membership)
         self.register_buffer("min_green_t", torch.tensor(float(min_green_s)))
-        self.register_buffer("obs_scale", torch.tensor([3.]*self.camera_count+[2.,60.,10.,10.]*group_count if layout else [3.,2.,60.,10.,10.]*group_count))
+        self.register_buffer("obs_scale", torch.tensor([3.]*self.camera_count+([60.]*self.camera_count if self.camera_timing else [])+[2.,60.,10.,10.]*group_count if layout else [3.,2.,60.,10.,10.]*group_count))
         layers, width = [], self.obs_dim
         if not hidden_dims or any(type(h) is not int or h < 1 for h in hidden_dims):
             raise ValueError("Use positive hidden layer widths")
@@ -352,7 +379,7 @@ class TrafficQNetwork(nn.Module):
 
     def compute_action_mask(self, obs):
         if self.camera_count:
-            state = obs[:,self.camera_count:].reshape(-1,self.group_count,4)
+            state = obs[:,self.camera_state_offset:].reshape(-1,self.group_count,4)
             queued = (obs[:,:self.camera_count] > 0).to(obs.dtype) @ self.camera_membership
             g = torch.cat((queued.unsqueeze(2),state),dim=2)
         else:
@@ -389,7 +416,49 @@ def training_batch(rows, device, reward_scale):
             tensor([r['action_mask'] for r in rows],torch.bool), tensor([r['next_action_mask'] for r in rows],torch.bool))
 
 
-def masked_loss(model, target, batch, cfg, alpha=None):
+def decision_coverage(rows, action_count=None):
+    """Count actual switch opportunities, keeping hold-only states separate."""
+    count = action_count or (len(rows[0]['action_mask']) if rows else 0)
+    masks = np.asarray([r['action_mask'] for r in rows],dtype=bool).reshape(len(rows),count)
+    choice = masks[:,:-1].any(axis=1)
+    actions = np.asarray([r['action'] for r in rows],dtype=int)
+    return dict(rows=len(rows), choice_rows=int(choice.sum()), hold_only_rows=int((~choice).sum()),
+                logged_action_counts=np.bincount(actions,minlength=count).tolist(),
+                logged_choice_action_counts=np.bincount(actions[choice],minlength=count).tolist(),
+                legal_action_counts=masks.sum(axis=0).astype(int).tolist())
+
+
+def sampling_pools(rows):
+    choice = np.asarray([any(r['action_mask'][:-1]) for r in rows],dtype=bool)
+    return np.flatnonzero(choice),np.flatnonzero(~choice)
+
+
+def decision_coverage_by_seed(rows, action_count=None):
+    grouped={}
+    for row in rows:grouped.setdefault(row['seed'],[]).append(row)
+    return {str(seed):decision_coverage(group,action_count) for seed,group in sorted(grouped.items())}
+
+
+def sample_training_indices(rows, cfg, rng, size=None, pools=None):
+    """Resample states, never actions, rewards, masks or held-out rows."""
+    if cfg.cql_sampling not in ('uniform','decision_balanced') or not 0 < cfg.cql_decision_fraction < 1:
+        raise ValueError('Use uniform or decision_balanced sampling and a decision fraction strictly between 0 and 1')
+    n = len(rows) if size is None else size
+    if not len(rows) or n < 0:
+        raise ValueError('Training sampling needs nonempty rows and a nonnegative size')
+    if cfg.cql_sampling == 'uniform':
+        return rng.permutation(len(rows)) if size is None else rng.integers(len(rows),size=n)
+    choices,holds = sampling_pools(rows) if pools is None else pools
+    if not len(choices) or not len(holds):
+        return rng.permutation(len(rows)) if size is None else rng.integers(len(rows),size=n)
+    if n == 0:return np.empty(0,dtype=int)
+    choice_count = int(rng.random() < cfg.cql_decision_fraction) if n == 1 else min(n-1,max(1,round(n*cfg.cql_decision_fraction)))
+    indices=np.concatenate((rng.choice(choices,choice_count,replace=True),rng.choice(holds,n-choice_count,replace=True)))
+    rng.shuffle(indices)
+    return indices
+
+
+def masked_loss(model, target, batch, cfg, alpha=None, per_row=False):
     obs,nxt,action,reward,duration,terminated,mask,next_mask = batch
     mask = mask & model.compute_action_mask(obs)
     next_mask = next_mask & model.compute_action_mask(nxt)
@@ -401,8 +470,9 @@ def masked_loss(model, target, batch, cfg, alpha=None):
         next_action = model(nxt,next_mask).argmax(1,keepdim=True)
         continuation = target(nxt,next_mask).gather(1,next_action).squeeze(1)
         expected = reward+cfg.gamma**duration*(1-terminated)*continuation
-    td = F.smooth_l1_loss(selected,expected)
-    cql = (cfg.cql_temp*torch.logsumexp(scores/cfg.cql_temp,dim=1)-selected).mean()
+    td = F.smooth_l1_loss(selected,expected,reduction='none')
+    cql = cfg.cql_temp*torch.logsumexp(scores/cfg.cql_temp,dim=1)-selected
+    if not per_row:td,cql = td.mean(),cql.mean()
     return td+(cfg.cql_alpha if alpha is None else alpha)*cql, td, cql
 
 
@@ -410,16 +480,33 @@ def validation_metrics(model, rows, cfg, reward_scale):
     if not rows:
         return None
     total, counts = 0., np.zeros(model.act_dim,dtype=int)
+    choice_counts=np.zeros_like(counts);legal_counts=np.zeros_like(counts)
+    choice_total,choice_rows=0.,0
     model.eval()
     with torch.no_grad():
         for start in range(0,len(rows),512):
             chunk = rows[start:start+512]
             batch = training_batch(chunk,cfg.device,reward_scale)
-            _,td,_ = masked_loss(model,model,batch,cfg,alpha=0)
-            total += td.item()*len(chunk)
+            _,td,_ = masked_loss(model,model,batch,cfg,alpha=0,per_row=True)
+            total += td.sum().item()
+            effective = batch[6] & model.compute_action_mask(batch[0])
+            choice = effective[:,:-1].any(dim=1)
+            choice_rows += int(choice.sum().item());choice_total += td[choice].sum().item()
+            legal_counts += effective.sum(0).cpu().numpy()
             actions = model(batch[0],batch[6]).argmax(1).cpu().numpy()
             counts += np.bincount(actions,minlength=model.act_dim)
-    return dict(td_loss=total/len(rows), action_counts=counts.tolist(), rows=len(rows))
+            choice_counts += np.bincount(actions[choice.cpu().numpy()],minlength=model.act_dim)
+    hold_rows=len(rows)-choice_rows
+    choice_td=choice_total/choice_rows if choice_rows else None
+    hold_td=(total-choice_total)/hold_rows if hold_rows else None
+    selection=total/len(rows)
+    if cfg.cql_sampling == 'decision_balanced' and choice_rows and hold_rows:
+        selection=cfg.cql_decision_fraction*choice_td+(1-cfg.cql_decision_fraction)*hold_td
+    return dict(td_loss=total/len(rows), selection_td_loss=selection, choice_td_loss=choice_td, hold_only_td_loss=hold_td,
+                action_counts=counts.tolist(), rows=len(rows),choice_rows=choice_rows,hold_only_rows=hold_rows,
+                choice_action_counts=choice_counts.tolist(),legal_action_counts=legal_counts.tolist(),
+                choice_hold_fraction=float(choice_counts[-1]/choice_rows) if choice_rows else None,
+                logged_choice_action_counts=decision_coverage(rows,model.act_dim)['logged_choice_action_counts'])
 
 
 def train_offline_cql(model, split, cfg):
@@ -431,11 +518,16 @@ def train_offline_cql(model, split, cfg):
     optimizer = torch.optim.AdamW(model.parameters(),lr=cfg.cql_lr,weight_decay=1e-4)
     target = copy.deepcopy(model).eval()
     rng = np.random.default_rng(cfg.seed)
-    history = dict(td_loss=[],cql_loss=[],validation_td=[])
+    pools=sampling_pools(training)
+    # Validate sampling before any optimizer update; held-out rows are never sampled.
+    sample_training_indices(training,cfg,np.random.default_rng(cfg.seed),size=0,pools=pools)
+    print('Training decision coverage:',json.dumps(decision_coverage(training)))
+    print(f'Offline sampling: {cfg.cql_sampling}; requested decision fraction={cfg.cql_decision_fraction:.0%}')
+    history = dict(td_loss=[],cql_loss=[],validation_td=[],validation_selection_td=[])
     best, best_state, best_epoch, stale = math.inf, None, 0, 0
     for epoch in range(cfg.cql_epochs):
         model.train()
-        order, totals = rng.permutation(len(training)), np.zeros(3)
+        order, totals = sample_training_indices(training,cfg,rng,pools=pools), np.zeros(3)
         for start in range(0,len(order),cfg.cql_batch_size):
             rows = [training[i] for i in order[start:start+cfg.cql_batch_size]]
             loss,td,cql = masked_loss(model,target,training_batch(rows,cfg.device,scale),cfg)
@@ -449,19 +541,47 @@ def train_offline_cql(model, split, cfg):
                 for a,b in zip(target.parameters(),model.parameters()):
                     a.lerp_(b,cfg.tau)
             totals += [td.item()*len(rows),cql.item()*len(rows),len(rows)]
-        validation = validation_metrics(model,split['validation'],cfg,scale)['td_loss']
-        history['td_loss'].append(totals[0]/totals[2]);history['cql_loss'].append(totals[1]/totals[2]);history['validation_td'].append(validation)
+        metrics = validation_metrics(model,split['validation'],cfg,scale)
+        validation = metrics['selection_td_loss']
+        history['td_loss'].append(totals[0]/totals[2]);history['cql_loss'].append(totals[1]/totals[2]);history['validation_td'].append(metrics['td_loss']);history['validation_selection_td'].append(validation)
         if validation < best:
             best,best_state,best_epoch,stale = validation,copy.deepcopy(model.state_dict()),epoch+1,0
         else:
             stale += 1
         if epoch == 0 or (epoch+1)%max(1,cfg.cql_epochs//20) == 0:
-            print(f"CQL {epoch+1}/{cfg.cql_epochs}: TD={history['td_loss'][-1]:.4f}, validation={validation:.4f}")
+            print(f"CQL {epoch+1}/{cfg.cql_epochs}: TD={history['td_loss'][-1]:.4f}, validation={metrics['td_loss']:.4f}, selection TD={validation:.4f}")
         if cfg.patience > 0 and stale >= cfg.patience:
             break
     model.load_state_dict(best_state)
-    print(f"Restored epoch {best_epoch}; held-out TD is a diagnostic, not a traffic performance score.")
+    print(f"Restored epoch {best_epoch} by {cfg.cql_sampling} validation TD; TD is a diagnostic, not a traffic performance score.")
     return history,scale,best_epoch
+
+
+def plot_training_diagnostics(history, metrics, groups):
+    """Show mandatory holds separately from decisions with legal alternatives."""
+    import matplotlib.pyplot as plt
+    labels=[f'Group {g+1}' for g in range(groups)]+['Hold']
+    fig,axes=plt.subplots(1,3,figsize=(18,4))
+    axes[0].plot(history['td_loss'],label='Training TD')
+    axes[0].plot(history['validation_td'],label='Held-out TD (all states)')
+    if 'validation_selection_td' in history:
+        axes[0].plot(history['validation_selection_td'],linestyle='--',label='Checkpoint selection TD')
+    axes[0].set_xlabel('Epoch');axes[0].legend()
+    axes[1].bar(labels,metrics['action_counts'])
+    axes[1].set_title(f"Policy: all {metrics['rows']} held-out states")
+    ids=np.arange(groups+1)
+    axes[2].bar(ids-.2,metrics['logged_choice_action_counts'],width=.4,label='Recorded actions')
+    axes[2].bar(ids+.2,metrics['choice_action_counts'],width=.4,label='Model choices')
+    axes[2].set_xticks(ids,labels);axes[2].legend()
+    axes[2].set_title(f"Switch allowed: {metrics['choice_rows']} states")
+    print(f"Held-out states: {metrics['hold_only_rows']} hold-only; {metrics['choice_rows']} with a legal switch.")
+    rate=metrics['choice_hold_fraction']
+    if rate is None:print('This split has no voluntary switch opportunities; its hold count cannot diagnose switch preference.')
+    else:
+        print(f'Model voluntarily holds in {rate:.1%} of switch-eligible states.')
+        if rate>=.9:print('Strong voluntary hold preference remains. Compare held-out traffic rollouts; check decision coverage and switch-delay cost before adopting these weights.')
+    fig.tight_layout()
+    return fig
 
 
 def train_live_ddqn(model, data, split, cfg, reward_scale):
@@ -481,11 +601,12 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
                     short_limit=meta['short_limit_m'],moderate_limit=meta['moderate_limit_m'],switch_penalty=meta['switch_penalty'],
                     group_order=meta['group_order'])
     layout = meta.get('camera_layout',[])
-    if layout:settings['observation_schema']='cameras'
+    if layout:settings['observation_schema']='cameras-timed' if meta['observation_schema']==TIMED_CAMERA_SCHEMA else 'cameras'
     if cfg.live_groups:
         settings['groups'] = cfg.live_groups
     reserved = {r['seed'] for name in ('validation','test') for r in split[name]}
     sampler=LiveEpisodeSampler(cfg,{r['seed'] for r in data.get('all_rows',data['rows'])},reserved)
+    history['validation_before_live']=validation_metrics(model,split['validation'],cfg,reward_scale)
     history['simulation_config']={name:getattr(cfg,name) for name in cfg.__dataclass_fields__ if name.startswith('online_')}
     rng = np.random.default_rng(cfg.seed+1)
     target = copy.deepcopy(model).eval()
@@ -549,4 +670,10 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
                 episode['completed']=True;log_episode('finished',episode)
                 if step+1<cfg.online_steps:obs,info=reset_episode()
         if history['episodes'] and not history['episodes'][-1]['completed']:log_episode('step_budget_reached',history['episodes'][-1])
+    history['validation_after_live']=validation_metrics(model,split['validation'],cfg,reward_scale)
+    before,after=history['validation_before_live'],history['validation_after_live']
+    if before and after:
+        print('Live validation comparison:',json.dumps(dict(
+            choice_td_before=before['choice_td_loss'],choice_td_after=after['choice_td_loss'],
+            voluntary_hold_before=before['choice_hold_fraction'],voluntary_hold_after=after['choice_hold_fraction'])))
     return history

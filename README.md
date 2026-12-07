@@ -225,3 +225,5 @@ Native mode does not start a SUMO process. SUMO searches `SUMO_HOME`, `sumo-runt
 Use File for opening/saving PNG maps and .nodes networks. Keep their .signals companions together. The common vehicle profiles, independent spawn-node rates, light timings and detector controls work with the active implementation. The toolbar identifies that engine. Model-specific native controls appear only in its own simulation section.
 
 [UI and engine-selection guide](docs/DUAL_ENGINE_UI.md) · [SUMO backend](docs/SUMO_BACKEND.md) · [Performance benchmarks](docs/PERFORMANCE.md) · [Earlier native documentation](docs/LEGACY_NATIVE_README.md)
+
+**Camera queue timing:** New separate-camera training data includes seconds since each camera queue class changed; eight cameras/four groups use 32 model inputs. Both notebooks, live DDQN and exported weights support this layout. Vehicle stop timers reset at forward stop-line crossings while trip-wide results retain cumulative delay. See [timing data and model compatibility](docs/TRAINING_DATA.md#queue-state-timing-and-stop-timers).

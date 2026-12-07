@@ -28,11 +28,23 @@ These are **desired free-flow speeds**. Road speed limits, acceleration, traffic
 
 The local DDQN notebook has equivalent speed controls in Title 3, including an optional live-only road-limit override. See [live speed settings](RL_CONTROLLER.md#live-vehicle-speed-settings).
 
+## Queue-state timing and stop timers
+
+New separate-camera recordings use **schema 7**, `traffic_queue_cameras_v2`. Inputs are all camera `queue_code` values in signal-ID order, then all camera `queue_age_s` values in the same order, then each group's `[phase, phase_age_s, tr_remaining_s, tg_remaining_s]`. Width is **2 × cameras + 4 × groups**: eight cameras/four groups use **32 inputs**.
+
+`queue_age_s` is simulated seconds since that camera's latest class change. Every change resets it to zero, including none → short, short → moderate and short → none. A stable empty camera also ages. Each episode starts fresh at zero; the first observed class initializes the clock without inventing a change. Camera clocks are independent of signal phase clocks. The model receives elapsed age, which also works with a real classifier and a local monotonic clock, rather than an absolute episode timestamp.
+
+`transitions.jsonl` contains `camera_queue_age_s`, `camera_queue_changed_at_s` and their `next_` equivalents. `lights.csv` includes `queue_age_s` and `queue_changed_at_s`. **`camera_queue_changes.csv`** records every observed class change at physics-update resolution, even inside a long action transition: `time_s, signal_id, group, previous_queue_code, queue_code, previous_duration_s`. Times are simulated seconds from episode start; group indices in files start at zero.
+
+The vehicle inspector's **Stop timer since last light** accumulates stopped seconds, retains the value while the vehicle starts moving, and resets when its front crosses the controlled stop line forward. Waiting summaries close the signal wait at that crossing, rather than waiting for the vehicle's rear. A later stop starts accumulating again. Trip-wide stopped totals and completed wait episodes remain available for results and reward calculations. Native and SUMO use the same crossing rule.
+
+Both notebooks and the CLI trainer recognize schema 7 automatically and export compatible timed-camera weights. Existing schema-5/6 data and weights keep their earlier layouts. Use a new dataset folder for timed recordings; keep different observation schemas in separate training datasets. Group-summary mode retains schema 5 and does not supply per-camera ages. The batch runner selects the new format with `--observation-schema cameras-timed`; `cameras` retains schema 6 for older policies.
+
 ## Separate camera classifications
 
 Enable **Training data → Separate queue class for each camera** (on for new setups). Each existing upstream signal observation region is one camera. Assign three signals/cameras to Group 1 to retain a pattern such as `[short, long, short]`; it is no longer replaced by the group's longest queue in the model input. The Training data and RL controller sections display each camera's current class and group.
 
-Schema **6**, `traffic_queue_cameras_v1`, uses **C + 4 × G** inputs:
+The earlier schema **6**, `traffic_queue_cameras_v1`, uses **C + 4 × G** inputs:
 
 1. One `queue_code` per camera, in ascending stable signal-ID order.
 2. For each group in numeric order: `phase`, `phase_age_s`, `tr_remaining_s`, `tg_remaining_s`.
@@ -290,3 +302,5 @@ Checks cover repeated-stop accumulation, rear-clearance completion, median/mean 
 ## Hide the live display
 
 The main toolbar **Simulation display** checkbox can be turned off during Native, SUMO, training or RL runs. Map, road, light and vehicle drawing and the vehicle inspector are skipped while physics, signal timers, demand, statistics and recording continue. Turn it on to resume drawing the current state; it does not reset or pause the run. This reduces rendering work; physics and training observation costs remain.
+
+For hold-heavy datasets, inspect switch opportunities and traffic coverage by seed before changing action frequencies. Both notebooks and the dataset auditor now distinguish hold-only rows from real choices. See [interpreting Hold diagnostics and optional sampling](PRACTICAL_RL.md#interpreting-a-dominant-hold-bar).

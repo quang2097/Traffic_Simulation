@@ -21,6 +21,7 @@ struct PolicyReply {
     int timingMask=511; // Supplied metadata fields; missing notebook settings stay configured.
     GroupOrder groupOrder=GroupOrder::Free;
     std::vector<SignalRegion> cameras;
+    bool cameraTiming=false;
 };
 class PolicyRuntime {
 public:

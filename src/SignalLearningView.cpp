@@ -173,8 +173,10 @@ void SimulationView::policyPanel(){
     }
     if(!policyRuntime_.contract().cameras.empty()){
         ImGui::SeparatorText("Individual camera classifications");auto state=trainingSnapshot();
-        ImGui::Text("Model inputs: %zu camera classes + %zu group timer/state values",policyRuntime_.contract().cameras.size(),state.groups.size()*4);
-        for(const auto& camera:policyRuntime_.contract().cameras){auto q=state.lights.find(camera.lightId);ImGui::Text("Group %d / Camera %llu: %s",camera.group+1,static_cast<unsigned long long>(camera.lightId),q==state.lights.end()?"UNAVAILABLE":queueCategoryName(q->second.category));}
+        const auto& contract=policyRuntime_.contract();
+        if(contract.cameraTiming)ImGui::Text("Model inputs: %zu camera classes + %zu queue ages + %zu group timer/state values",contract.cameras.size(),contract.cameras.size(),state.groups.size()*4);
+        else ImGui::Text("Model inputs: %zu camera classes + %zu group timer/state values",contract.cameras.size(),state.groups.size()*4);
+        for(const auto& camera:contract.cameras){auto q=state.lights.find(camera.lightId);ImGui::Text("Group %d / Camera %llu: %s for %.1f s",camera.group+1,static_cast<unsigned long long>(camera.lightId),q==state.lights.end()?"UNAVAILABLE":queueCategoryName(q->second.category),q==state.lights.end()?0:q->second.queueAge);}
     }
     if(policyRuntime_.groupedSchema())ImGui::Text("Group selection order: %s",groupOrderName(policyRuntime_.contract().groupOrder));
     ImGui::SeparatorText("Agent observations");

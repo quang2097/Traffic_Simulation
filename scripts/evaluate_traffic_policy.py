@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 from rl_policy_worker import Policy
 from traffic_rl_env import TrafficLightEnv
+from camera_observations import camera_group_observation
 
 
 def evaluate(policy, args, seed, baseline=False):
@@ -13,26 +14,36 @@ def evaluate(policy, args, seed, baseline=False):
     settings = dict(duration=args.duration, tg=timing["tg"], tr=timing["tr"], yellow=timing["yellow"],
                     min_green=timing["min_green"], max_red=timing["max_red"],
                     camera_range=timing["camera_range"], decision_interval=timing["decision_interval"],
-                    short_limit=timing["short_limit"], moderate_limit=timing["moderate_limit"], switch_penalty=args.switch_penalty)
+                    short_limit=timing["short_limit"], moderate_limit=timing["moderate_limit"], switch_penalty=args.switch_penalty,
+                    group_order=timing.get('group_order','free'),max_vehicles=args.max_vehicles,
+                    min_rate=args.min_rate,max_rate=args.max_rate,zero_probability=args.zero_probability,
+                    rate_change_min=args.rate_change_min,rate_change_max=args.rate_change_max)
+    if policy.camera_schema:settings['observation_schema']='cameras-timed' if policy.camera_timing else 'cameras'
     if args.groups:
         settings["groups"] = args.groups
+    elif policy.camera_schema:
+        settings['groups']=','.join(str(c['group']) for c in policy.camera_layout)
     name = "fixed_green" if baseline else "model"
     with TrafficLightEnv(args.map, args.nodes, args.signals, Path(args.output)/name, **settings) as env:
         observation, info = env.reset(seed)
-        if observation.shape != (policy.groups, 5):
+        if observation.size != policy.observation_size or (policy.camera_schema and info.get('camera_layout')!=policy.camera_layout):
             raise ValueError("Evaluation layout must match the exported model")
+        counts=[0]*(policy.groups+1);choice_rows=hold_only=voluntary_holds=0
         finished = False
         while not finished:
             mask = info["action_mask"]
+            choice=any(mask[:-1]);choice_rows+=int(choice);hold_only+=int(not choice)
             if baseline:
                 action = policy.groups
-                green = np.flatnonzero(observation[:, 1] == 2)
-                if len(green) and observation[green[0], 2] >= args.fixed_green:
+                state=camera_group_observation(observation,policy.groups,policy.camera_layout) if policy.camera_schema else observation
+                green = np.flatnonzero(state[:, 1] == 2)
+                if len(green) and state[green[0], 2] >= args.fixed_green:
                     candidates = [(int(green[0])+i) % policy.groups for i in range(1, policy.groups)]
                     action = next((g for g in candidates if mask[g]), policy.groups)
             else:
                 requests = policy.predict(observation.reshape(-1).tolist(), mask)
                 action = next((g for g, request in enumerate(requests) if request), policy.groups)
+            counts[action]+=1;voluntary_holds+=int(choice and action==policy.groups)
             observation, _, terminated, truncated, info = env.step(action)
             finished = terminated or truncated
     return dict(controller=name, seed=seed, simulation_seconds=info["time"],
@@ -40,7 +51,8 @@ def evaluate(policy, args, seed, baseline=False):
                 camera_stopped_vehicle_seconds=info["observed_delay_s"],
                 mean_stopped_seconds=info["mean_stopped_s"], max_stopped_seconds=info["max_stopped_s"],
                 active=info["active_vehicles"], offered=info["requested_spawns"], inserted=info["inserted_spawns"],
-                physical_collisions=info["physical_collisions"])
+                physical_collisions=info["physical_collisions"],choice_rows=choice_rows,hold_only_rows=hold_only,
+                voluntary_holds=voluntary_holds,switch_requests=sum(counts[:-1]),action_counts=counts)
 
 
 def main():
@@ -53,18 +65,26 @@ def main():
     parser.add_argument("--duration", type=float, default=600)
     parser.add_argument("--fixed-green", type=float, default=15)
     parser.add_argument("--switch-penalty", type=float, default=.5)
+    parser.add_argument('--max-vehicles',type=int,default=500)
+    parser.add_argument('--min-rate',type=float,default=.02)
+    parser.add_argument('--max-rate',type=float,default=1.5)
+    parser.add_argument('--zero-probability',type=float,default=.15)
+    parser.add_argument('--rate-change-min',type=float,default=10)
+    parser.add_argument('--rate-change-max',type=float,default=40)
     parser.add_argument("--output", default="build/practical-evaluation")
     args = parser.parse_args()
     if args.duration <= 0 or args.fixed_green <= 0:
         parser.error("Duration and fixed green must be positive")
     policy = Policy(args.weights)
     if not policy.classification:
-        parser.error("This evaluator requires schema-5 classification weights; older weights can be compared in the app Testing section")
+        parser.error("This evaluator requires classification weights (group-summary or individual cameras)")
     seeds = [int(seed) for seed in args.seeds.split(",")]
     report = Path(args.weights).parent/"training_report.json"
     if report.exists():
         training_report = json.loads(report.read_text())
         trained = set(training_report.get("training_seeds", [])) | set(training_report.get("online_training_seeds", []))
+        trained.update(training_report.get('seeds',{}).get('train',[]))
+        trained.update(training_report.get('live',{}).get('training_seeds',[]))
         if trained.intersection(seeds):
             parser.error("Evaluation seeds overlap the offline training seeds")
     results = []

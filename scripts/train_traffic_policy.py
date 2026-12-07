@@ -13,7 +13,7 @@ import numpy as np
 import torch
 from torch import nn
 from traffic_observations import FEATURES, SCHEMA, sensor_noise, queue_action_mask
-from camera_observations import CAMERA_SCHEMA,camera_group_observation,camera_sensor_noise
+from camera_observations import CAMERA_SCHEMA,TIMED_CAMERA_SCHEMA,camera_group_observation,camera_sensor_noise
 
 
 class DuelingPolicy(nn.Module):
@@ -66,7 +66,7 @@ def load_dataset(path, groups=None):
     combined = path / "transitions.jsonl" if path.is_dir() else path
     with combined.open(encoding="utf-8-sig") as stream:
         first=next((json.loads(line) for line in stream if line.strip()),{})
-    if first.get('schema')==6:
+    if first.get('schema') in (6,7):
         from classification_notebook import load_schema5_dataset
         data=load_schema5_dataset(path);m=data['meta']
         if groups is not None and groups!=m['group_count']:raise ValueError("Requested group count differs from the camera dataset")
@@ -78,7 +78,7 @@ def load_dataset(path, groups=None):
     with combined.open(encoding="utf-8") as stream:
         for number, line in enumerate(stream, 1):
             row = json.loads(line)
-            if row.get("schema")==6:raise ValueError("Mixed group-summary and separate-camera schemas; train separate models")
+            if row.get("schema") in (6,7):raise ValueError("Mixed group-summary and separate-camera schemas; train separate models")
             if row.get("schema") != 5 or (groups is not None and row.get("group_count") != groups):
                 skipped += 1
                 continue
@@ -263,10 +263,10 @@ def loss_for_batch(model, target, batch, gamma=.99, cql=.5):
 def export_policy(model, metadata, output, report):
     if metadata.get('camera_layout'):
         from export_notebook_weights import export_notebook_weights
-        output=Path(output);g=metadata['group_count'];layout=metadata['camera_layout'];width=len(layout)+4*g
+        output=Path(output);g=metadata['group_count'];layout=metadata['camera_layout'];offset=len(layout)*(2 if getattr(model,'camera_timing',False) else 1);width=offset+4*g
         samples=np.zeros((g,width),dtype=np.float32);samples[:,:len(layout)]=2
         for i in range(g):
-            states=samples[i,len(layout):].reshape(g,4);states[:,1]=model.min_green_t.item()+2;states[:,2:]=-1;states[i,0]=2
+            states=samples[i,offset:].reshape(g,4);states[:,1]=model.min_green_t.item()+2;states[:,2:]=-1;states[i,0]=2
         export_notebook_weights(model,metadata['source_meta'],output,samples)
         (output/'training_report.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
         return output/'traffic_policy.pt'
@@ -330,6 +330,8 @@ def main():
     parser.add_argument("dataset")
     parser.add_argument("--output", default="build/practical-policy")
     parser.add_argument("--groups", type=int)
+    parser.add_argument("--cql-sampling",choices=("uniform","decision_balanced"),default="uniform")
+    parser.add_argument("--cql-decision-fraction",type=float,default=.75)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--updates", type=int, default=10000)
     parser.add_argument("--batch-size", type=int, default=128)
@@ -373,12 +375,17 @@ def main():
     if not cql_rows:
         raise ValueError("No Stage 1 transitions remain after excluding forced_switch=true; collect agent-controlled decisions")
     train, validation = split_by_seed(cql_rows, args.seed)
+    from classification_notebook import TrainConfig,sampling_pools,sample_training_indices,decision_coverage
+    sampling_config=TrainConfig(cql_sampling=args.cql_sampling,cql_decision_fraction=args.cql_decision_fraction)
+    pools=sampling_pools(train)
+    sample_training_indices(train,sampling_config,rng,size=0,pools=pools)
+    print('Training decision coverage:',json.dumps(decision_coverage(train)),flush=True)
     print(f"Stage 1: {len(cql_rows)} eligible transitions; excluded {len(forced_rows)} forced-switch transitions", flush=True)
     raw = np.asarray([r["observation"] for r in train], dtype=np.float32)
     camera_layout=metadata.get('camera_layout',[])
     if camera_layout:
         from classification_notebook import TrafficQNetwork
-        model=TrafficQNetwork(metadata['group_count'],(128,128),metadata['controller']['min_green'],metadata['controller']['group_order'],camera_layout)
+        model=TrafficQNetwork(metadata['group_count'],(128,128),metadata['controller']['min_green'],metadata['controller']['group_order'],camera_layout,metadata['source_meta']['observation_schema']==TIMED_CAMERA_SCHEMA)
     else:
         model = DuelingPolicy(raw.mean(0), raw.std(0), metadata["group_count"]+1,
                               metadata["controller"]["min_green"],metadata["controller"]["group_order"])
@@ -388,8 +395,9 @@ def main():
     noise_rng = None if args.no_sensor_noise else rng
     replay = list(train)
 
-    def update(cql):
-        selected = [replay[i] for i in rng.integers(0, len(replay), args.batch_size)]
+    def update(cql,offline=False):
+        indices=sample_training_indices(train,sampling_config,rng,size=args.batch_size,pools=pools) if offline else rng.integers(0,len(replay),args.batch_size)
+        selected = [replay[int(i)] for i in indices]
         batch = batch_tensors(selected, "cpu", noise_rng, camera,camera_layout,metadata["group_count"])
         optimizer.zero_grad()
         loss, _ = loss_for_batch(model, target, batch, args.gamma_per_second, cql)
@@ -404,7 +412,7 @@ def main():
         return float(loss)
 
     for step in range(args.updates):
-        loss = update(args.cql)
+        loss = update(args.cql,offline=True)
         if step % 500 == 0:
             print(f"offline update={step} loss={loss:.4f}", flush=True)
 
@@ -423,7 +431,7 @@ def main():
                         min_green=timing["min_green"], max_red=timing["max_red"],
                         decision_interval=timing["decision_interval"], camera_range=timing["camera_range"], short_limit=timing["short_limit"], moderate_limit=timing["moderate_limit"],
                         switch_penalty=metadata["switch_penalty"],group_order=timing["group_order"])
-        if camera_layout:settings["observation_schema"]="cameras"
+        if camera_layout:settings["observation_schema"]="cameras-timed" if metadata["source_meta"]["observation_schema"]==TIMED_CAMERA_SCHEMA else "cameras"
         if args.camera_groups:
             settings["groups"] = args.camera_groups
         with TrafficLightEnv(args.map, args.nodes, args.signals, Path(args.output)/"online-data", **settings) as env:
@@ -469,6 +477,8 @@ def main():
             _, td = loss_for_batch(model, target, batch_tensors(chunk, "cpu",camera_layout=camera_layout,group_count=metadata["group_count"]), args.gamma_per_second, 0)
             validation_total += float(td)*len(chunk)
     report = dict(training_rows=len(train), validation_rows=len(validation), excluded_rows=skipped,
+                  cql_sampling=args.cql_sampling,cql_decision_fraction=args.cql_decision_fraction,
+                  training_decision_coverage=decision_coverage(train),validation_decision_coverage=decision_coverage(validation),
                   dataset_rows=len(rows), stage1_eligible_rows=len(cql_rows),
                   stage1_excluded_forced_switch_rows=len(forced_rows),
                   stage1_forced_switch_policy="exclude_before_normalization_and_seed_split",

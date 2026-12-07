@@ -44,6 +44,12 @@ Each episode logs requested base speeds, factor, effective speed profiles and ro
 
 CLI equivalents are `--online-speed-means`, `--online-speed-stds`, `--online-randomize-speed`, `--online-speed-factor-min/max`, and `--online-road-speed-limit`. The headless generator also accepts `--speed-mean-0` through `--speed-mean-4`, corresponding `--speed-std-N`, `--speed-factor`, and `--road-speed-limit`.
 
+## Camera queue-change clocks
+
+New schema-7 weights (`traffic_queue_cameras_v2`) receive a queue class and seconds since its last change for each camera. Eight cameras/four groups use 32 inputs. Both training notebooks infer this layout from dataset metadata; exported TorchScript and ONNX files embed the timing layout and camera mapping. The RL controller supplies current camera ages automatically and displays them beside each camera class. Its Tg, yellow, Tr, minimum-green and optional maximum-red rules still control legal actions.
+
+A real camera adapter must track each classifier's most recent output and a monotonic change time independently: on a new class, record the current time; supply `now - changed_time` with that class. Start each camera at age zero and update the clock on every classifier observation, including changes between policy decisions. Do not use traffic-light phase age for queue age. New timing features require a newly trained model; older weights retain their original input width. See [recording fields and reset rules](TRAINING_DATA.md#queue-state-timing-and-stop-timers).
+
 ## Individual camera models
 
 Schema-6 camera models receive one classification from every signal camera plus four state/timer values per group. Inputs are `camera_count + 4 * group_count`; eight cameras/four groups use 24 inputs. The RL controller displays every camera class. Weight metadata supplies the ordered camera IDs/groups, and enabling control checks the physical bindings. Both training notebooks and the CLI trainer size the model automatically. Record new data with **Training data → Separate queue class for each camera** to train these models; existing group-summary weights retain their original inputs. See [camera data](TRAINING_DATA.md#separate-camera-classifications).
@@ -327,3 +333,10 @@ Helper implementations live in `scripts/classification_notebook.py` and
 copies. `classification_notebook` tests execute its cells with a tiny dataset,
 briefly fine-tune against C++, load renamed standalone exports, and verify UI
 camera persistence and the full safety pipeline in Native/SUMO paired tests.
+
+
+## Checking persistent Hold preference in live traffic
+
+`evaluate_traffic_policy.py` supports group-summary, individual-camera and timed-camera weights. Camera models restore their trained group mapping and require matching signal IDs. Use `--max-vehicles`, `--min-rate`, `--max-rate`, `--zero-probability`, and `--rate-change-min/max` to control the compared demand; both controllers use the same seed and conditions. Outputs include switch requests, voluntary holds, throughput and camera-observed stopped time. The `fixed_green` baseline gives a green group its configured service time, then requests the next eligible queued red group; it retains the full Tg/yellow/Tr sequence.
+
+The local notebook also records `live.validation_before_live` and `live.validation_after_live`, including choice-state TD and voluntary hold rates. These distinguish an offline policy's existing bias from a regression during live DDQN. Neither checkpoint selection nor final weights are changed automatically by these diagnostics. Compare traffic rollouts before choosing a policy; a reduction in Hold frequency alone is not a performance measure.

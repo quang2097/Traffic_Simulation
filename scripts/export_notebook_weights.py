@@ -14,6 +14,7 @@ def export_notebook_weights(model, metadata, output, observations):
     import onnxruntime as ort
     model = copy.deepcopy(model).cpu().eval()
     separate = getattr(model,'camera_count',0) > 0
+    timing = getattr(model,'camera_timing',False) if separate else False
     if hasattr(model, "obs_scale"):
         features, width = 5, len(model.obs_scale)
         names = ["queue_code", "phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s"]
@@ -28,8 +29,9 @@ def export_notebook_weights(model, metadata, output, observations):
     if separate:
         features = 4
         names = ([f"camera_{c['signal_id']}_queue_code" for c in layout] +
+                 ([f"camera_{c['signal_id']}_queue_age_s" for c in layout] if timing else []) +
                  [f"group_{g+1}_{f}" for g in range(groups) for f in ('phase','phase_age_s','tr_remaining_s','tg_remaining_s')])
-    if width != (len(layout)+groups*4 if separate else groups*features) or not 2 <= groups <= 64:
+    if width != (len(layout)*(2 if timing else 1)+groups*4 if separate else groups*features) or not 2 <= groups <= 64:
         raise ValueError("Invalid notebook observation/group dimensions")
     samples = np.asarray(observations, dtype=np.float32)
     if samples.ndim != 2 or samples.shape[1] != width or not len(samples) or not np.isfinite(samples).all():
@@ -56,7 +58,9 @@ def export_notebook_weights(model, metadata, output, observations):
         probes[5,0,2] = 0  # Minimum green (when positive).
         probes[6,-1,1] = -1;probes[6,-1,0] = 0  # Unused group.
         if separate:
-            probes = np.concatenate((np.stack([probes[:,c['group'],0] for c in layout],axis=1),probes[:,:,1:].reshape(7,4*groups)),axis=1)
+            codes=np.stack([probes[:,c['group'],0] for c in layout],axis=1)
+            ages=np.arange(7,dtype=np.float32)[:,None]*np.ones((1,len(layout)),dtype=np.float32)*13
+            probes = np.concatenate((codes,*([ages] if timing else []),probes[:,:,1:].reshape(7,4*groups)),axis=1)
         samples = np.concatenate((samples,probes.reshape(7,width)))
     if "min_green_s" in meta and not np.isclose(meta["min_green_s"], minimum):
         raise ValueError("Dataset minimum green differs from the timer embedded in the network")
@@ -76,7 +80,7 @@ def export_notebook_weights(model, metadata, output, observations):
         enabled = meta.setdefault("max_red_enabled",meta["max_red_s"]>0)
         if type(enabled) is not bool or enabled != (meta["max_red_s"]>0):
             raise ValueError("max_red_enabled must agree with max_red_s (0 disables forced switching)")
-        config = dict(schema=1, algorithm="DuelingDQN", observation_schema="traffic_queue_cameras_v1" if separate else "traffic_queue_class_v1" if features==5 else "traffic_v3",
+        config = dict(schema=1, algorithm="DuelingDQN", observation_schema="traffic_queue_cameras_v2" if timing else "traffic_queue_cameras_v1" if separate else "traffic_queue_class_v1" if features==5 else "traffic_v3",
                       group_count=groups, feature_names=names, layout="joint", action_mode="joint_hold_scores",
                       observation_input="observation", output="q_values", controller={key: meta[value] for key, value in keys.items()})
         config["controller"]["max_red_enabled"] = enabled

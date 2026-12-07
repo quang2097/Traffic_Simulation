@@ -59,6 +59,7 @@ def main():
         parser.error("Use a dataset folder")
     duplicates = duplicate_files(root, args.quarantine_duplicates)
     from train_traffic_policy import load_dataset, split_forced_transitions
+    from classification_notebook import decision_coverage,decision_coverage_by_seed
     rows, metadata, skipped = load_dataset(root, args.groups)
     eligible, forced = split_forced_transitions(rows)
     counts = Counter(int(code) for row in rows for code in row.get("camera_queue_code",row["queue_code"]))
@@ -67,6 +68,8 @@ def main():
                   queue_classes={str(i): counts[i] for i in range(4)},
                   missing_classes=[i for i in range(4) if not counts[i]],
                   stage1_eligible_rows=len(eligible), forced_switch_rows=len(forced),
+                  decision_coverage=decision_coverage(eligible),
+                  decision_coverage_by_seed=decision_coverage_by_seed(eligible),
                   stage1_eligible_seeds=sorted({r["seed"] for r in eligible}),
                   camera_consistent=True,
                   camera=metadata["controller"], duplicate_files=duplicates)
