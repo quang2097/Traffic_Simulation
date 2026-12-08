@@ -22,7 +22,7 @@ struct PolicyReply {
     GroupOrder groupOrder=GroupOrder::Free;
     std::vector<SignalRegion> cameras;
     bool cameraTiming=false;
-    bool greenHistory=false;
+    bool greenHistory=false,lateSelection=false;
     bool removeStoppedOpenJunctions=true;
     double openJunctionTimeout=3;
 };

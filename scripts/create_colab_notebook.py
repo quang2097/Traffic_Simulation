@@ -27,7 +27,7 @@ def offline_helpers(source):
             return self.generic_visit(node)
     module = DatasetFilesOnly().visit(module)
     excluded = {"online_steps", "online_batch_size", "online_lr", "replay_capacity",
-                "project_root", "live_map", "live_nodes", "live_signals", "live_groups",
+                "resume_weights", "project_root", "live_map", "live_nodes", "live_signals", "live_groups",
                 "online_duration", "online_max_vehicles"}
     body = []
     for node in module.body:
@@ -125,7 +125,7 @@ device = torch.device(cfg.device)
 print('Training device:', torch.cuda.get_device_name(0) if cfg.device == 'cuda' else 'CPU')
 print('Output folder:', cfg.output_dir)
 """), cell("code", "dataset", sources["dataset"]),
-    cell("code", "network", sources["network"]), cell("code", "training", """
+    cell("code", "network", sources["network"].replace("if cfg.resume_weights:q_net=restore_policy_weights(q_net,cfg.resume_weights,profiles)\n", "")), cell("code", "training", """
 #@title 6. Offline safety-masked CQL training
 cql_hist, reward_scale, best_epoch = train_offline_cql(q_net, splits, cfg)
 """), cell("code", "diagnostics", sources["diagnostics"].replace(

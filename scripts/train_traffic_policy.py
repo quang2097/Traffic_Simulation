@@ -13,8 +13,8 @@ import numpy as np
 import torch
 from torch import nn
 from traffic_observations import FEATURES, SCHEMA, sensor_noise, queue_action_mask
-from camera_observations import CAMERA_SCHEMA,TIMED_CAMERA_SCHEMA,GREEN_CAMERA_SCHEMA,GREEN_GROUP_SCHEMA,group_summary_observation,camera_group_observation,camera_sensor_noise
-from classification_notebook import simulation_profile
+from camera_observations import CAMERA_SCHEMA,TIMED_CAMERA_SCHEMA,GREEN_CAMERA_SCHEMA,GREEN_GROUP_SCHEMA,LATE_CAMERA_SCHEMA,LATE_GROUP_SCHEMA,classified_action_mask,group_summary_observation,camera_group_observation,camera_sensor_noise
+from classification_notebook import simulation_profile,learning_reward
 from export_notebook_weights import training_reward_profile
 
 
@@ -68,7 +68,7 @@ def load_dataset(path, groups=None):
     combined = path / "transitions.jsonl" if path.is_dir() else path
     with combined.open(encoding="utf-8-sig") as stream:
         first=next((json.loads(line) for line in stream if line.strip()),{})
-    if first.get('schema') in (6,7,8):
+    if first.get('schema') in (6,7,8,9):
         from classification_notebook import load_schema5_dataset
         data=load_schema5_dataset(path);m=data['meta']
         if groups is not None and groups!=m['group_count']:raise ValueError("Requested group count differs from the camera dataset")
@@ -80,7 +80,7 @@ def load_dataset(path, groups=None):
     with combined.open(encoding="utf-8") as stream:
         for number, line in enumerate(stream, 1):
             row = json.loads(line)
-            if row.get("schema") in (6,7,8):raise ValueError("Mixed group-summary and separate-camera schemas; train separate models")
+            if row.get("schema") in (6,7,8,9):raise ValueError("Mixed group-summary and separate-camera schemas; train separate models")
             if row.get("schema") != 5 or (groups is not None and row.get("group_count") != groups):
                 skipped += 1
                 continue
@@ -214,7 +214,7 @@ def split_by_seed(rows, seed=42):
             [r for r in rows if r["seed"] in held_out])
 
 
-def batch_tensors(rows, device, rng=None, camera_range=50, camera_layout=None, group_count=None):
+def batch_tensors(rows, device, rng=None, camera_range=50, camera_layout=None, group_count=None,gamma=.99):
     obs = np.asarray([r["observation"] for r in rows], dtype=np.float32)
     nxt = np.asarray([r["next_observation"] for r in rows], dtype=np.float32)
     if rng is not None and not camera_layout:
@@ -234,17 +234,22 @@ def batch_tensors(rows, device, rng=None, camera_range=50, camera_layout=None, g
         for i,row in enumerate(rows):
             indices=[k for k,c in enumerate(camera_layout) if c['group']==row['action']]
             if indices and not np.any(obs[i,indices]>0):obs[i,indices]=np.asarray(row['observation'])[indices]
-    eligibility=lambda x:queue_action_mask(camera_group_observation(x,group_count,camera_layout) if camera_layout else group_summary_observation(x,group_count) if group_count else x.reshape(-1,len(FEATURES)))
+    for i,row in enumerate(rows):
+        if row.get('decision_kind')=='select_green':obs[i]=row['observation']
+        if row.get('next_decision_kind')=='select_green':nxt[i]=row['next_observation']
+    def eligibility(x,row):
+        state=camera_group_observation(x,group_count,camera_layout) if camera_layout else group_summary_observation(x,group_count) if group_count else x.reshape(-1,len(FEATURES))
+        return classified_action_mask(state,0.,'free',row.get('schema')==9)
     mask = np.asarray([r["action_mask"] for r in rows], dtype=bool)
     next_mask = np.asarray([r["next_action_mask"] for r in rows], dtype=bool)
-    mask &= np.stack([eligibility(x) for x in obs])
-    next_mask &= np.stack([eligibility(x) for x in nxt])
+    mask &= np.stack([eligibility(x,row) for x,row in zip(obs,rows)])
+    next_mask &= np.stack([eligibility(x,row) for x,row in zip(nxt,rows)])
     if any(not mask[i, row["action"]] for i, row in enumerate(rows)):
         raise ValueError("A logged voluntary action targets an empty or non-red group")
     def tensor(value, dtype=torch.float32):
         return torch.as_tensor(value, dtype=dtype, device=device)
     return (tensor(obs), tensor(nxt), tensor([r["action"] for r in rows], torch.long),
-            tensor([r["reward"] for r in rows]), tensor([r["duration_s"] for r in rows]),
+            tensor([learning_reward(r,gamma) for r in rows]), tensor([r["duration_s"] for r in rows]),
             tensor([r["terminated"] for r in rows], torch.bool),
             tensor(mask, torch.bool), tensor(next_mask, torch.bool))
 
@@ -265,7 +270,7 @@ def loss_for_batch(model, target, batch, gamma=.99, cql=.5):
 
 
 def export_policy(model, metadata, output, report):
-    if metadata.get('camera_layout') or metadata.get('source_meta',{}).get('schema')==8:
+    if metadata.get('camera_layout') or metadata.get('source_meta',{}).get('schema') in (8,9):
         from export_notebook_weights import export_notebook_weights
         output=Path(output);g=metadata['group_count'];layout=metadata['camera_layout'];state_width=5 if getattr(model,'green_history',False) else 4;offset=len(layout)*(2 if getattr(model,'camera_timing',False) else 1);width=model.obs_dim
         samples=np.zeros((g,width),dtype=np.float32);samples[:,:len(layout)]=2
@@ -368,7 +373,8 @@ def main():
     parser.add_argument("--online-road-speed-limit",type=float,default=0,help="0 keeps authored road limits; otherwise override in m/s")
     parser.add_argument('--online-remove-stopped-open-junctions',action=argparse.BooleanOptionalAction,default=True)
     parser.add_argument('--online-open-junction-timeout-s',type=float,default=3.)
-    parser.add_argument('--online-reward-profile',choices=('mean_max_wait_v2','dataset','max_wait_v1'),default='mean_max_wait_v2')
+    parser.add_argument('--online-reward-profile',choices=('sum_max_wait_v3','mean_max_wait_v2','dataset','max_wait_v1'),default='sum_max_wait_v3')
+    parser.add_argument('--online-late-selection',action=argparse.BooleanOptionalAction,default=True)
     parser.add_argument('--online-switch-penalty',type=float,default=0.)
     parser.add_argument("--map")
     parser.add_argument("--nodes")
@@ -396,9 +402,9 @@ def main():
     print(f"Stage 1: {len(cql_rows)} eligible transitions; excluded {len(forced_rows)} forced-switch transitions", flush=True)
     raw = np.asarray([r["observation"] for r in train], dtype=np.float32)
     camera_layout=metadata.get('camera_layout',[])
-    if camera_layout or metadata.get('source_meta',{}).get('schema')==8:
+    if camera_layout or metadata.get('source_meta',{}).get('schema') in (8,9):
         from classification_notebook import TrafficQNetwork
-        model=TrafficQNetwork(metadata['group_count'],(128,128),metadata['controller']['min_green'],metadata['controller']['group_order'],camera_layout,metadata['source_meta']['observation_schema'] in (TIMED_CAMERA_SCHEMA,GREEN_CAMERA_SCHEMA),metadata['source_meta'].get('fairness_features',False))
+        model=TrafficQNetwork(metadata['group_count'],(128,128),metadata['controller']['min_green'],metadata['controller']['group_order'],camera_layout,metadata['source_meta']['observation_schema'] in (TIMED_CAMERA_SCHEMA,GREEN_CAMERA_SCHEMA,LATE_CAMERA_SCHEMA),metadata['source_meta'].get('fairness_features',False),metadata['source_meta'].get('controller_mode')=='late_green_v1')
     else:
         model = DuelingPolicy(raw.mean(0), raw.std(0), metadata["group_count"]+1,
                               metadata["controller"]["min_green"],metadata["controller"]["group_order"])
@@ -411,7 +417,7 @@ def main():
     def update(cql,offline=False):
         indices=sample_training_indices(train,sampling_config,rng,size=args.batch_size,pools=pools) if offline else rng.integers(0,len(replay),args.batch_size)
         selected = [replay[int(i)] for i in indices]
-        batch = batch_tensors(selected, "cpu", noise_rng, camera,camera_layout,metadata["group_count"])
+        batch = batch_tensors(selected, "cpu", noise_rng, camera,camera_layout,metadata["group_count"],args.gamma_per_second)
         optimizer.zero_grad()
         loss, _ = loss_for_batch(model, target, batch, args.gamma_per_second, cql)
         if not torch.isfinite(loss):
@@ -435,12 +441,15 @@ def main():
         from traffic_rl_env import TrafficLightEnv
         reserved = {r["seed"] for r in validation}
         from classification_notebook import TrainConfig,LiveEpisodeSampler
-        names=('online_duration','online_max_vehicles','online_min_vehicles','online_randomize_max_vehicles','online_randomize_seed','online_seed','online_min_rate','online_max_rate','online_rate_change_min','online_rate_change_max','online_zero_probability','online_speed_means','online_speed_stds','online_randomize_speed','online_speed_factor_min','online_speed_factor_max','online_road_speed_limit','online_remove_stopped_open_junctions','online_open_junction_timeout_s','online_reward_profile','online_switch_penalty')
+        names=('online_duration','online_max_vehicles','online_min_vehicles','online_randomize_max_vehicles','online_randomize_seed','online_seed','online_min_rate','online_max_rate','online_rate_change_min','online_rate_change_max','online_zero_probability','online_speed_means','online_speed_stds','online_randomize_speed','online_speed_factor_min','online_speed_factor_max','online_road_speed_limit','online_remove_stopped_open_junctions','online_open_junction_timeout_s','online_reward_profile','online_switch_penalty','online_late_selection')
         online_simulation_config={name:getattr(args,name) for name in names}
         live_cfg=TrainConfig(**online_simulation_config)
         sampler=LiveEpisodeSampler(live_cfg,{r['seed'] for r in rows},reserved)
         target_reward=(metadata.get('reward_profile') or {}).get('reward_version','legacy') if args.online_reward_profile=='dataset' else args.online_reward_profile
-        matching_reward=target_reward==(metadata.get('reward_profile') or {}).get('reward_version','legacy') and np.isclose(args.online_switch_penalty,metadata['switch_penalty'])
+        late_mode=args.online_late_selection and getattr(model,'green_history',False)
+        if hasattr(model,'late_selection'):model.late_selection=late_mode
+        target=copy.deepcopy(model).eval()
+        matching_reward=target_reward==(metadata.get('reward_profile') or {}).get('reward_version','legacy') and np.isclose(args.online_switch_penalty,metadata['switch_penalty']) and metadata.get('source_meta',{}).get('controller_mode','committed_v1')==('late_green_v1' if late_mode else 'committed_v1')
         if not matching_reward:
             replay=[]
             print('Live reward changed: old-reward offline rows are excluded from live replay; held-out TD still uses the original dataset reward.',flush=True)
@@ -448,9 +457,9 @@ def main():
         settings = dict(duration=args.online_duration, max_vehicles=args.online_max_vehicles, tg=timing["tg"], tr=timing["tr"], yellow=timing["yellow"],
                         min_green=timing["min_green"], max_red=timing["max_red"],
                         decision_interval=timing["decision_interval"], camera_range=timing["camera_range"], short_limit=timing["short_limit"], moderate_limit=timing["moderate_limit"],
-                        switch_penalty=args.online_switch_penalty,group_order=timing["group_order"],reward_profile=target_reward)
-        if camera_layout:settings["observation_schema"]="cameras-timed" if metadata["source_meta"]["observation_schema"]==GREEN_CAMERA_SCHEMA else "cameras-v2" if metadata["source_meta"]["observation_schema"]==TIMED_CAMERA_SCHEMA else "cameras"
-        else:settings["observation_schema"]="practical" if metadata.get('source_meta',{}).get('schema')==8 else "practical-v1"
+                        switch_penalty=args.online_switch_penalty,group_order=timing["group_order"],reward_profile=target_reward,late_selection=late_mode)
+        if camera_layout:settings["observation_schema"]="cameras-timed" if metadata["source_meta"]["observation_schema"]in (GREEN_CAMERA_SCHEMA,LATE_CAMERA_SCHEMA) else "cameras-v2" if metadata["source_meta"]["observation_schema"]==TIMED_CAMERA_SCHEMA else "cameras"
+        else:settings["observation_schema"]="practical" if metadata.get('source_meta',{}).get('schema') in (8,9) else "practical-v1"
         if args.camera_groups:
             settings["groups"] = args.camera_groups
         with TrafficLightEnv(args.map, args.nodes, args.signals, Path(args.output)/"online-data", **settings) as env:
@@ -473,7 +482,7 @@ def main():
                 if rng.random() < epsilon:
                     action = int(rng.choice(np.flatnonzero(mask)))
                 else:
-                    measured = observation if noise_rng is None else camera_sensor_noise(observation,rng,metadata["group_count"],camera_layout) if camera_layout else np.concatenate((sensor_noise(observation[:,:5],rng,camera),observation[:,5:]),axis=1) if observation.shape[-1]==6 else sensor_noise(observation, rng, camera)
+                    measured = observation if noise_rng is None or info.get("decision_kind")=="select_green" else camera_sensor_noise(observation,rng,metadata["group_count"],camera_layout) if camera_layout else np.concatenate((sensor_noise(observation[:,:5],rng,camera),observation[:,5:]),axis=1) if observation.shape[-1]==6 else sensor_noise(observation, rng, camera)
                     with torch.no_grad():
                         scores = model(torch.from_numpy(measured.reshape(1, -1))).numpy()[0]
                     action = int(np.where(mask, scores, -np.inf).argmax())
@@ -483,6 +492,8 @@ def main():
                 replay.append(dict(observation=observation.reshape(-1).tolist(), next_observation=nxt.reshape(-1).tolist(),
                                    action=action, reward=float(next_info["reward"]), duration_s=next_info["duration_s"],
                                    terminated=terminated, forced_switch=next_info["forced_switch"], action_mask=mask.tolist(), next_action_mask=next_info["action_mask"]))
+                replay[-1].update(schema=9 if late_mode else metadata.get('source_meta',{}).get('schema',5),decision_kind=info.get('decision_kind','green'),next_decision_kind=next_info.get('decision_kind','green'))
+                if 'reward_trace' in next_info:replay[-1].update(reward_trace=next_info['reward_trace'],reward_discounting=next_info['reward_discounting'])
                 if len(replay) > 100000:
                     replay.pop(0)
                 update(0)  # Actual C++ dynamics, no hand-written surrogate.
@@ -498,12 +509,16 @@ def main():
             source=metadata['source_meta']
             for key in training_reward_profile(source) or {}:source.pop(key,None)
             source.update(metadata['reward_profile'] or {},switch_penalty=args.online_switch_penalty,**profile,simulation=profile)
+            source.update(schema=actual['schema'],observation_schema=actual['observation_schema'],controller_mode=actual['controller_mode'])
 
     validation_total = 0.
+    validation_model=copy.deepcopy(model);validation_target=copy.deepcopy(target)
+    if hasattr(validation_model,"late_selection"):
+        validation_model.late_selection=validation[0].get("schema")==9;validation_target.late_selection=validation_model.late_selection
     with torch.no_grad():
         for start in range(0, len(validation), 1024):
             chunk = validation[start:start+1024]
-            _, td = loss_for_batch(model, target, batch_tensors(chunk, "cpu",camera_layout=camera_layout,group_count=metadata["group_count"]), args.gamma_per_second, 0)
+            _, td = loss_for_batch(validation_model, validation_target, batch_tensors(chunk, "cpu",camera_layout=camera_layout,group_count=metadata["group_count"],gamma=args.gamma_per_second), args.gamma_per_second, 0)
             validation_total += float(td)*len(chunk)
     report = dict(training_rows=len(train), validation_rows=len(validation), excluded_rows=skipped,
                   cql_sampling=args.cql_sampling,cql_decision_fraction=args.cql_decision_fraction,

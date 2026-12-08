@@ -53,7 +53,7 @@ void SimulationView::enableLoadedPolicy(){
     }
     if(policyRuntime_.classificationSchema() && !(std::isfinite(queueConfig_.horizon) && std::isfinite(queueConfig_.shortLimit) && std::isfinite(queueConfig_.moderateLimit) && 0<queueConfig_.shortLimit && queueConfig_.shortLimit<queueConfig_.moderateLimit && queueConfig_.moderateLimit<queueConfig_.horizon))throw std::runtime_error("Camera calibration needs 0 < short cutoff < moderate cutoff < range");
     if(policyRuntime_.trainingSchema()){
-        holdTiming_.begin(lights_,policyRegions_,simulation_.seconds(),trainingMaxRedSeconds(),trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_,trainingGroupOrder_);policyHoldEnabled_=true;updateTraining();
+        holdTiming_.begin(lights_,policyRegions_,simulation_.seconds(),trainingMaxRedSeconds(),trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_,trainingGroupOrder_,policyRuntime_.contract().lateSelection);policyHoldEnabled_=true;updateTraining();
     }else policyTiming_.begin(lights_,policyRegions_,simulation_.seconds(),policyYellow_,policyClearance_,trainingTg_);
     simulation_.setTrafficLights(lights_);++policyEpoch_;policyNextDecision_=simulation_.seconds();policyStatus_="Policy enabled. Press Play to advance the simulation.";
 }
@@ -79,23 +79,24 @@ void SimulationView::pollPolicy(bool allowRequest){
             if(configurationPolicyPending_){configurationPolicyPending_=false;policyStatus_="Saved policy restored with the configuration's camera and timer settings.";if(configurationEnablePolicy_){configurationEnablePolicy_=false;try{enableLoadedPolicy();}catch(const std::exception& e){policyStatus_=std::string("Setup restored; policy could not enable: ")+e.what();}}}}
         else if(reply.kind==PolicyReply::SelectModel){configurationPolicyPending_=false;configurationEnablePolicy_=false;policySelectModel_=true;policyStatus_=reply.message;}
         else if(reply.kind==PolicyReply::Error){if(configurationPolicyPending_){configurationPolicyPending_=false;configurationEnablePolicy_=false;configurationStatus_="Setup loaded; saved policy could not restore: "+reply.message;status_=configurationStatus_;}if(testActive_ && !testNextTrial_ && testPlan_[testTrial_].controller==TestController::RL)stopTesting("RL error: "+reply.message);else stopPolicy();policyStatus_="Policy stopped: "+reply.message;}
-        else if(reply.kind==PolicyReply::HoldAction && holdTiming_.active() && policyHoldEnabled_ && policyRequestEpoch_==policyEpoch_){
+        else if(reply.kind==PolicyReply::HoldAction && holdTiming_.active() && policyHoldEnabled_ && policyRequestEpoch_==policyEpoch_ && policySelectionRequest_==holdTiming_.selectingGreen()){
             auto state=trainingSnapshot();int action=-1;
             if(reply.requests.size()!=static_cast<std::size_t>(policyRuntime_.groupCount())){if(testActive_)stopTesting("RL error: wrong number of group requests");else stopPolicy();policyStatus_="Policy returned the wrong number of group requests.";}
             else {for(int g=0;g<static_cast<int>(reply.requests.size());++g)if(reply.requests[g] && g!=holdTiming_.greenGroup() && (!policyRuntime_.groupedSchema() || state.actionMask[g])){if(action<0 || state.groups[g].redAge>state.groups[action].redAge)action=g;}
-                if(holdTiming_.decisionReady(simulation_.seconds())){trainingAction_=action;holdTiming_.request(action);}policyStatus_="Action received; committed Tg, yellow and full Tr govern every switch.";}
+                if(holdTiming_.decisionReady(simulation_.seconds())){trainingAction_=action;const bool selecting=holdTiming_.selectingGreen();holdTiming_.request(action);if(selecting && action>=0 && holdTiming_.update(lights_,simulation_.seconds())){simulation_.setTrafficLights(lights_);updateTraining();}}policyStatus_="Action received; full Tg, yellow and Tr govern every switch.";}
         }
         else if(reply.kind==PolicyReply::Action && policyTiming_.active() && policyRequestEpoch_==policyEpoch_){
             try{policyTiming_.queue(reply.green);policyStatus_="Policy timings received; apply at the next common cycle boundary.";}
             catch(const std::exception& error){stopPolicy();policyStatus_=error.what();}
         }
     }
-    if(allowRequest && (policyTiming_.active() || (holdTiming_.active() && policyHoldEnabled_ && holdTiming_.decisionReady(simulation_.seconds()))) && policyRuntime_.loaded() && !policyRuntime_.busy() && simulation_.seconds()+1e-9>=policyNextDecision_){
-        policyRequestEpoch_=policyEpoch_;if(policyRuntime_.groupedSchema())policyRuntime_.requestPractical(trainingSnapshot());else if(policyRuntime_.trainingSchema())policyRuntime_.requestTraining(trainingSnapshot(),policyObservation_.mask);else policyRuntime_.request(policyObservation_);policyNextDecision_=simulation_.seconds()+policyInterval_;
+    if(allowRequest && (policyTiming_.active() || (holdTiming_.active() && policyHoldEnabled_ && holdTiming_.decisionReady(simulation_.seconds()))) && policyRuntime_.loaded() && !policyRuntime_.busy() && (simulation_.seconds()+1e-9>=policyNextDecision_ || holdTiming_.selectingGreen())){
+        policySelectionRequest_=holdTiming_.selectingGreen();policyRequestEpoch_=policyEpoch_;if(policyRuntime_.groupedSchema())policyRuntime_.requestPractical(trainingSnapshot());else if(policyRuntime_.trainingSchema())policyRuntime_.requestTraining(trainingSnapshot(),policyObservation_.mask);else policyRuntime_.request(policyObservation_);policyNextDecision_=simulation_.seconds()+policyInterval_;
     }
 }
 void SimulationView::policyPanel(){
     ImGui::SeparatorText("RL signal controller");
+    if(policyRuntime_.loaded() && policyRuntime_.groupedSchema())ImGui::Text("Green selection: %s",policyRuntime_.contract().lateSelection?"after full clearance":"committed before clearance");
     ImGui::Text("Open-junction cleanup: %s | %.1f s",stuckVehicleSettings_.junctionEnabled?"on":"off",stuckVehicleSettings_.junctionTimeoutSeconds);
     ImGui::Text("Vehicles removed in open junctions: %llu",static_cast<unsigned long long>(simulation_.removedJunctionVehicles()));
     ImGui::TextWrapped("Practical policies control up to 64 synchronized groups using queue classes and controller clocks (five inputs/group for new models). Legacy traffic-v2 and density-v1 weights remain supported.");

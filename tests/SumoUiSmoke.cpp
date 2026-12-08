@@ -291,7 +291,7 @@ struct SimulationViewTestAccess {
         auto hiddenStart=view.simulation_.seconds();render(view,.1);require(view.simulation_.seconds()>hiddenStart,"Hidden training display stopped physics");
         require(view.trainingSnapshot().groups.size()==view.lights_.size() && view.holdTiming_.groups().size()==view.lights_.size(),"Training UI collapsed configured groups");
         view.stopTraining();view.simulationDisplay_=true;render(view);
-        require(read(combined).find("\"schema\":8")!=std::string::npos && read(combined).find("\"time_since_green_s\":")!=std::string::npos,"Green-history UI recording did not append alongside two-group data");
+        require(read(combined).find("\"schema\":9")!=std::string::npos && read(combined).find("\"time_since_green_s\":")!=std::string::npos,"Green-history UI recording did not append alongside two-group data");
     }
     static void practicalPolicy(SimulationView& view,const char* python,const char* weights,bool notebook=false,bool cleanupOnly=false){
         if(cleanupOnly)require(view.stuckVehicleSettings_.junctionEnabled && view.stuckVehicleSettings_.junctionTimeoutSeconds==3,"Fresh UI did not default to 3-second open-junction cleanup");
@@ -588,7 +588,7 @@ int main(int argc,char** argv){
             else if(mode=="lane-timers")traffic::SimulationViewTestAccess::laneTimers(view);
             else if(mode=="policy-select"){require(argc==4,"Policy selection test requires Python and ONNX paths");traffic::SimulationViewTestAccess::policySelection(view,argv[2],argv[3]);}
             else if(mode=="training-episodes" || mode=="training-episodes-sumo"){require(argc==2 || argc==3,"Expected optional episode dataset folder");traffic::SimulationViewTestAccess::trainingEpisodes(view,argc==3?argv[2]:nullptr);}
-            else if(mode=="policy-cameras"){require(argc==4,"Expected Python and camera weights");traffic::SimulationViewTestAccess::cameraPolicy(view,argv[2],argv[3]);}
+            else if(mode=="policy-cameras" || mode=="policy-cameras-sumo"){require(argc==4,"Expected Python and camera weights");traffic::SimulationViewTestAccess::cameraPolicy(view,argv[2],argv[3]);}
             else if(mode=="policy-notebook"){require(argc==4,"Expected Python and notebook weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3],true);}
             else if(mode=="policy-practical"){require(argc==4,"Expected Python and practical weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3]);}
             else if(mode=="policy-cleanup"){require(argc==4,"Expected Python and practical weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3],false,true);}

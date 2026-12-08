@@ -18,6 +18,7 @@ TrainingSnapshot SimulationView::trainingSnapshot() const {
 void SimulationView::updateTraining(){
     waitTracker_.update(lights_,simulation_.entities(),policyRegions_,simulation_.seconds(),queueConfig_);
     trainingRecorder_.waits(waitTracker_.takeCompleted());trainingRecorder_.queueChanges(waitTracker_.takeQueueChanges());
+    if(trainingRecorder_.active())trainingRecorder_.accrue(trainingSnapshot());
     if(trainingRecorder_.active() && simulation_.seconds()+1e-9>=trainingNextSample_){trainingRecorder_.sample(trainingSnapshot());trainingNextSample_=simulation_.seconds()+1;}
 }
 void SimulationView::stopTraining(const std::string& outcome){
@@ -28,7 +29,7 @@ void SimulationView::stopTraining(const std::string& outcome){
     try {
     if(outcome=="start_failed"){trainingRecorder_.close();trainingDataset_.cancel();}
     else if(trainingRecorder_.active()){
-        auto final=trainingSnapshot();trainingRecorder_.transition(trainingPrevious_,trainingAction_,final,true,trainingForced_);
+        auto final=trainingSnapshot();int finalAction=trainingAction_;if(finalAction<0 && !trainingPrevious_.actionMask.empty() && !trainingPrevious_.actionMask.back())finalAction=static_cast<int>(std::find(trainingPrevious_.actionMask.begin(),trainingPrevious_.actionMask.end()-1,1)-trainingPrevious_.actionMask.begin());trainingRecorder_.transition(trainingPrevious_,finalAction,final,true,trainingForced_);
         waitTracker_.finish(simulation_.seconds(),outcome);trainingRecorder_.waits(waitTracker_.takeCompleted());trainingRecorder_.queueChanges(waitTracker_.takeQueueChanges());trainingRecorder_.close();trainingStatus_="Saved training run: "+trainingRecorder_.directory();
     }
     if(trainingDataset_.active()){auto root=trainingDataset_.root();trainingDataset_.finish();trainingStatus_="Appended training run to "+root+"/transitions.jsonl";}
@@ -68,17 +69,17 @@ void SimulationView::startTrainingEpisode(){
     auto root=std::filesystem::u8path(trainingDirectory_);if(root.is_relative())root=std::filesystem::path(TRAFFIC_PROJECT_ROOT)/root;
     // Validate controller settings before creating files; store original signals
     // in the snapshot so the same experiment can be restarted from its seed.
-    auto check=lights_;HoldSignalController validate;validate.begin(check,policyRegions_,0,trainingMaxRedSeconds(),trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_,trainingGroupOrder_);
+    auto check=lights_;HoldSignalController validate;validate.begin(check,policyRegions_,0,trainingMaxRedSeconds(),trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_,trainingGroupOrder_,trainingPractical_ && trainingLateSelection_);
     SignalWaitTracker validateQueue;validateQueue.update(lights_,{},policyRegions_,0,queueConfig_);if(trainingRandomSpawns_){RandomDemand validateDemand;validateDemand.begin(sources,episodeDemand);}
     configureTrainingCameras(lights_,policyRegions_,queueConfig_,trainingPractical_);simulation_.setTrafficLights(lights_);
     auto directory=std::filesystem::u8path(trainingDataset_.begin(root.u8string(),trainingAppend_ || trainingEpisode_.index>1,episodeDemand.seed));
     try{
-        trainingRecorder_.open(directory.u8string(),episodeDemand.seed,queueConfig_,episodeDemand,trainingMaxRedSeconds(),trainingTr_,trainingYellow_,0,signalGroupCount(policyRegions_),{trainingPractical_,trainingTg_,trainingMinGreen_,trainingDecisionInterval_,trainingSwitchPenalty_,{},trainingGroupOrder_,trainingPractical_ && trainingSeparateCameras_?policyRegions_:std::vector<SignalRegion>{},trainingEpisodes_,trainingEpisode_,demandConfig_.seed,true,true,simulation_.stuckVehicleSettings()});
+        trainingRecorder_.open(directory.u8string(),episodeDemand.seed,queueConfig_,episodeDemand,trainingMaxRedSeconds(),trainingTr_,trainingYellow_,0,signalGroupCount(policyRegions_),{trainingPractical_,trainingTg_,trainingMinGreen_,trainingDecisionInterval_,trainingSwitchPenalty_,{},trainingGroupOrder_,trainingPractical_ && trainingSeparateCameras_?policyRegions_:std::vector<SignalRegion>{},trainingEpisodes_,trainingEpisode_,demandConfig_.seed,true,true,simulation_.stuckVehicleSettings(),RewardProfile::SumMaxWaitV3,trainingPractical_ && trainingLateSelection_});
         source_.savePng((directory/"map.png").u8string());graph_.save((directory/"network.nodes").u8string());simulation_.saveTrafficLights((directory/"map.png.signals").u8string());simulation_.saveTrafficLights((directory/"network.nodes.signals").u8string());
         std::ofstream layout(directory/"camera_groups.csv");layout<<std::setprecision(17)<<"signal_id,group,camera_range_m,camera_width_m\n";for(auto& region:policyRegions_)layout<<region.lightId<<','<<region.group<<','<<queueConfig_.horizon<<','<<(region.width>0?region.width:length(std::find_if(lights_.begin(),lights_.end(),[&](auto& light){return light.id==region.lightId;})->b-std::find_if(lights_.begin(),lights_.end(),[&](auto& light){return light.id==region.lightId;})->a))<<'\n';
         std::ofstream environment(directory/"environment.json");environment<<std::setprecision(17)<<"{\"meters_per_pixel\":"<<source_.metersPerPixel<<",\"decision_interval\":"<<trainingDecisionInterval_<<",\"min_green\":"<<trainingMinGreen_<<",\"vehicle_limit\":"<<maximumVehicles_<<",\"random_spawns\":"<<(trainingRandomSpawns_?"true":"false")<<",\"random_actions\":"<<(trainingRandomActions_?"true":"false")<<",\"remove_stopped_open_junctions\":"<<(stuckVehicleSettings_.junctionEnabled?"true":"false")<<",\"open_junction_timeout_s\":"<<stuckVehicleSettings_.junctionTimeoutSeconds<<",\"engine\":\""<<(engine_==SimulationEngine::Native?"Native":"SUMO")<<"\"}\n";
         std::ofstream profiles(directory/"vehicle_profiles.csv");profiles<<std::setprecision(17)<<"kind,length_mean,length_sd,width_mean,width_sd,speed_mean,speed_sd,accel_mean,accel_sd,min_gap,headway,deceleration,emergency_deceleration,lateral_gap,spawn_percent\n";auto mix=simulation_.spawnPercentages();for(int kind=0;kind<vehicleKindCount;++kind){const auto& p=simulation_.profile(static_cast<VehicleKind>(kind));profiles<<kind<<','<<p.length.mean<<','<<p.length.stdDev<<','<<p.width.mean<<','<<p.width.stdDev<<','<<p.motion.speedMean<<','<<p.motion.speedStdDev<<','<<p.motion.accelerationMean<<','<<p.motion.accelerationStdDev<<','<<p.minGap<<','<<p.tau<<','<<p.deceleration<<','<<p.emergencyDeceleration<<','<<p.lateralMinGap<<','<<mix[kind]<<'\n';}
-        holdTiming_.begin(lights_,policyRegions_,0,trainingMaxRedSeconds(),trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_,trainingGroupOrder_);simulation_.setTrafficLights(lights_);
+        holdTiming_.begin(lights_,policyRegions_,0,trainingMaxRedSeconds(),trainingTr_,trainingYellow_,trainingMinGreen_,trainingTg_,trainingGroupOrder_,trainingPractical_ && trainingLateSelection_);simulation_.setTrafficLights(lights_);
         if(trainingRandomSpawns_){randomDemand_.begin(sources,episodeDemand,0);trainingRecorder_.demand(randomDemand_.takeEvents());}
         trainingRandom_.seed(episodeDemand.seed^0xa6c124u);trainingAction_=-1;trainingNextDecision_=0;trainingNextSample_=1;trainingForced_=false;waitTracker_.reset();updateTraining();trainingPrevious_=trainingSnapshot();trainingRecorder_.sample(trainingPrevious_);running_=true;trainingStatus_="Recording to "+directory.u8string();
     }catch(...){stopTraining("start_failed");throw;}
@@ -147,6 +148,7 @@ void SimulationView::trainingPanel(){
         ImGui::TextWrapped("Match this range to your real camera ROI. Recording saves it to metadata, camera_groups.csv and the named camera fields in both signal snapshots. No tracked queue = none; longer than the moderate limit = long.");
         if(ImGui::TreeNode("Signal group assignment")){for(auto& region:policyRegions_){ImGui::PushID(static_cast<int>(region.lightId));ImGui::Text("Signal ID %llu",static_cast<unsigned long long>(region.lightId));ImGui::SetNextItemWidth(-1);auto label="Group "+std::to_string(region.group+1);if(ImGui::BeginCombo("##training_group",label.c_str())){for(int g=0;g<maximumSignalGroups;++g){auto text="Group "+std::to_string(g+1);if(ImGui::Selectable(text.c_str(),region.group==g)){region.group=g;auto light=std::find_if(lights_.begin(),lights_.end(),[&](const auto& l){return l.id==region.lightId;});if(light!=lights_.end() && light->trJunction>=0){light->trGroup=g;simulation_.setTrafficLights(lights_);}}}ImGui::EndCombo();}ImGui::PopID();}ImGui::TreePop();}
     }
+    ImGui::Checkbox("Choose green after clearance",&trainingLateSelection_);
     if(ImGui::CollapsingHeader("Hold / switch and final Tr",ImGuiTreeNodeFlags_DefaultOpen)){
         ImGui::PushID("Hold switch Tg");greenCountdownControl();ImGui::PopID();
         ImGui::Checkbox("Enforce maximum red before forced switch",&trainingMaxRedEnabled_);
@@ -166,14 +168,15 @@ void SimulationView::trainingPanel(){
     ImGui::EndDisabled();
     if(holdTiming_.active()){
         ImGui::BeginDisabled(trainingRandomActions_ || policyHoldEnabled_ || !holdTiming_.decisionReady(simulation_.seconds()));
-        auto action=[&](const char* label,int group){auto available=trainingSnapshot();ImGui::BeginDisabled((trainingPractical_ || trainingGroupOrder_==GroupOrder::Fixed) && group>=0 && !available.actionMask[group]);if(ImGui::Button(label,ImVec2(-1,0))){auto next=trainingSnapshot();if(next.time>trainingPrevious_.time)trainingRecorder_.transition(trainingPrevious_,trainingAction_,next,false,trainingForced_);trainingPrevious_=next;trainingAction_=group;trainingNextDecision_=simulation_.seconds()+trainingDecisionInterval_;trainingForced_=false;holdTiming_.request(group);}ImGui::EndDisabled();};
+        auto action=[&](const char* label,int group){auto available=trainingSnapshot();ImGui::BeginDisabled((trainingPractical_ || trainingGroupOrder_==GroupOrder::Fixed) && !available.actionMask[group<0?available.groups.size():group]);if(ImGui::Button(label,ImVec2(-1,0))){auto next=trainingSnapshot();if(next.time>trainingPrevious_.time)trainingRecorder_.transition(trainingPrevious_,trainingAction_,next,false,trainingForced_);trainingPrevious_=next;trainingAction_=group;trainingNextDecision_=simulation_.seconds()+trainingDecisionInterval_;trainingForced_=false;holdTiming_.request(group);}ImGui::EndDisabled();};
         action("Hold current allocation",-1);for(int group:holdTiming_.groups()){auto label="Request group "+std::to_string(group+1)+" green";action(label.c_str(),group);}ImGui::EndDisabled();
     }
     auto snapshot=trainingSnapshot();ImGui::SeparatorText("Live camera observations");
     ImGui::Text("Current maximum stop since last light: %.1f s",snapshot.currentMaxStop);
     ImGui::Text("Current mean stop since last light: %.1f s",snapshot.currentMeanStop);
-    ImGui::Text("Mean / max wait penalty rate: %.2f / %.2f",snapshot.currentMeanStop/adaptiveWaitScaleSeconds,std::pow(snapshot.currentMaxStop/adaptiveWaitScaleSeconds,2));
-    ImGui::TextWrapped("Every stopped second costs reward. Mean and maximum wait costs grow immediately; switching has no extra penalty by default.");
+    ImGui::Text("Summed camera stopped time: %.1f vehicle-seconds",snapshot.observedDelay);
+    ImGui::Text("Maximum-wait cost rate: %.2f",std::pow(snapshot.currentMaxStop/adaptiveWaitScaleSeconds,2));
+    ImGui::TextWrapped("The reward sums stopped seconds and maximum-wait urgency. New arrivals cannot dilute it. Switching has no extra penalty by default.");
     for(std::size_t group=0;group<snapshot.groups.size();++group){auto& q=snapshot.groups[group];ImGui::Text("Group %zu: %s (%.1f m)",group+1,queueCategoryName(q.category),q.metres);ImGui::Text("Since last green started: %.1f s",q.sinceGreen);ImGui::Text("%s for %.1f s | red %.1f s",q.phase==0?"RED":q.phase==1?"YELLOW":q.phase==2?"GREEN":"MIXED",q.phaseAge,q.redAge);if(q.tgCountdown>=0)ImGui::Text("Tg: green countdown remaining: %.1f s",q.tgCountdown);if(q.countdown>=0)ImGui::Text("Final Tr remaining: %.1f s",q.countdown);ImGui::Text("Wait min / max: %.1f / %.1f s",q.wait.minimum,q.wait.maximum);ImGui::Text("Median / mean: %.1f / %.1f s",q.wait.median,q.wait.mean);ImGui::TextDisabled("%d vehicle wait samples%s",q.wait.count,q.cameraLimit?" | camera limit reached":"");}
     if(trainingSeparateCameras_ || (policyRuntime_.loaded() && !policyRuntime_.contract().cameras.empty())){
         ImGui::SeparatorText("Individual camera queues");

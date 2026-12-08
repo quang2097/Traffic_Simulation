@@ -1,6 +1,19 @@
 # Queue and wait data for traffic-light reinforcement learning
 
-**New UI default:** schema 6 retains one queue class per camera and four controller features per group, including a configurable **Tg (5 s)** countdown before yellow. Schema 5 group summaries remain available. Use the [practical RL guide](PRACTICAL_RL.md) for recording, CQL/Double-DQN training, live fine-tuning, export and evaluation. The 14-feature traffic-v2 contract below is retained as an explicit legacy format.
+**New UI default:** schema 9 supports separate camera queue classes and ages, group timers and green history, with late green selection after clearance. **Tg (5 s)** remains configurable. Earlier schema layouts remain available for compatible models. Use the [practical RL guide](PRACTICAL_RL.md) for recording, CQL/Double-DQN training, live fine-tuning, export and evaluation. The 14-feature traffic-v2 contract below is retained as an explicit legacy format.
+
+## Schema 9: total delay, time-consistent learning and late green selection
+
+New classifier recordings use schema 9 by default in the UI and headless runner. It preserves schema-8 input dimensions and feature order, but has a new action contract: `controller_mode: late_green_v1`, with observation names `traffic_queue_cameras_v4` and `traffic_queue_class_v3`. Older models and recordings remain committed-phase contracts. The Python environment API preserves that legacy mode unless passed `late_selection=True`; the updated local notebook opts in automatically for models with green-history inputs.
+
+A free-order switch has two recorded decisions. The first ends the current green and runs the full Tg → yellow → Tr sequence. The next observation is all-red with the pending group's Tr marker exactly 0. Only then does a separate `select_green` action choose a queued group using fresh observations; Hold is masked out. An all-empty selection has one deterministic fallback. Fixed-order and forced maximum-red service commit their required target after full clearance. The minimum-green clock starts on actual green activation. Changing the selected destination never restarts, cancels or shortens safety timers.
+
+`sum_max_wait_v3` costs summed camera-visible stopped-vehicle seconds plus the integral of `(current_max_stop_s / 10)^2`. It has no mean denominator and defaults to zero extra switch penalty. Incoming zero-wait vehicles cannot dilute it. Raw vehicle clocks and cost accumulation continue through safety locks. Crossing a stop line resets the vehicle's current stop timer without refunding accumulated costs. The existing mean stop fields remain reporting statistics, not reward terms or additional policy inputs.
+
+Each transition includes `decision_kind` and `next_decision_kind`, plus a dense `reward_trace` of `[offset_s, duration_s, positive_cost]` intervals. `reward_discounting: continuous_rate_trace_v1` declares that interval costs are treated as average rates during each physics interval. For per-second discount gamma, the learning reward is minus the sum of `gamma**offset * cost * expm1(log(gamma)*duration)/(log(gamma)*duration)`. The factor is 1 for gamma=1 or instantaneous costs. The bootstrap uses `gamma**duration_s`. This makes equivalent time/cost traces independent of macro-step packaging. Raw `reward` remains negative physical total cost for auditing.
+
+The validator checks trace coverage, cost sums, decision masks, model/controller mode and reward profile. Schema 9 data must not be merged with other contracts for one model. Existing tensors can warm-start a new network with the new masks, but old exported inference graphs retain their original behavior. See the [notebook fine-tuning workflow](<../training script/README.md>).
+
 
 ## Randomized vehicle limits and episode resets
 
@@ -30,11 +43,11 @@ The local DDQN notebook has equivalent speed controls in Title 3, including an o
 
 ## Built-in maximum-wait penalty and green history
 
-New classification recordings use **schema 8** automatically. No extra checkbox is required. Existing camera/group aggregation controls select only how queue classes are represented.
+Schema-8 compatibility recordings retain the earlier committed-phase contract. New classifier recordings use schema 9. No extra checkbox is required. Existing camera/group aggregation controls select only how queue classes are represented.
 
 The simulation tracks `current_max_stop_s`: the largest **stop timer since the last light** among vehicles currently present. This is not the lifetime maximum recorded in trip results. The current maximum can fall as a waiting vehicle crosses a stop line or leaves. The per-vehicle timer accumulates stopped seconds and retains that accumulated value while rolling toward the light; it resets at the forward crossing.
 
-The default `mean_max_wait_v2` objective starts charging urgency immediately. Its instantaneous cost is camera-visible stopped-vehicle count plus `current_mean_stop_s / 10` plus `(current_max_stop_s / 10) ** 2`. The mean is over all active vehicles' stopped seconds since their last light, including zeros. The maximum term protects a lone waiting vehicle even in light traffic. Both are privileged training measurements, not neural-network inputs.
+The earlier `mean_max_wait_v2` objective starts charging urgency immediately. Its instantaneous cost is camera-visible stopped-vehicle count plus `current_mean_stop_s / 10` plus `(current_max_stop_s / 10) ** 2`. The mean is over all active vehicles' stopped seconds since their last light, including zeros. The maximum term protects a lone waiting vehicle even in light traffic. Both are privileged training measurements, not neural-network inputs. New recordings default to `sum_max_wait_v3`, described above, which removes this mean term.
 
 The tracker integrates these costs over simulated time. Linear growth is integrated analytically between observations; changing populations use adjacent samples. A single waiting vehicle at 10 seconds incurs a rate of 3 units/second when visible to its camera; at 30 seconds the rate is 13. The actual-switch penalty defaults to **0**, so there is no extra cost for requesting another group. Waiting incurred during Tg, yellow, Tr and minimum green remains part of the objective. These mandatory timers and legal-action masks remain enforced. Maximum-red enforcement remains a separate optional hard rule.
 
@@ -46,7 +59,7 @@ New camera observations are all queue codes, all queue ages, then `[phase, phase
 
 Transitions include current/next maximum stop and mean stop, cumulative cost deltas, group elapsed clocks and last-green timestamps. `delay_reward_components` contains the complete v2 decomposition into stopped-vehicle seconds, mean-wait cost, maximum-wait cost and actual-switch cost. Metadata embeds `reward_version: mean_max_wait_v2`, the scales, weights, population and curve. Both notebooks validate the profile and full reward sum and export that contract in TorchScript/ONNX weights. The schema-8 observation width is unchanged.
 
-Use a **new dataset folder and retrain**. Older datasets retain their original rewards/layouts and must not be mixed with schema 8. New headless defaults and `--observation-schema practical` / `cameras-timed` use schema 8. Compatibility names are `practical-v1` (schema 5), `cameras` (schema 6), and `cameras-v2` (schema 7). Older weights still load with their original input contract.
+Use a **new dataset folder and retrain**. Older datasets retain their original rewards/layouts and must not be mixed with schema 9. New headless defaults and `--observation-schema practical` / `cameras-timed` use schema 9; `--late-selection false` retains schema 8. Compatibility names are `practical-v1` (schema 5), `cameras` (schema 6), and `cameras-v2` (schema 7). Older weights still load with their original input contract.
 
 ## Queue-state timing and stop timers
 

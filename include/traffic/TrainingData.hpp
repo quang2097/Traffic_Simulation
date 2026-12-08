@@ -33,7 +33,7 @@ struct TrainingSnapshot {
     std::vector<int> actionMask;
     std::uint64_t switches=0;
     std::uint64_t removedOpenJunctionVehicles=0;
-    bool decisionReady=false;
+    bool decisionReady=false,selectingGreen=false;
 };
 const char* queueCategoryName(int category);
 constexpr int trainingFeatureCount=14;
@@ -46,8 +46,8 @@ std::vector<double> cameraClassificationFeatures(const TrainingSnapshot& snapsho
 constexpr double maxWaitThresholdSeconds=60.,maxWaitPenaltyWeight=1.;
 double maxWaitPenaltyRate(double currentMaxStop);
 constexpr double adaptiveWaitScaleSeconds=10.;
-enum class RewardProfile { Legacy, MaxWaitV1, MeanMaxWaitV2 };
-inline const char* rewardProfileName(RewardProfile profile){return profile==RewardProfile::MeanMaxWaitV2?"mean_max_wait_v2":profile==RewardProfile::MaxWaitV1?"max_wait_v1":"legacy";}
+enum class RewardProfile { Legacy, MaxWaitV1, MeanMaxWaitV2, SumMaxWaitV3 };
+inline const char* rewardProfileName(RewardProfile profile){return profile==RewardProfile::SumMaxWaitV3?"sum_max_wait_v3":profile==RewardProfile::MeanMaxWaitV2?"mean_max_wait_v2":profile==RewardProfile::MaxWaitV1?"max_wait_v1":"legacy";}
 std::array<VehicleProfile,vehicleKindCount> trainingSpeedProfiles(const std::array<VehicleProfile,vehicleKindCount>& base,double factor);
 void configureTrainingCameras(std::vector<TrafficLight>& lights,std::vector<SignalRegion>& regions,const QueueConfig& queue,bool classification=true);
 struct TrainingOptions {
@@ -63,6 +63,7 @@ struct TrainingOptions {
     bool greenHistory=false; // Schema 8: green history + built-in excessive-wait reward.
     std::optional<StuckVehicleSettings> vehicleRemoval;
     RewardProfile rewardProfile=RewardProfile::MeanMaxWaitV2;
+    bool lateSelection=false;
 };
 class SignalWaitTracker {
 public:
@@ -102,14 +103,15 @@ private:
 // for the full Tr clearance period before the waiting group receives green.
 class HoldSignalController {
 public:
-    void begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double maxRed=60,double tr=8,double yellow=3,double minGreen=5,double tg=5,GroupOrder order=GroupOrder::Free);
+    void begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double maxRed=60,double tr=8,double yellow=3,double minGreen=5,double tg=5,GroupOrder order=GroupOrder::Free,bool lateSelection=false);
     bool update(std::vector<TrafficLight>& lights,double now);
     void request(int group); // -1 = hold; otherwise request an occupied group.
     const std::vector<int>& groups() const {return groups_;}
     void stop(std::vector<TrafficLight>& lights);
     bool active() const {return active_;}
     int greenGroup() const {return (stage_==0 || stage_==4)?current_:-1;}
-    bool forced() const {return forced_;}
+    bool forced() const {return forced_ || forcedThisUpdate_;}
+    bool selectingGreen() const {return active_ && stage_==5;}
     double countdown(int group,double now) const;
     double greenCountdown(int group,double now) const;
     bool decisionReady(double now) const;
@@ -123,9 +125,12 @@ private:
     std::vector<int> groups_;
     int stage_=2,current_=0,target_=0,requested_=-1;
     bool active_=false,forced_=false;
+    bool lateSelection_=false,forcedThisUpdate_=false;
     GroupOrder order_=GroupOrder::Free;
     int nextGroup() const;
     void paint(std::vector<TrafficLight>& lights,double now);
+    void releaseGreen(double now);
+    int expiredGroup(double now) const;
 };
 struct DemandConfig {std::uint32_t seed=42;double minimum=.02,maximum=1.5,changeMin=10,changeMax=40,zeroProbability=.15;};
 struct DemandSource {int node=0;double originalRate=0,rate=0,nextChange=0,nextArrival=0;std::uint64_t pendingArrivals=0;};
@@ -144,6 +149,7 @@ private:
     double arrival(double now,double rate);
     void draw(DemandSource& source,double now);
 };
+struct RewardSegment {double offset=0,duration=0,cost=0;};
 class TrainingRecorder {
 public:
     void open(const std::string& directory,std::uint32_t seed,const QueueConfig& queue,const DemandConfig& demand,double maxRed,double tr,double yellow,double clearance,int groupCount=2,const TrainingOptions& options={});
@@ -158,9 +164,15 @@ public:
     const std::string& directory() const {return directory_;}
     double reward(const TrainingSnapshot& state,const TrainingSnapshot& next) const;
     std::vector<double> rewards(const TrainingSnapshot& state,const TrainingSnapshot& next) const;
+    void accrue(const TrainingSnapshot& snapshot);
+    const std::vector<RewardSegment>& lastRewardTrace() const {return lastRewardTrace_;}
 private:
     std::string directory_,sessionId_;std::ofstream groups_,lights_,waits_,rates_,spawns_,transitions_,queueChanges_;std::uint32_t seed_=0;int groupCount_=2;
     TrainingOptions options_;
     bool maxRedEnabled_=true;
+    bool rewardClockInitialized_=false;
+    double rewardClock_=0,rewardCost_=0;
+    std::uint64_t rewardSwitches_=0;
+    std::vector<RewardSegment> rewardTrace_,lastRewardTrace_;
 };
 }

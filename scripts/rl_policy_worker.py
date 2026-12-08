@@ -32,7 +32,7 @@ def merge_embedded_config(config, encoded):
     embedded = json.loads(encoded)
     if not isinstance(embedded, dict) or embedded.get("schema") != 1 or not canonical(embedded.get("algorithm")):
         raise ValueError("Invalid embedded traffic policy metadata")
-    for key in ("algorithm", "observation_schema", "group_count", "feature_names", "layout", "action_mode", "observation_input", "output", "camera_layout", "camera_count", "observation_size", "reward_profile", "simulation"):
+    for key in ("algorithm", "observation_schema", "group_count", "feature_names", "layout", "action_mode", "observation_input", "output", "camera_layout", "camera_count", "observation_size", "reward_profile", "simulation", "controller_mode", "input_preprocessing"):
         if key in config and key in embedded and config[key] != embedded[key]:
             raise ValueError(f"Sidecar {key} conflicts with the embedded policy contract")
     recorded_order=embedded.get("controller",{}).get("group_order")
@@ -186,18 +186,21 @@ class Policy:
             raise ValueError('Open-junction timeout must be 1-3600 seconds')
         self.simulation_settings={k:profile[k] for k in ('remove_stopped_open_junctions','open_junction_timeout_s')}
         self.schema = self.config.get("observation_schema", "density_v1")
-        if self.schema not in ("density_v1", "traffic_v2", "traffic_practical_v1", "traffic_queue_class_v1", "traffic_queue_cameras_v1", "traffic_queue_cameras_v2", "traffic_queue_cameras_v3", "traffic_queue_class_v2", "traffic_v3"):
+        if self.schema not in ("density_v1", "traffic_v2", "traffic_practical_v1", "traffic_queue_class_v1", "traffic_queue_cameras_v1", "traffic_queue_cameras_v2", "traffic_queue_cameras_v3", "traffic_queue_class_v2", "traffic_queue_class_v3", "traffic_queue_cameras_v4", "traffic_v3"):
             raise ValueError("Unknown observation_schema")
-        self.green_history = self.schema in ("traffic_queue_cameras_v3","traffic_queue_class_v2")
+        self.late_selection=self.schema in ("traffic_queue_cameras_v4","traffic_queue_class_v3")
+        if self.late_selection and self.config.get('input_preprocessing')!='signed_timers_v1':raise ValueError('Late selection requires signed controller timer inputs')
+        if (self.config.get("controller_mode","committed_v1")=="late_green_v1")!=self.late_selection:raise ValueError("Controller mode does not match the policy schema")
+        self.green_history = self.schema in ("traffic_queue_cameras_v3","traffic_queue_class_v2","traffic_queue_cameras_v4","traffic_queue_class_v3")
         profile=self.config.get('reward_profile',{})
         if not isinstance(profile,dict):raise ValueError('Invalid training reward profile')
         recorded_reward=training_reward_profile(profile)
         if self.green_history and (recorded_reward is None or profile.get('green_history_rule')!='since_last_green_start'):
             raise ValueError('Missing or incompatible built-in maximum-wait reward profile')
-        self.camera_timing = self.schema in ("traffic_queue_cameras_v2","traffic_queue_cameras_v3")
-        self.camera_schema = self.schema in ("traffic_queue_cameras_v1","traffic_queue_cameras_v2","traffic_queue_cameras_v3")
-        self.classification = self.schema in ("traffic_queue_class_v1","traffic_queue_class_v2","traffic_queue_cameras_v1","traffic_queue_cameras_v2","traffic_queue_cameras_v3")
-        self.practical = self.schema in ("traffic_practical_v1", "traffic_queue_class_v1","traffic_queue_class_v2","traffic_queue_cameras_v1","traffic_queue_cameras_v2","traffic_queue_cameras_v3")
+        self.camera_timing = self.schema in ("traffic_queue_cameras_v2","traffic_queue_cameras_v3","traffic_queue_cameras_v4")
+        self.camera_schema = self.schema in ("traffic_queue_cameras_v1","traffic_queue_cameras_v2","traffic_queue_cameras_v3","traffic_queue_cameras_v4")
+        self.classification = self.schema in ("traffic_queue_class_v1","traffic_queue_class_v2","traffic_queue_class_v3","traffic_queue_cameras_v1","traffic_queue_cameras_v2","traffic_queue_cameras_v3","traffic_queue_cameras_v4")
+        self.practical = self.schema in ("traffic_practical_v1", "traffic_queue_class_v1","traffic_queue_class_v2","traffic_queue_class_v3","traffic_queue_cameras_v1","traffic_queue_cameras_v2","traffic_queue_cameras_v3","traffic_queue_cameras_v4")
         self.legacy_groups = self.schema == "traffic_v3"
         self.grouped = self.practical or self.legacy_groups
         self.features = 14 if self.legacy_groups else (6 if self.green_history else 5) if self.classification else 8
@@ -282,7 +285,7 @@ class Policy:
         mask_count = self.groups+1 if self.grouped else 2
         if len(densities) != count or len(mask) != mask_count or any(not math.isfinite(v) for v in densities + mask) or any(not 0 <= v <= 1 for v in mask) or (not self.training and any(not 0 <= v <= 1 for v in densities)):
             raise ValueError(f"Expected {count} finite observations and {mask_count} mask values")
-        if self.grouped and (any(v not in (0, 1) for v in mask) or mask[-1] != 1):
+        if self.grouped and (any(v not in (0, 1) for v in mask) or not any(mask) or (not self.late_selection and mask[-1] != 1)):
             raise ValueError("Practical action mask must be binary and always allow hold")
         if self.classification and any(v not in (0, 1, 2, 3) for v in (densities[:len(self.camera_layout)] if self.camera_schema else densities[::self.features])):
             raise ValueError("queue_code must be an integer class 0..3")
@@ -293,8 +296,9 @@ class Policy:
             width=5 if self.camera_schema else 6
             if any(v<0 for v in densities[offset+width-1::width]):raise ValueError('Group time since green must be nonnegative')
         if self.classification:
-            from traffic_observations import queue_action_mask
-            mask = (np.asarray(mask, dtype=bool) & queue_action_mask(self.camera_groups_observation(densities),self.timing['group_order'])).astype(int).tolist()
+            from camera_observations import classified_action_mask
+            mask = (np.asarray(mask, dtype=bool) & classified_action_mask(self.camera_groups_observation(densities),self.timing['min_green'],self.timing['group_order'],self.late_selection)).astype(int).tolist()
+            if not any(mask):raise ValueError('Controller/model have no common legal action')
         if self.legacy_groups:
             groups = np.asarray(densities).reshape(self.groups, 14)
             eligible = np.concatenate(((groups[:, 0] > 0) & (groups[:, 4] == 0), [True]))
@@ -374,7 +378,7 @@ def main():
             policy = Policy(args.weights, args.algorithm)
         contract = ""
         if policy.grouped:
-            contract = (" V8 HOLD " if policy.green_history else " V7 HOLD " if policy.camera_timing else " V6 HOLD " if policy.camera_schema else " V3 HOLD " if policy.legacy_groups else " V5 HOLD " if policy.classification else " V4 HOLD ") + str(policy.groups) + " " + " ".join(str(policy.timing[k]) for k in
+            contract = (" V9 HOLD " if policy.late_selection else " V8 HOLD " if policy.green_history else " V7 HOLD " if policy.camera_timing else " V6 HOLD " if policy.camera_schema else " V3 HOLD " if policy.legacy_groups else " V5 HOLD " if policy.classification else " V4 HOLD ") + str(policy.groups) + " " + " ".join(str(policy.timing[k]) for k in
                 ("tg", "min_green", "tr", "yellow", "max_red", "decision_interval", "camera_range"))
             if policy.classification or policy.legacy_groups:
                 contract += " " + str(policy.timing["short_limit"]) + " " + str(policy.timing["moderate_limit"])

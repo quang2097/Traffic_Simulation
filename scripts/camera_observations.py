@@ -5,8 +5,28 @@ CAMERA_SCHEMA = "traffic_queue_cameras_v1"
 TIMED_CAMERA_SCHEMA = "traffic_queue_cameras_v2"
 GREEN_CAMERA_SCHEMA = "traffic_queue_cameras_v3"
 GREEN_GROUP_SCHEMA = "traffic_queue_class_v2"
-CAMERA_SCHEMAS = (CAMERA_SCHEMA, TIMED_CAMERA_SCHEMA, GREEN_CAMERA_SCHEMA)
+LATE_CAMERA_SCHEMA = "traffic_queue_cameras_v4"
+LATE_GROUP_SCHEMA = "traffic_queue_class_v3"
+CAMERA_SCHEMAS = (CAMERA_SCHEMA, TIMED_CAMERA_SCHEMA, GREEN_CAMERA_SCHEMA, LATE_CAMERA_SCHEMA)
 GROUP_STATE_FEATURES = ("phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s")
+
+
+def classified_action_mask(groups, minimum=0., group_order='free', late_selection=False):
+    g=np.asarray(groups).reshape(-1,5)
+    green=g[:,1]==2
+    locked=np.any((g[:,1]==1)|(g[:,3]>=0)|(g[:,4]>=0))
+    ready=green.sum()==1 and np.all(~green|(g[:,2]+1e-6>=minimum)) and not locked
+    requests=ready & (g[:,1]==0) & (g[:,0]>0)
+    if group_order not in ('free','fixed'):raise ValueError('group_order must be free or fixed')
+    if group_order=='fixed' and ready:
+        active=np.flatnonzero(g[:,1]>=0);current=int(np.flatnonzero(green)[0]);after=active[active>current]
+        requests &= np.arange(len(g))==int(after[0] if len(after) else active[0])
+    marker=(g[:,3]==0)&(g[:,1]==0)
+    selection=late_selection and not green.any() and not (g[:,1]==1).any() and marker.sum()==1 and not (g[:,3]>0).any() and not (g[:,4]>=0).any()
+    if selection:
+        queued=(g[:,1]==0)&(g[:,0]>0)
+        requests=marker if group_order=='fixed' or not queued.any() else queued
+    return np.r_[requests,not selection]
 
 
 def validate_camera_layout(layout, groups):

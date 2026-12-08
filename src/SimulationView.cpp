@@ -166,6 +166,10 @@ void SimulationView::reset() {
     signalDraftRoad_=-1;signalDraftNode_=-1;
     runSeed_=seed_;resultRunId_=newSimulationRunId();
     stopTraining("reset");waitTracker_.reset();
+    if(policyHoldEnabled_ && holdTiming_.selectingGreen()){
+        updateTraining();pollPolicy();if(policyRuntime_.busy())return;
+        if(holdTiming_.update(lights_,simulation_.seconds())){simulation_.setTrafficLights(lights_);updateTraining();}
+    }
     if(policyTiming_.active()) { policyTiming_.stop(lights_);++policyEpoch_;policyStatus_="Policy control stopped because the simulation was reset."; }
     sumo_.reset();
     engineReady_=false;turnDraftNode_=-1;laneExitsReady_=false;
@@ -221,13 +225,21 @@ void SimulationView::advanceTick(double seconds) {
         seconds=std::min(seconds,remaining);
     }
     if(holdTiming_.active()){
-        if(trainingRecorder_.active() && simulation_.seconds()+1e-9>=trainingNextDecision_ && (!trainingPractical_ || holdTiming_.decisionReady(simulation_.seconds()))){
-            auto next=trainingSnapshot();if(next.time>trainingPrevious_.time+1e-9)trainingRecorder_.transition(trainingPrevious_,trainingAction_,next,false,trainingForced_);
+        if(trainingRecorder_.active() && (simulation_.seconds()+1e-9>=trainingNextDecision_ || holdTiming_.selectingGreen()) && (!trainingPractical_ || holdTiming_.decisionReady(simulation_.seconds()))){
+            auto next=trainingSnapshot();const bool enteringSelection=next.selectingGreen && !trainingPrevious_.selectingGreen;if(next.time>trainingPrevious_.time+1e-9)trainingRecorder_.transition(trainingPrevious_,trainingAction_,next,false,trainingForced_);
             trainingPrevious_=next;trainingForced_=false;
-            if(trainingRandomActions_){int draw=std::uniform_int_distribution<int>(0,9)(trainingRandom_);const auto& groups=holdTiming_.groups();trainingAction_=draw<6?-1:groups[std::uniform_int_distribution<std::size_t>(0,groups.size()-1)(trainingRandom_)];if(trainingPractical_ || trainingGroupOrder_==GroupOrder::Fixed){std::vector<int> legal{-1};for(int g=0;g<static_cast<int>(next.groups.size());++g)if(next.actionMask[g])legal.push_back(g);trainingAction_=legal[std::uniform_int_distribution<std::size_t>(0,legal.size()-1)(trainingRandom_)];}}
+            if(trainingRandomActions_){int draw=std::uniform_int_distribution<int>(0,9)(trainingRandom_);const auto& groups=holdTiming_.groups();trainingAction_=draw<6?-1:groups[std::uniform_int_distribution<std::size_t>(0,groups.size()-1)(trainingRandom_)];if(trainingPractical_ || trainingGroupOrder_==GroupOrder::Fixed){std::vector<int> legal;if(next.actionMask.back())legal.push_back(-1);for(int g=0;g<static_cast<int>(next.groups.size());++g)if(next.actionMask[g])legal.push_back(g);trainingAction_=legal[std::uniform_int_distribution<std::size_t>(0,legal.size()-1)(trainingRandom_)];}}
+            if(next.selectingGreen && !trainingRandomActions_){
+                if(enteringSelection)trainingAction_=-1;
+                if(trainingAction_<0 || !next.actionMask[trainingAction_]){
+                    std::vector<int> legal;for(int g=0;g<static_cast<int>(next.groups.size());++g)if(next.actionMask[g])legal.push_back(g);
+                    if(legal.size()>1){trainingStatus_="Clearance complete. Choose the next green in Training data.";return;} // Simulated time waits for the manual choice.
+                    trainingAction_=legal.front();
+                }
+            }
             holdTiming_.request(trainingAction_);trainingNextDecision_=simulation_.seconds()+trainingDecisionInterval_;
         }
-        if(holdTiming_.update(lights_,simulation_.seconds()))simulation_.setTrafficLights(lights_);trainingForced_=trainingForced_ || holdTiming_.forced();
+        if(holdTiming_.update(lights_,simulation_.seconds())){simulation_.setTrafficLights(lights_);updateTraining();}trainingForced_=trainingForced_ || holdTiming_.forced();
     }
     if(policyTiming_.active()) {
         try {if(policyTiming_.update(lights_,simulation_.seconds()))simulation_.setTrafficLights(lights_);}

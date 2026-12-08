@@ -24,7 +24,7 @@ class AdaptiveRewardTests(unittest.TestCase):
             root=Path(temporary)
             with TrafficLightEnv(ROOT/'Map/hallo.png',ROOT/'Map/hallo.nodes',ROOT/'Map/hallo.nodes.signals',root/'data',
                     observation_schema='cameras-timed',duration=50,tr=2,yellow=1,tg=2,min_green=1,max_red=0,
-                    max_vehicles=1,min_rate=2,max_rate=2,zero_probability=0) as env:
+                    max_vehicles=1,min_rate=2,max_rate=2,zero_probability=0,reward_profile='mean_max_wait_v2') as env:
                 obs,info=env.reset(70)
                 while not info['done']:obs,_,_,_,info=env.step(4)
                 self.assertEqual(obs.size,36)
@@ -47,7 +47,7 @@ class AdaptiveRewardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);fixture(root/'data');data=load_schema5_dataset(root/'data')
             model=TrafficQNetwork(4,(16,),1)
-            cfg=TrainConfig(device='cpu',online_steps=2,online_duration=4,online_batch_size=2,project_root=str(ROOT),output_dir=str(root/'live'),
+            cfg=TrainConfig(online_reward_profile='mean_max_wait_v2',device='cpu',online_steps=2,online_duration=4,online_batch_size=2,project_root=str(ROOT),output_dir=str(root/'live'),
                 live_map=str(ROOT/'Map/hallo.png'),live_nodes=str(ROOT/'Map/hallo.nodes'),live_signals=str(ROOT/'Map/hallo.nodes.signals'),
                 live_groups='0,0,1,1,2,2,3,3')
             history=train_live_ddqn(model,data,split_dataset(data),cfg,1)

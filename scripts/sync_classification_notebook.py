@@ -94,7 +94,9 @@ ONLINE_EPSILON_START = 0.5 #@param {type:"number"}
 ONLINE_EPSILON_END = 0.05 #@param {type:"number"}
 ONLINE_EPSILON_DECAY_FRACTION = 0.8 #@param {type:"number"}
 ONLINE_PROGRESS_INTERVAL = 1000 #@param {type:"integer"}
-ONLINE_REWARD_PROFILE = "mean_max_wait_v2" #@param ["mean_max_wait_v2", "dataset", "max_wait_v1"]
+ONLINE_REWARD_PROFILE = "sum_max_wait_v3" #@param ["sum_max_wait_v3", "mean_max_wait_v2", "dataset", "max_wait_v1"]
+ONLINE_LATE_SELECTION = True #@param {type:"boolean"}
+RESUME_WEIGHTS = "" #@param {type:"string"}
 ONLINE_SWITCH_PENALTY = 0.0 #@param {type:"number"}
 # Randomize traffic conditions at each live episode/reset.
 ONLINE_RANDOMIZE_MAX_VEHICLES = True #@param {type:"boolean"}
@@ -133,6 +135,7 @@ cfg = TrainConfig(root_dir=ROOT_DIR, output_dir=OUTPUT_DIR, seed=SEED,
                   online_epsilon_start=ONLINE_EPSILON_START,online_epsilon_end=ONLINE_EPSILON_END,
                   online_epsilon_decay_fraction=ONLINE_EPSILON_DECAY_FRACTION,online_progress_interval=ONLINE_PROGRESS_INTERVAL,
                   online_reward_profile=ONLINE_REWARD_PROFILE,online_switch_penalty=ONLINE_SWITCH_PENALTY,
+                  online_late_selection=ONLINE_LATE_SELECTION,resume_weights=RESUME_WEIGHTS,
                   live_map=LIVE_MAP, live_nodes=LIVE_NODES, live_signals=LIVE_SIGNALS, live_groups=LIVE_GROUPS,
                   online_randomize_max_vehicles=ONLINE_RANDOMIZE_MAX_VEHICLES,
                   online_min_vehicles=ONLINE_MIN_VEHICLES, online_max_vehicles=ONLINE_MAX_VEHICLES,
@@ -164,11 +167,17 @@ print('Groups / inputs / actions:', cfg.group_count, cfg.obs_dim, cfg.act_dim)
 print('Exact training camera/timers:', json.dumps({k: profiles[k] for k in PROFILE_KEYS}, indent=2))
 """), cell("code", "network", """
 #@title 5. Build dynamic-width dueling Q network with hard safety masks
-q_net = TrafficQNetwork(cfg.group_count, cfg.hidden_dims, profiles['min_green_s'], profiles['group_order'], profiles.get('camera_layout'), profiles.get('observation_schema') in (TIMED_CAMERA_SCHEMA,GREEN_CAMERA_SCHEMA), profiles.get('fairness_features',False)).to(device)
+q_net = TrafficQNetwork(cfg.group_count, cfg.hidden_dims, profiles['min_green_s'], profiles['group_order'], profiles.get('camera_layout'), profiles.get('observation_schema') in (TIMED_CAMERA_SCHEMA,GREEN_CAMERA_SCHEMA,LATE_CAMERA_SCHEMA), profiles.get('fairness_features',False),profiles.get('controller_mode')=='late_green_v1').to(device)
+if cfg.resume_weights:q_net=restore_policy_weights(q_net,cfg.resume_weights,profiles)
 print(q_net)
 """), cell("code", "training", """
 #@title 6. Offline CQL, then optional live C++ Double-DQN
-cql_hist, reward_scale, best_epoch = train_offline_cql(q_net, splits, cfg)
+if cfg.resume_weights:
+    cql_hist=dict(td_loss=[],cql_loss=[],validation_td=[],validation_selection_td=[])
+    reward_scale=max(1.,float(np.percentile(np.abs([r['reward'] for r in splits['train']]),90)));best_epoch=None
+    print('Loaded existing weights; skipping offline CQL and continuing live DDQN.')
+else:
+    cql_hist, reward_scale, best_epoch = train_offline_cql(q_net, splits, cfg)
 ddqn_hist = train_live_ddqn(q_net, data, splits, cfg, reward_scale)
 """), cell("code", "diagnostics", """
 #@title 7. Held-out diagnostics and reproducibility report

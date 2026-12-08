@@ -18,6 +18,7 @@ def evaluate(policy, args, seed, baseline=False):
                     group_order=timing.get('group_order','free'),max_vehicles=args.max_vehicles,
                     min_rate=args.min_rate,max_rate=args.max_rate,zero_probability=args.zero_probability,
                     rate_change_min=args.rate_change_min,rate_change_max=args.rate_change_max,**policy.simulation_settings)
+    settings['late_selection']=policy.late_selection
     settings['reward_profile']=policy.config.get('reward_profile',{}).get('reward_version','legacy')
     if policy.camera_schema:settings['observation_schema']='cameras-timed' if policy.green_history else 'cameras-v2' if policy.camera_timing else 'cameras'
     if not policy.camera_schema:settings['observation_schema']='practical' if policy.green_history else 'practical-v1'
@@ -39,7 +40,9 @@ def evaluate(policy, args, seed, baseline=False):
                 action = policy.groups
                 state=camera_group_observation(observation,policy.groups,policy.camera_layout) if policy.camera_schema else group_summary_observation(observation,policy.groups)
                 green = np.flatnonzero(state[:, 1] == 2)
-                if len(green) and state[green[0], 2] >= args.fixed_green:
+                if info.get("decision_kind")=="select_green":
+                    action=next(g for g in range(policy.groups) if mask[g])
+                elif len(green) and state[green[0], 2] >= args.fixed_green:
                     candidates = [(int(green[0])+i) % policy.groups for i in range(1, policy.groups)]
                     action = next((g for g in candidates if mask[g]), policy.groups)
             else:

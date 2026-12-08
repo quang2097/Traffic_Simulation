@@ -17,6 +17,9 @@ def training_reward_profile(meta):
     elif version=='mean_max_wait_v2':
         expected=dict(reward_version=version,max_wait_threshold_s=0.,max_wait_penalty_weight=1.,max_wait_penalty_curve='squared_wait',
                       max_wait_scale_s=10.,mean_wait_scale_s=10.,mean_wait_penalty_weight=1.,mean_wait_population='active_vehicles_since_last_signal')
+    elif version=='sum_max_wait_v3':
+        expected=dict(reward_version=version,max_wait_threshold_s=0.,max_wait_penalty_weight=1.,max_wait_penalty_curve='squared_wait',
+                      max_wait_scale_s=10.,delay_population='camera_visible_stopped_vehicles',reward_discounting='continuous_rate_trace_v1')
     else:raise ValueError('Unsupported training reward profile')
     if 'green_history_rule' in meta:expected['green_history_rule']='since_last_green_start'
     if any(meta.get(k)!=v or (isinstance(v,(int,float)) and isinstance(meta.get(k),bool)) for k,v in expected.items()):
@@ -32,6 +35,7 @@ def export_notebook_weights(model, metadata, output, observations):
     separate = getattr(model,'camera_count',0) > 0
     timing = getattr(model,'camera_timing',False) if separate else False
     green_history = getattr(model,'green_history',False)
+    late_selection = getattr(model,'late_selection',False)
     if hasattr(model, "obs_scale"):
         features, width = (6 if green_history else 5), len(model.obs_scale)
         names = ["queue_code", "phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s"]+(["time_since_green_s"] if green_history else [])
@@ -54,6 +58,8 @@ def export_notebook_weights(model, metadata, output, observations):
     if samples.ndim != 2 or samples.shape[1] != width or not len(samples) or not np.isfinite(samples).all():
         raise ValueError("Supply raw observations with the same width as the trained network")
     meta = dict(metadata) if isinstance(metadata, dict) else {}
+    if late_selection != (meta.get('controller_mode','committed_v1')=='late_green_v1'):
+        raise ValueError('Model and dataset use different green-selection contracts')
     order = meta.setdefault("group_order", "free")
     if order not in ("free", "fixed") or (features in (4,5,6) and getattr(model,"fixed_order",False) != (order == "fixed")):
         raise ValueError("Dataset group order differs from the rule embedded in the network")
@@ -65,7 +71,8 @@ def export_notebook_weights(model, metadata, output, observations):
     if features in (4,5,6):
         # Cover active requests and every safety lock, not just all-zero input
         # where all exported Q values except hold could be constant -1e9.
-        probes = np.zeros((7,groups,5),dtype=np.float32)
+        count=9 if late_selection else 7
+        probes = np.zeros((count,groups,5),dtype=np.float32)
         probes[:,:,0] = 2;probes[:,:,2] = minimum+2;probes[:,:,3:] = -1
         probes[:,0,1] = 2
         probes[1,:,0] = 0
@@ -74,14 +81,17 @@ def export_notebook_weights(model, metadata, output, observations):
         probes[4,0,1] = 0;probes[4,-1,3] = 4  # All-red Tr.
         probes[5,0,2] = 0  # Minimum green (when positive).
         probes[6,-1,1] = -1;probes[6,-1,0] = 0  # Unused group.
+        if late_selection:
+            probes[7:,0,1]=0;probes[7:,:,3:]=-1;probes[7:,-1,3]=0
+            probes[8,:,0]=0  # Empty clearance: deterministic fallback, no hold.
         if green_history:
-            history=np.arange(7,dtype=np.float32)[:,None,None]*np.ones((1,groups,1),dtype=np.float32)*17
+            history=np.arange(count,dtype=np.float32)[:,None,None]*np.ones((1,groups,1),dtype=np.float32)*17
             probes=np.concatenate((probes,history),axis=2)
         if separate:
             codes=np.stack([probes[:,c['group'],0] for c in layout],axis=1)
-            ages=np.arange(7,dtype=np.float32)[:,None]*np.ones((1,len(layout)),dtype=np.float32)*13
-            probes = np.concatenate((codes,*([ages] if timing else []),probes[:,:,1:].reshape(7,(5 if green_history else 4)*groups)),axis=1)
-        samples = np.concatenate((samples,probes.reshape(7,width)))
+            ages=np.arange(count,dtype=np.float32)[:,None]*np.ones((1,len(layout)),dtype=np.float32)*13
+            probes = np.concatenate((codes,*([ages] if timing else []),probes[:,:,1:].reshape(count,(5 if green_history else 4)*groups)),axis=1)
+        samples = np.concatenate((samples,probes.reshape(count,width)))
     if "min_green_s" in meta and not np.isclose(meta["min_green_s"], minimum):
         raise ValueError("Dataset minimum green differs from the timer embedded in the network")
     meta.update(schema=3, group_count=groups, obs_dim=width, act_dim=groups+1,
@@ -100,12 +110,14 @@ def export_notebook_weights(model, metadata, output, observations):
         enabled = meta.setdefault("max_red_enabled",meta["max_red_s"]>0)
         if type(enabled) is not bool or enabled != (meta["max_red_s"]>0):
             raise ValueError("max_red_enabled must agree with max_red_s (0 disables forced switching)")
-        config = dict(schema=1, algorithm="DuelingDQN", observation_schema="traffic_queue_cameras_v3" if green_history and separate else "traffic_queue_class_v2" if green_history else "traffic_queue_cameras_v2" if timing else "traffic_queue_cameras_v1" if separate else "traffic_queue_class_v1" if features==5 else "traffic_v3",
+        config = dict(schema=1, algorithm="DuelingDQN", observation_schema="traffic_queue_cameras_v4" if late_selection and separate else "traffic_queue_class_v3" if late_selection else "traffic_queue_cameras_v3" if green_history and separate else "traffic_queue_class_v2" if green_history else "traffic_queue_cameras_v2" if timing else "traffic_queue_cameras_v1" if separate else "traffic_queue_class_v1" if features==5 else "traffic_v3",
                       group_count=groups, feature_names=names, layout="joint", action_mode="joint_hold_scores",
                       observation_input="observation", output="q_values", controller={key: meta[value] for key, value in keys.items()})
         config["controller"]["max_red_enabled"] = enabled
         config["controller"]["group_order"] = order
         config["controller"]["switch_penalty"] = meta.get('switch_penalty',.5)
+        config['controller_mode']='late_green_v1' if late_selection else 'committed_v1'
+        config['input_preprocessing']='signed_timers_v1' if late_selection else 'clamp_nonnegative_v1'
         simulation=meta.get('simulation')
         cleanup_keys=('remove_stopped_open_junctions','open_junction_timeout_s')
         if simulation is None and any(k in meta for k in cleanup_keys):simulation={k:meta.get(k) for k in cleanup_keys}

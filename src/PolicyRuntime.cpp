@@ -17,10 +17,10 @@ PolicyReply parse(const std::string& line){
         std::istringstream fields(line.substr(6));fields.imbue(std::locale::classic());PolicyReply result;result.kind=PolicyReply::Ready;fields>>result.message;
         std::string schema,action;
         if(fields>>schema>>action){
-            if((schema!="V2" && schema!="V3" && schema!="V4" && schema!="V5" && schema!="V6" && schema!="V7" && schema!="V8") || action!="HOLD")return {PolicyReply::Error,"Unsupported policy contract",{}};
+            if((schema!="V2" && schema!="V3" && schema!="V4" && schema!="V5" && schema!="V6" && schema!="V7" && schema!="V8" && schema!="V9" && schema!="V9") || action!="HOLD")return {PolicyReply::Error,"Unsupported policy contract",{}};
             result.training=true;
             if(schema!="V2"){
-                result.practical=schema!="V3";result.legacyGroups=schema=="V3";result.classification=schema=="V5" || schema=="V6" || schema=="V7" || schema=="V8";result.cameraTiming=schema=="V7";result.greenHistory=schema=="V8";
+                result.practical=schema!="V3";result.legacyGroups=schema=="V3";result.classification=schema=="V5" || schema=="V6" || schema=="V7" || schema=="V8" || schema=="V9";result.cameraTiming=schema=="V7";result.greenHistory=schema=="V8" || schema=="V9";result.lateSelection=schema=="V9";
                 if(!(fields>>result.groups>>result.tg>>result.minGreen>>result.tr>>result.yellow>>result.maxRed>>result.interval>>result.camera) || result.groups<2 || result.groups>maximumSignalGroups)return {PolicyReply::Error,"Invalid grouped policy contract",{}};
                 if((result.classification || result.legacyGroups) && (!(fields>>result.shortLimit>>result.moderateLimit) || !std::isfinite(result.shortLimit) || !std::isfinite(result.moderateLimit) || result.shortLimit<=0 || result.moderateLimit<=result.shortLimit || result.moderateLimit>=result.camera))return {PolicyReply::Error,"Invalid classification camera contract",{}};
                 std::string marker;while(fields>>marker){
@@ -30,8 +30,8 @@ PolicyReply parse(const std::string& line){
                     else if(marker=="CAMERAS"){int count;if(!(fields>>count) || count<1 || count>1024)return {PolicyReply::Error,"Invalid camera count",{}};std::uint64_t previous=0;for(int i=0;i<count;++i){SignalRegion camera;if(!(fields>>camera.lightId>>camera.group) || camera.lightId<=previous || camera.group<0 || camera.group>=result.groups)return {PolicyReply::Error,"Invalid camera mapping",{}};previous=camera.lightId;result.cameras.push_back(camera);}}
                     else return {PolicyReply::Error,"Unknown policy metadata",{}};
                 }
-                if(((schema=="V6" || schema=="V7") && result.cameras.empty()) || (schema!="V6" && schema!="V7" && schema!="V8" && !result.cameras.empty()))return {PolicyReply::Error,"Missing or unexpected camera mapping",{}};
-                if(schema=="V8")result.cameraTiming=!result.cameras.empty();
+                if(((schema=="V6" || schema=="V7") && result.cameras.empty()) || (schema!="V6" && schema!="V7" && schema!="V8" && schema!="V9" && !result.cameras.empty()))return {PolicyReply::Error,"Missing or unexpected camera mapping",{}};
+                if(schema=="V8" || schema=="V9")result.cameraTiming=!result.cameras.empty();
             }
         }return result;
     }

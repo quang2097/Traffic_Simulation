@@ -14,7 +14,7 @@ import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
-from camera_observations import CAMERA_SCHEMA, TIMED_CAMERA_SCHEMA, GREEN_CAMERA_SCHEMA, GREEN_GROUP_SCHEMA, CAMERA_SCHEMAS, group_summary_observation, validate_camera_layout, camera_feature_names, camera_group_observation
+from camera_observations import CAMERA_SCHEMA, TIMED_CAMERA_SCHEMA, GREEN_CAMERA_SCHEMA, GREEN_GROUP_SCHEMA, LATE_CAMERA_SCHEMA, LATE_GROUP_SCHEMA, classified_action_mask, CAMERA_SCHEMAS, group_summary_observation, validate_camera_layout, camera_feature_names, camera_group_observation
 from export_notebook_weights import training_reward_profile
 
 FEATURE_NAMES = ["queue_code", "phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s"]
@@ -26,6 +26,7 @@ PROFILE_KEYS = ("Tg_s", "yellow_s", "Tr_s", "min_green_s", "max_red_s", "max_red
 class TrainConfig:
     root_dir: str = ""
     output_dir: str = ""
+    resume_weights: str = ""
     seed: int = 42
     device: str = "cuda" if torch.cuda.is_available() else "cpu"
     hidden_dims: tuple = (256, 256, 128)
@@ -47,7 +48,8 @@ class TrainConfig:
     online_epsilon_end: float = .05
     online_epsilon_decay_fraction: float = .8
     online_progress_interval: int = 1000
-    online_reward_profile: str = 'mean_max_wait_v2'
+    online_reward_profile: str = 'sum_max_wait_v3'
+    online_late_selection: bool = True
     online_switch_penalty: float = 0.
     replay_capacity: int = 100000
     project_root: str = ""
@@ -147,21 +149,9 @@ def set_seed(seed):
     torch.backends.cudnn.deterministic = True
 
 
-def hard_mask(observation, minimum, group_order="free", camera_layout=None, group_count=None):
+def hard_mask(observation, minimum, group_order="free", camera_layout=None, group_count=None,late_selection=False):
     g = camera_group_observation(np.asarray(observation).reshape(-1),group_count,camera_layout) if camera_layout else group_summary_observation(observation,group_count) if group_count else np.asarray(observation).reshape(-1, 5)
-    green = g[:, 1] == 2
-    locked = np.any((g[:, 1] == 1) | (g[:, 3] >= 0) | (g[:, 4] >= 0))
-    ready = green.sum() == 1 and np.all(~green | (g[:, 2]+1e-6 >= minimum)) and not locked
-    requests = ready & (g[:, 1] == 0) & (g[:, 0] > 0)
-    if group_order not in ("free", "fixed"):
-        raise ValueError("group_order must be free or fixed")
-    if group_order == "fixed" and ready:
-        current = int(np.flatnonzero(green)[0])
-        active = np.flatnonzero(g[:, 1] >= 0)
-        after = active[active > current]
-        target = int(after[0] if len(after) else active[0])
-        requests &= np.arange(len(g)) == target
-    return np.r_[requests, True]
+    return classified_action_mask(g,minimum,group_order,late_selection)
 
 
 def simulation_profile(meta):
@@ -211,11 +201,12 @@ def load_schema5_dataset(data_dir):
                 if not line.strip():
                     continue
                 row = json.loads(line)
-                fair = row.get("schema") == 8
+                late = row.get("schema") == 9
+                fair = row.get("schema") in (8,9)
                 separate = row.get("schema") in (6,7) or (fair and row.get("camera_count",0)>0)
                 timing = row.get("schema") == 7 or (fair and separate)
                 state_features = (5 if separate else 6) if fair else (4 if separate else 5)
-                if row.get("schema") not in (5,6,7,8) or row.get("features_per_group") != state_features:
+                if row.get("schema") not in (5,6,7,8,9) or row.get("features_per_group") != state_features:
                     raise ValueError(f"{path}:{line_number}: expected schema 5 group classes or schema 6/7/8 classified cameras/groups")
                 sid, groups = row.get("session_id"), row.get("group_count")
                 if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*", sid):
@@ -231,13 +222,15 @@ def load_schema5_dataset(data_dir):
                     validate_profile(meta)
                     camera_layout = validate_camera_layout(meta.get('camera_layout'),groups) if separate else []
                     names = camera_feature_names(camera_layout,groups,timing,fair) if separate else FEATURE_NAMES+(["time_since_green_s"] if fair else [])
-                    if meta.get("schema") != row['schema'] or meta.get("group_count") != groups or meta.get("seed") != row["seed"] or meta.get("feature_names") != names or meta.get("observation_schema") != (GREEN_CAMERA_SCHEMA if fair and separate else GREEN_GROUP_SCHEMA if fair else TIMED_CAMERA_SCHEMA if timing else CAMERA_SCHEMA if separate else "traffic_queue_class_v1"):
+                    if meta.get("schema") != row['schema'] or meta.get("group_count") != groups or meta.get("seed") != row["seed"] or meta.get("feature_names") != names or meta.get("observation_schema") != (LATE_CAMERA_SCHEMA if late and separate else LATE_GROUP_SCHEMA if late else GREEN_CAMERA_SCHEMA if fair and separate else GREEN_GROUP_SCHEMA if fair else TIMED_CAMERA_SCHEMA if timing else CAMERA_SCHEMA if separate else "traffic_queue_class_v1"):
                         raise ValueError(f"Metadata/feature order mismatch for {sid}")
                     current = {key: meta[key] for key in PROFILE_KEYS}
                     current["group_count"] = groups
                     current['camera_layout'] = camera_layout
                     current['observation_schema'] = meta['observation_schema']
                     current['fairness_features'] = fair
+                    current['controller_mode']=meta.setdefault('controller_mode','committed_v1')
+                    if (meta['controller_mode']=='late_green_v1')!=late:raise ValueError('Observation/controller contract mismatch')
                     current['simulation'] = simulation_profile(meta)
                     profile=training_reward_profile(meta)
                     current['reward_profile']=profile
@@ -332,12 +325,13 @@ def load_schema5_dataset(data_dir):
                     if row.get(code_name) != g[:,0].tolist():
                         raise ValueError(f"Missing or inconsistent {code_name}")
                     mask = np.asarray(row.get(mask_name))
-                    if mask.shape != (groups+1,) or not np.isin(mask, [0,1]).all() or not mask[-1] or np.any(mask.astype(bool) & ~hard_mask(values, meta["min_green_s"],meta["group_order"],camera_layout,groups)):
+                    expected_mask=hard_mask(values,meta['min_green_s'],meta['group_order'],camera_layout,groups,late)
+                    if mask.shape != (groups+1,) or not np.isin(mask, [0,1]).all() or not mask.any() or mask[-1]!=expected_mask[-1] or np.any(mask.astype(bool) & ~expected_mask):
                         raise ValueError(f"Invalid {mask_name}: locked/empty/non-red actions must be masked")
-                if meta.get('reward_version')=='mean_max_wait_v2':
+                if meta.get('reward_version') in ('mean_max_wait_v2','sum_max_wait_v3'):
                     components=row.get('delay_reward_components',{})
                     costs=[components.get(k) for k in ('stopped_vehicle_seconds','mean_wait_penalty','max_wait_penalty','switch_penalty')]
-                    if row.get('reward_version')!='mean_max_wait_v2' or any(isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) or x < -1e-6 for x in costs):
+                    if row.get('reward_version')!=meta['reward_version'] or any(isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) or x < -1e-6 for x in costs):
                         raise ValueError('Invalid mean/maximum-wait reward components')
                     if not math.isclose(row['reward'],-sum(costs),rel_tol=1e-6,abs_tol=1e-5):raise ValueError('Mean/maximum-wait reward breakdown differs from reward')
                     if not math.isclose(row.get('mean_wait_penalty_delta',-1),costs[1],rel_tol=1e-6,abs_tol=1e-5) or not math.isclose(row.get('adaptive_max_wait_penalty_delta',-1),costs[2],rel_tol=1e-6,abs_tol=1e-5):raise ValueError('Mean/maximum-wait cost integrals disagree')
@@ -348,6 +342,12 @@ def load_schema5_dataset(data_dir):
                         raise ValueError('Invalid maximum-wait reward components')
                     if not math.isclose(row['reward'],-sum(costs),rel_tol=1e-6,abs_tol=1e-5) or not math.isclose(row.get('max_wait_penalty_delta',-1),costs[1],rel_tol=1e-6,abs_tol=1e-5):
                         raise ValueError('Maximum-wait reward breakdown differs from reward')
+                if meta.get('reward_discounting')=='continuous_rate_trace_v1':validate_reward_trace(row)
+                if late:
+                    for prefix,key in (('', 'observation'),('next_','next_observation')):
+                        eligible=hard_mask(row[key],meta['min_green_s'],meta['group_order'],camera_layout,groups,True)
+                        kind=row.get(prefix+'decision_kind')
+                        if kind not in ('locked','green','select_green') or ((kind=='select_green') != (not eligible[-1])):raise ValueError('Missing or inconsistent decision kind')
                 action = row.get("action")
                 if type(action) is not int or not 0 <= action <= groups or not row["action_mask"][action]:
                     raise ValueError("Illegal logged action; reject it instead of relabelling it as hold")
@@ -412,7 +412,7 @@ def split_dataset(data, seed=42):
 
 
 class TrafficQNetwork(nn.Module):
-    def __init__(self, group_count=4, hidden_dims=(256,256,128), min_green_s=5., group_order="free", camera_layout=None, camera_timing=False, green_history=False):
+    def __init__(self, group_count=4, hidden_dims=(256,256,128), min_green_s=5., group_order="free", camera_layout=None, camera_timing=False, green_history=False,late_selection=False):
         super().__init__()
         self.group_count = group_count
         if group_order not in ("free", "fixed"):
@@ -422,6 +422,8 @@ class TrafficQNetwork(nn.Module):
         self.camera_ids = [c['signal_id'] for c in layout]
         self.camera_groups = [c['group'] for c in layout]
         self.camera_count = len(layout)
+        self.late_selection=bool(late_selection)
+        if self.late_selection and not green_history:raise ValueError("Late selection requires green-history inputs")
         self.green_history = bool(green_history)
         self.group_features = 6 if self.green_history else 5
         self.state_features = 5 if self.green_history else 4
@@ -461,10 +463,19 @@ class TrafficQNetwork(nn.Module):
             distance = (ids-current-1) % self.group_count
             rank = torch.where(g[:,:,1] >= 0,distance,torch.full_like(distance,self.group_count))
             requests = requests & (ids == rank.argmin(dim=1,keepdim=True))
-        return torch.cat((requests, torch.ones_like(ready)),dim=1)
+        hold=torch.ones_like(ready)
+        if self.late_selection:
+            marker=(g[:,:,3]==0)&(g[:,:,1]==0)
+            selection=(~green.any(dim=1,keepdim=True)) & (~(g[:,:,1]==1).any(dim=1,keepdim=True)) & (marker.sum(dim=1,keepdim=True)==1) & (~(g[:,:,3]>0).any(dim=1,keepdim=True)) & (~(g[:,:,4]>=0).any(dim=1,keepdim=True))
+            queued=(g[:,:,1]==0)&(g[:,:,0]>0)
+            has_queue=queued.any(dim=1,keepdim=True)
+            chosen=marker if self.fixed_order else ((has_queue & queued) | (~has_queue & marker))
+            requests=(selection & chosen) | (~selection & requests);hold=~selection
+        return torch.cat((requests,hold),dim=1)
 
     def forward(self, obs, action_mask=None):
-        h = self.trunk(obs.clamp_min(0)/self.obs_scale)
+        # Preserve -1 inactive timers so the zero Tr selection marker is visible.
+        h = self.trunk((obs if self.late_selection else obs.clamp_min(0))/self.obs_scale)
         advantage = self.adv_head(h)
         mask = self.compute_action_mask(obs)
         if action_mask is not None:
@@ -474,10 +485,52 @@ class TrafficQNetwork(nn.Module):
         return scores.masked_fill(~mask,-1e9)
 
 
-def training_batch(rows, device, reward_scale):
+def restore_policy_weights(model, path, meta):
+    extra={'traffic_policy.json':''}
+    saved=torch.jit.load(str(Path(path).expanduser()),map_location='cpu',_extra_files=extra)
+    encoded=extra['traffic_policy.json']
+    if not encoded:raise ValueError('Resume requires an exported TorchScript policy with embedded metadata')
+    contract=json.loads(encoded)
+    if contract.get('group_count')!=model.group_count or contract.get('camera_layout',[])!=meta.get('camera_layout',[]) or contract.get('controller',{}).get('group_order','free')!=meta['group_order']:
+        raise ValueError('Resume weights have a different group/camera/order contract')
+    state=saved.state_dict();expected=model.state_dict()
+    for name in ('obs_scale','min_green_t','camera_membership'):
+        if name in expected and (name not in state or state[name].shape!=expected[name].shape or not torch.equal(state[name].cpu(),expected[name].cpu())):raise ValueError('Resume normalization/timer/camera mapping differs from the dataset')
+    try:model.load_state_dict(state,strict=True)
+    except RuntimeError as error:raise ValueError("Resume architecture differs; use the original hidden_dims and input layout") from error
+    return model
+
+
+def validate_reward_trace(row):
+    trace=row.get('reward_trace')
+    if row.get('reward_discounting')!='continuous_rate_trace_v1' or not isinstance(trace,list):raise ValueError('Missing time-consistent reward trace')
+    elapsed=total=0.
+    for part in trace:
+        if not isinstance(part,(list,tuple)) or len(part)!=3 or any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in part):raise ValueError('Invalid reward trace segment')
+        offset,duration,cost=part
+        if duration<0 or cost < -1e-7 or not math.isclose(offset,elapsed,abs_tol=1e-6):raise ValueError('Reward trace has a gap, overlap or negative cost')
+        elapsed+=duration;total+=cost
+    if not math.isclose(elapsed,row['duration_s'],abs_tol=1e-5) or not math.isclose(total,-row['reward'],rel_tol=1e-6,abs_tol=1e-5):raise ValueError('Reward trace differs from physical time/cost')
+    return trace
+
+
+def learning_reward(row,gamma):
+    if 'reward_trace' not in row:return row['reward']
+    cached=row.get('_discounted_reward_cache')
+    if cached is not None and cached[0]==gamma:return cached[1]
+    if not 0<gamma<=1:raise ValueError('Discount must be in (0,1]')
+    trace=validate_reward_trace(row);log_gamma=math.log(gamma);total=0.
+    for offset,duration,cost in trace:
+        factor=1. if duration==0 or log_gamma==0 else math.expm1(log_gamma*duration)/(log_gamma*duration)
+        total+=gamma**offset*cost*factor
+    result=-total;row['_discounted_reward_cache']=(gamma,result)
+    return result
+
+
+def training_batch(rows, device, reward_scale,gamma=.99):
     tensor = lambda values,dtype=torch.float32: torch.as_tensor(np.asarray(values),dtype=dtype,device=device)
     return (tensor([r['observation'] for r in rows]), tensor([r['next_observation'] for r in rows]),
-            tensor([r['action'] for r in rows],torch.long), tensor([r['reward']/reward_scale for r in rows]),
+            tensor([r['action'] for r in rows],torch.long), tensor([learning_reward(r,gamma)/reward_scale for r in rows]),
             tensor([r['duration_s'] for r in rows]), tensor([r['terminated'] for r in rows]),
             tensor([r['action_mask'] for r in rows],torch.bool), tensor([r['next_action_mask'] for r in rows],torch.bool))
 
@@ -486,11 +539,13 @@ def decision_coverage(rows, action_count=None):
     """Count actual switch opportunities, keeping hold-only states separate."""
     count = action_count or (len(rows[0]['action_mask']) if rows else 0)
     masks = np.asarray([r['action_mask'] for r in rows],dtype=bool).reshape(len(rows),count)
-    choice = masks[:,:-1].any(axis=1)
+    requests=masks[:,:-1].any(axis=1)
+    choice=requests & masks[:,-1];selection=requests & ~masks[:,-1]
     actions = np.asarray([r['action'] for r in rows],dtype=int)
-    return dict(rows=len(rows), choice_rows=int(choice.sum()), hold_only_rows=int((~choice).sum()),
+    return dict(rows=len(rows), choice_rows=int(choice.sum()), hold_only_rows=int((~requests).sum()),selection_rows=int(selection.sum()),
                 logged_action_counts=np.bincount(actions,minlength=count).tolist(),
                 logged_choice_action_counts=np.bincount(actions[choice],minlength=count).tolist(),
+                logged_selection_action_counts=np.bincount(actions[selection],minlength=count).tolist(),
                 legal_action_counts=masks.sum(axis=0).astype(int).tolist())
 
 
@@ -545,31 +600,38 @@ def masked_loss(model, target, batch, cfg, alpha=None, per_row=False):
 def validation_metrics(model, rows, cfg, reward_scale):
     if not rows:
         return None
+    if getattr(model,'late_selection',False) and rows[0].get('schema')!=9:
+        model=copy.deepcopy(model);model.late_selection=False
     total, counts = 0., np.zeros(model.act_dim,dtype=int)
-    choice_counts=np.zeros_like(counts);legal_counts=np.zeros_like(counts)
+    choice_counts=np.zeros_like(counts);legal_counts=np.zeros_like(counts);phase_counts=np.zeros_like(counts)
     choice_total,choice_rows=0.,0
+    phase_total,phase_rows=0.,0
     model.eval()
     with torch.no_grad():
         for start in range(0,len(rows),512):
             chunk = rows[start:start+512]
-            batch = training_batch(chunk,cfg.device,reward_scale)
+            batch = training_batch(chunk,cfg.device,reward_scale,cfg.gamma)
             _,td,_ = masked_loss(model,model,batch,cfg,alpha=0,per_row=True)
             total += td.sum().item()
             effective = batch[6] & model.compute_action_mask(batch[0])
-            choice = effective[:,:-1].any(dim=1)
+            requests=effective[:,:-1].any(dim=1)
+            choice=requests & effective[:,-1];phase=requests & ~effective[:,-1]
+            phase_rows+=int(phase.sum().item());phase_total+=td[phase].sum().item()
             choice_rows += int(choice.sum().item());choice_total += td[choice].sum().item()
             legal_counts += effective.sum(0).cpu().numpy()
             actions = model(batch[0],batch[6]).argmax(1).cpu().numpy()
             counts += np.bincount(actions,minlength=model.act_dim)
             choice_counts += np.bincount(actions[choice.cpu().numpy()],minlength=model.act_dim)
-    hold_rows=len(rows)-choice_rows
+            phase_counts += np.bincount(actions[phase.cpu().numpy()],minlength=model.act_dim)
+    hold_rows=len(rows)-choice_rows-phase_rows
     choice_td=choice_total/choice_rows if choice_rows else None
-    hold_td=(total-choice_total)/hold_rows if hold_rows else None
+    hold_td=(total-choice_total-phase_total)/hold_rows if hold_rows else None
     selection=total/len(rows)
-    if cfg.cql_sampling == 'decision_balanced' and choice_rows and hold_rows:
-        selection=cfg.cql_decision_fraction*choice_td+(1-cfg.cql_decision_fraction)*hold_td
+    if cfg.cql_sampling == 'decision_balanced' and choice_rows+phase_rows and hold_rows:
+        selection=cfg.cql_decision_fraction*(choice_total+phase_total)/(choice_rows+phase_rows)+(1-cfg.cql_decision_fraction)*hold_td
     return dict(td_loss=total/len(rows), selection_td_loss=selection, choice_td_loss=choice_td, hold_only_td_loss=hold_td,
                 action_counts=counts.tolist(), rows=len(rows),choice_rows=choice_rows,hold_only_rows=hold_rows,
+                selection_rows=phase_rows,selection_action_counts=phase_counts.tolist(),
                 choice_action_counts=choice_counts.tolist(),legal_action_counts=legal_counts.tolist(),
                 choice_hold_fraction=float(choice_counts[-1]/choice_rows) if choice_rows else None,
                 logged_choice_action_counts=decision_coverage(rows,model.act_dim)['logged_choice_action_counts'])
@@ -596,7 +658,7 @@ def train_offline_cql(model, split, cfg):
         order, totals = sample_training_indices(training,cfg,rng,pools=pools), np.zeros(3)
         for start in range(0,len(order),cfg.cql_batch_size):
             rows = [training[i] for i in order[start:start+cfg.cql_batch_size]]
-            loss,td,cql = masked_loss(model,target,training_batch(rows,cfg.device,scale),cfg)
+            loss,td,cql = masked_loss(model,target,training_batch(rows,cfg.device,scale,cfg.gamma),cfg)
             if not torch.isfinite(loss):
                 raise ValueError("Nonfinite loss; inspect dataset reward/timer scales")
             optimizer.zero_grad(set_to_none=True)
@@ -627,7 +689,8 @@ def plot_training_diagnostics(history, metrics, groups):
     """Show mandatory holds separately from decisions with legal alternatives."""
     import matplotlib.pyplot as plt
     labels=[f'Group {g+1}' for g in range(groups)]+['Hold']
-    fig,axes=plt.subplots(1,3,figsize=(18,4))
+    panels=4 if metrics.get("selection_rows",0) else 3
+    fig,axes=plt.subplots(1,panels,figsize=(6*panels,4))
     axes[0].plot(history['td_loss'],label='Training TD')
     axes[0].plot(history['validation_td'],label='Held-out TD (all states)')
     if 'validation_selection_td' in history:
@@ -640,6 +703,8 @@ def plot_training_diagnostics(history, metrics, groups):
     axes[2].bar(ids+.2,metrics['choice_action_counts'],width=.4,label='Model choices')
     axes[2].set_xticks(ids,labels);axes[2].legend()
     axes[2].set_title(f"Switch allowed: {metrics['choice_rows']} states")
+    if panels==4:
+        axes[3].bar(labels[:-1],metrics["selection_action_counts"][:-1]);axes[3].set_title(f"After-clearance selection: {metrics['selection_rows']} states")
     print(f"Held-out states: {metrics['hold_only_rows']} hold-only; {metrics['choice_rows']} with a legal switch.")
     rate=metrics['choice_hold_fraction']
     if rate is None:print('This split has no voluntary switch opportunities; its hold count cannot diagnose switch preference.')
@@ -681,27 +746,35 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
     if cfg.online_steps < 0 or cfg.online_batch_size < 1 or cfg.replay_capacity < 1 or not (root/'scripts/traffic_rl_env.py').is_file() or not all((cfg.live_map,cfg.live_nodes,cfg.live_signals)):
         raise ValueError("Live fine-tuning needs the local project root, built traffic_training runner and map/nodes/signals paths")
     initial_epsilon=live_epsilon(cfg,0)
-    if cfg.online_reward_profile not in ('dataset','mean_max_wait_v2','max_wait_v1','legacy') or isinstance(cfg.online_switch_penalty,bool) or not isinstance(cfg.online_switch_penalty,(int,float)) or not math.isfinite(cfg.online_switch_penalty) or not 0<=cfg.online_switch_penalty<=100:
+    if cfg.online_reward_profile not in ('dataset','sum_max_wait_v3','mean_max_wait_v2','max_wait_v1','legacy') or isinstance(cfg.online_switch_penalty,bool) or not isinstance(cfg.online_switch_penalty,(int,float)) or not math.isfinite(cfg.online_switch_penalty) or not 0<=cfg.online_switch_penalty<=100:
         raise ValueError('Invalid live reward profile or switching cost')
     sys.path.insert(0,str(root/'scripts'))
     from traffic_rl_env import TrafficLightEnv
     meta = data['meta']
+    if type(cfg.online_late_selection) is not bool:raise ValueError('online_late_selection must be boolean')
+    late_mode=cfg.online_late_selection and model.green_history
+    if cfg.online_late_selection and not model.green_history:print("Legacy inputs retain committed-phase control. Schema-9 green-history inputs are needed for late selection.",flush=True)
+    if not isinstance(model,TrafficQNetwork):raise ValueError('Rebuild the model with the updated TrafficQNetwork and load its saved state before fine-tuning')
+    model.late_selection=late_mode
     settings = dict(duration=cfg.online_duration,max_vehicles=cfg.online_max_vehicles,
                     tg=meta['Tg_s'],tr=meta['Tr_s'],yellow=meta['yellow_s'],min_green=meta['min_green_s'],
                     max_red=meta['max_red_s'],decision_interval=meta['decision_interval_s'],camera_range=meta['camera_range_m'],
                     short_limit=meta['short_limit_m'],moderate_limit=meta['moderate_limit_m'],switch_penalty=cfg.online_switch_penalty,
                     group_order=meta['group_order'])
-    dataset_reward=data.setdefault('dataset_reward',dict(reward_version=meta.get('reward_version','legacy'),switch_penalty=meta['switch_penalty']))
+    dataset_reward=data.setdefault('dataset_reward',dict(reward_version=meta.get('reward_version','legacy'),switch_penalty=meta['switch_penalty'],controller_mode=meta.get('controller_mode','committed_v1')))
+    dataset_reward.setdefault('controller_mode',meta.get('controller_mode','committed_v1'))
     target_reward=dataset_reward['reward_version'] if cfg.online_reward_profile=='dataset' else cfg.online_reward_profile
     settings['reward_profile']=target_reward
-    matching_reward=target_reward==dataset_reward['reward_version'] and math.isclose(cfg.online_switch_penalty,dataset_reward['switch_penalty'])
+    matching_reward=target_reward==dataset_reward['reward_version'] and math.isclose(cfg.online_switch_penalty,dataset_reward['switch_penalty']) and dataset_reward['controller_mode']==('late_green_v1' if late_mode else 'committed_v1')
     history['dataset_reward']=dict(dataset_reward)
     history['offline_replay_enabled']=matching_reward
     history['validation_reward_matches_live']=matching_reward
     if not matching_reward:print('Live reward differs from the offline dataset: learning uses live transitions only. Held-out action counts remain comparable; held-out TD still uses the old reward.',flush=True)
     layout = meta.get('camera_layout',[])
-    if layout:settings['observation_schema']='cameras-timed' if meta['observation_schema']==GREEN_CAMERA_SCHEMA else 'cameras-v2' if meta['observation_schema']==TIMED_CAMERA_SCHEMA else 'cameras'
-    else:settings['observation_schema']='practical' if meta['observation_schema']==GREEN_GROUP_SCHEMA else 'practical-v1'
+    settings['late_selection']=late_mode
+    if layout:settings['observation_schema']='cameras-timed' if meta['observation_schema'] in (GREEN_CAMERA_SCHEMA,LATE_CAMERA_SCHEMA) else 'cameras-v2' if meta['observation_schema']==TIMED_CAMERA_SCHEMA else 'cameras'
+    else:settings['observation_schema']='practical' if meta['observation_schema'] in (GREEN_GROUP_SCHEMA,LATE_GROUP_SCHEMA) else 'practical-v1'
+    live_schema=(LATE_CAMERA_SCHEMA if layout else LATE_GROUP_SCHEMA) if late_mode else meta['observation_schema']
     if cfg.live_groups:
         settings['groups'] = cfg.live_groups
     reserved = {r['seed'] for name in ('validation','test') for r in split[name]}
@@ -713,7 +786,7 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
     optimizer = torch.optim.AdamW(model.parameters(),lr=cfg.online_lr)
     replay, replay_slot, episode_return = [], 0, 0.
     history.update(steps=0,simulated_seconds=0.,hold_only_steps=0,choice_steps=0,exploration_steps=0,
-                   action_counts=[0]*model.act_dim,choice_action_counts=[0]*model.act_dim,
+                   action_counts=[0]*model.act_dim,choice_action_counts=[0]*model.act_dim,selection_steps=0,selection_action_counts=[0]*model.act_dim,
                    greedy_choice_action_counts=[0]*model.act_dim,progress=[])
     print(f'Live DDQN: {cfg.online_steps:,} environment steps; {cfg.online_duration:g} simulated seconds per episode; exploration {initial_epsilon:.0%} -> {cfg.online_epsilon_end:.0%}.',flush=True)
     started=time.perf_counter()
@@ -732,15 +805,17 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
             return obs,info
         obs,info=reset_episode()
         for step in range(cfg.online_steps):
-            if obs.size != model.obs_dim or info.get('observation_schema') != meta['observation_schema'] or (layout and info.get('camera_layout') != layout):
+            if obs.size != model.obs_dim or info.get('observation_schema') != live_schema or (layout and info.get('camera_layout') != layout):
                 raise ValueError("Live map group layout/schema differs from training")
             if info.get('group_order','free') != meta['group_order']:
                 raise ValueError("Live environment group order differs from the dataset")
-            mask = np.asarray(info['action_mask'],dtype=bool) & hard_mask(obs,meta['min_green_s'],meta['group_order'],layout,model.group_count)
+            mask = np.asarray(info['action_mask'],dtype=bool) & hard_mask(obs,meta['min_green_s'],meta['group_order'],layout,model.group_count,late_mode)
             epsilon=live_epsilon(cfg,step)
             action,explored=select_live_action(model,obs,mask,cfg,rng,epsilon)
-            choice=bool(mask[:-1].any())
-            history['steps']+=1;history['choice_steps']+=int(choice);history['hold_only_steps']+=int(not choice)
+            requests=bool(mask[:-1].any());selection=not bool(mask[-1]);choice=requests and not selection
+            history['steps']+=1;history['choice_steps']+=int(choice);history['hold_only_steps']+=int(not requests)
+            history['selection_steps']+=int(selection)
+            if selection:history['selection_action_counts'][action]+=1
             history['action_counts'][action]+=1;history['exploration_steps']+=int(explored)
             if choice:
                 history['choice_action_counts'][action]+=1
@@ -757,6 +832,8 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
                 row = dict(observation=obs.reshape(-1).tolist(),next_observation=nxt.reshape(-1).tolist(),
                            action=action,reward=ni['reward'],duration_s=ni['duration_s'],terminated=terminated,
                            action_mask=mask.tolist(),next_action_mask=ni['action_mask'])
+                row.update(schema=9 if late_mode else meta.get('schema',5),decision_kind=info.get('decision_kind','green'),next_decision_kind=ni.get('decision_kind','green'))
+                if 'reward_trace' in ni:row.update(reward_trace=ni['reward_trace'],reward_discounting=ni['reward_discounting'])
                 if len(replay) < cfg.replay_capacity:
                     replay.append(row)
                 else:
@@ -766,7 +843,7 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
                 on_size = min(len(replay),max(1,cfg.online_batch_size//2)) if matching_reward else cfg.online_batch_size
                 rows = [replay[int(i)] for i in rng.integers(len(replay),size=on_size)]
                 if matching_reward:rows += [split['train'][int(i)] for i in rng.integers(len(split['train']),size=cfg.online_batch_size-on_size)]
-                loss,_,_ = masked_loss(model,target,training_batch(rows,cfg.device,reward_scale),cfg,alpha=0)
+                loss,_,_ = masked_loss(model,target,training_batch(rows,cfg.device,reward_scale,cfg.gamma),cfg,alpha=0)
                 if not torch.isfinite(loss):
                     raise ValueError("Nonfinite live training loss")
                 optimizer.zero_grad(set_to_none=True);loss.backward()
@@ -786,7 +863,7 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
                               simulated_seconds=history['simulated_seconds'],elapsed_seconds=time.perf_counter()-started,
                               updates=len(history['ddqn_loss']),epsilon=epsilon,forced_rows=history['forced_rows'],
                               episode_mean_stopped_s=ni['mean_stopped_s'],episode_max_stopped_s=ni['max_stopped_s'],episode_arrivals=ni['arrivals'],
-                              hold_only_steps=history['hold_only_steps'],choice_steps=choices,exploration_steps=history['exploration_steps'],
+                              hold_only_steps=history['hold_only_steps'],choice_steps=choices,selection_steps=history['selection_steps'],selection_action_counts=list(history['selection_action_counts']),exploration_steps=history['exploration_steps'],
                               choice_action_counts=list(history['choice_action_counts']),
                               greedy_choice_action_counts=list(history['greedy_choice_action_counts']),
                               voluntary_hold_fraction=history['choice_action_counts'][-1]/choices if choices else None,
@@ -804,6 +881,7 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
     actual_profile=training_reward_profile(actual)
     if actual_profile is not None:meta.update(actual_profile)
     meta['reward_profile']=actual_profile;meta['switch_penalty']=cfg.online_switch_penalty
+    meta.update(schema=actual['schema'],observation_schema=actual['observation_schema'],controller_mode=actual['controller_mode'])
     history['validation_after_live']=validation_metrics(model,split['validation'],cfg,reward_scale)
     before,after=history['validation_before_live'],history['validation_after_live']
     if before and after:

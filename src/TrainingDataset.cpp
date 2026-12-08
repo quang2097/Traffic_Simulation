@@ -23,7 +23,7 @@ std::string quoted(const std::string& value){std::string out="\"";for(unsigned c
 // Check the exported transition contract before reusing an existing dataset.
 void validate(const fs::path& path){
     std::ifstream in(path,std::ios::binary);if(!in)throw std::runtime_error("Cannot read training transitions: "+path.u8string());
-    static const std::regex schema("\"schema\"\\s*:\\s*[2345678]\\s*[,}]");
+    static const std::regex schema("\"schema\"\\s*:\\s*[23456789]\\s*[,}]");
     static const std::regex terminal("\"done\"\\s*:\\s*(true|false)\\s*[,}]");
     static const std::regex finished("\"done\"\\s*:\\s*true\\s*[,}]");
     bool sawRow=false,lastDone=false;
