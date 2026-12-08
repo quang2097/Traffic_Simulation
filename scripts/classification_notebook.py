@@ -15,6 +15,7 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 from camera_observations import CAMERA_SCHEMA, TIMED_CAMERA_SCHEMA, GREEN_CAMERA_SCHEMA, GREEN_GROUP_SCHEMA, CAMERA_SCHEMAS, group_summary_observation, validate_camera_layout, camera_feature_names, camera_group_observation
+from export_notebook_weights import training_reward_profile
 
 FEATURE_NAMES = ["queue_code", "phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s"]
 PROFILE_KEYS = ("Tg_s", "yellow_s", "Tr_s", "min_green_s", "max_red_s", "max_red_enabled", "decision_interval_s",
@@ -42,6 +43,12 @@ class TrainConfig:
     online_steps: int = 0  # Optional REAL C++ environment; no surrogate training.
     online_batch_size: int = 128
     online_lr: float = 1e-4
+    online_epsilon_start: float = .5
+    online_epsilon_end: float = .05
+    online_epsilon_decay_fraction: float = .8
+    online_progress_interval: int = 1000
+    online_reward_profile: str = 'mean_max_wait_v2'
+    online_switch_penalty: float = 0.
     replay_capacity: int = 100000
     project_root: str = ""
     live_map: str = ""
@@ -65,13 +72,15 @@ class TrainConfig:
     online_speed_factor_min: float = .8
     online_speed_factor_max: float = 1.2
     online_road_speed_limit: float = 0.  # 0 preserves the authored road limits.
+    online_remove_stopped_open_junctions: bool = True
+    online_open_junction_timeout_s: float = 3.
 
 
 class LiveEpisodeSampler:
     """Independent, reproducible traffic settings for each live episode."""
     def __init__(self,cfg,offline_seeds=(),reserved_seeds=()):
         self.cfg=cfg
-        for name in ('online_randomize_max_vehicles','online_randomize_seed','online_randomize_speed'):
+        for name in ('online_randomize_max_vehicles','online_randomize_seed','online_randomize_speed','online_remove_stopped_open_junctions'):
             if type(getattr(cfg,name)) is not bool:raise ValueError(f'{name} must be boolean')
         if (type(cfg.online_min_vehicles) is not int or type(cfg.online_max_vehicles) is not int or
             not 1 <= cfg.online_min_vehicles <= cfg.online_max_vehicles <= 10000):
@@ -103,6 +112,7 @@ class LiveEpisodeSampler:
         factors=(lo,hi,1.) if cfg.online_randomize_speed else (1.,)
         if any(not .05<=mean*factor<=50 for mean in self.speed_means for factor in factors) or any(not 0<=sd*factor<=50 for sd in self.speed_stds for factor in factors):
             raise ValueError('Effective speed means must be 0.05-50 m/s and standard deviations 0-50 m/s')
+        simulation_profile(dict(remove_stopped_open_junctions=cfg.online_remove_stopped_open_junctions,open_junction_timeout_s=cfg.online_open_junction_timeout_s))
         self.used=set(offline_seeds)|{cfg.online_seed}
         if not cfg.online_randomize_seed and cfg.online_seed in set(reserved_seeds):
             raise ValueError('Live seed overlaps a validation/test seed; choose another seed or enable randomization')
@@ -120,7 +130,8 @@ class LiveEpisodeSampler:
         choice=dict(seed=seed,max_vehicles=limit,duration=cfg.online_duration,
                     min_rate=cfg.online_min_rate,max_rate=cfg.online_max_rate,
                     rate_change_min=cfg.online_rate_change_min,rate_change_max=cfg.online_rate_change_max,
-                    zero_probability=cfg.online_zero_probability,speed_factor=factor,road_speed_limit=cfg.online_road_speed_limit)
+                    zero_probability=cfg.online_zero_probability,speed_factor=factor,road_speed_limit=cfg.online_road_speed_limit,
+                    remove_stopped_open_junctions=int(cfg.online_remove_stopped_open_junctions),open_junction_timeout_s=cfg.online_open_junction_timeout_s)
         choice.update({f'speed_mean_{i}':x for i,x in enumerate(self.speed_means)})
         choice.update({f'speed_std_{i}':x for i,x in enumerate(self.speed_stds)})
         return choice
@@ -151,6 +162,20 @@ def hard_mask(observation, minimum, group_order="free", camera_layout=None, grou
         target = int(after[0] if len(after) else active[0])
         requests &= np.arange(len(g)) == target
     return np.r_[requests, True]
+
+
+def simulation_profile(meta):
+    """Unknown for older datasets; never invent their traffic-removal dynamics."""
+    keys=('remove_stopped_open_junctions','open_junction_timeout_s')
+    profile=meta.get('simulation')
+    if profile is None and not any(k in meta for k in keys):return None
+    profile=meta if profile is None else profile
+    if not isinstance(profile,dict) or type(profile.get(keys[0])) is not bool:
+        raise ValueError('Open-junction deletion must be boolean')
+    timeout=profile.get(keys[1])
+    if isinstance(timeout,bool) or not isinstance(timeout,(int,float)) or not math.isfinite(timeout) or not 1<=timeout<=3600:
+        raise ValueError('Open-junction timeout must be 1-3600 seconds')
+    return {k:profile[k] for k in keys}
 
 
 def validate_profile(meta):
@@ -213,17 +238,18 @@ def load_schema5_dataset(data_dir):
                     current['camera_layout'] = camera_layout
                     current['observation_schema'] = meta['observation_schema']
                     current['fairness_features'] = fair
-                    if fair:
-                        profile=dict(reward_version='max_wait_v1',max_wait_threshold_s=60.,max_wait_penalty_weight=1.,max_wait_penalty_curve='squared_excess',green_history_rule='since_last_green_start')
-                        if meta.get('fairness_features') is not True or isinstance(meta.get('max_wait_penalty_weight'),bool) or any(meta.get(k)!=v for k,v in profile.items()):
-                            raise ValueError('Missing or incompatible built-in maximum-wait reward profile')
-                        current.update(profile)
+                    current['simulation'] = simulation_profile(meta)
+                    profile=training_reward_profile(meta)
+                    current['reward_profile']=profile
+                    if fair and (meta.get('fairness_features') is not True or profile is None or meta.get('green_history_rule')!='since_last_green_start'):
+                        raise ValueError('Missing or incompatible built-in maximum-wait reward profile')
+                    if profile is not None:current.update(profile)
                     if timing and meta.get('features_per_camera') != 2:
                         raise ValueError('Timed cameras require queue code and queue age per camera')
                     if separate and (meta.get('camera_count') != len(camera_layout) or meta.get('observation_size') != len(camera_layout)*(2 if timing else 1)+state_features*groups):
                         raise ValueError("Metadata camera count/observation width differs from its layout")
                     if signature is not None and current != signature:
-                        raise ValueError("Mixed camera, timer, group-order, group-count or reward settings; train separate models")
+                        raise ValueError("Mixed camera, timer, group-order, group-count, simulation or reward settings; train separate models")
                     signature = current
                     # If camera snapshots accompany the data, verify their physical ROI.
                     camera = [meta[k] for k in ("camera_range_m", "short_limit_m", "moderate_limit_m")]
@@ -308,7 +334,14 @@ def load_schema5_dataset(data_dir):
                     mask = np.asarray(row.get(mask_name))
                     if mask.shape != (groups+1,) or not np.isin(mask, [0,1]).all() or not mask[-1] or np.any(mask.astype(bool) & ~hard_mask(values, meta["min_green_s"],meta["group_order"],camera_layout,groups)):
                         raise ValueError(f"Invalid {mask_name}: locked/empty/non-red actions must be masked")
-                if fair:
+                if meta.get('reward_version')=='mean_max_wait_v2':
+                    components=row.get('delay_reward_components',{})
+                    costs=[components.get(k) for k in ('stopped_vehicle_seconds','mean_wait_penalty','max_wait_penalty','switch_penalty')]
+                    if row.get('reward_version')!='mean_max_wait_v2' or any(isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) or x < -1e-6 for x in costs):
+                        raise ValueError('Invalid mean/maximum-wait reward components')
+                    if not math.isclose(row['reward'],-sum(costs),rel_tol=1e-6,abs_tol=1e-5):raise ValueError('Mean/maximum-wait reward breakdown differs from reward')
+                    if not math.isclose(row.get('mean_wait_penalty_delta',-1),costs[1],rel_tol=1e-6,abs_tol=1e-5) or not math.isclose(row.get('adaptive_max_wait_penalty_delta',-1),costs[2],rel_tol=1e-6,abs_tol=1e-5):raise ValueError('Mean/maximum-wait cost integrals disagree')
+                elif fair:
                     components=row.get('reward_components',{})
                     costs=[components.get(k) for k in ('stopped_vehicle_seconds','max_wait_penalty','switch_penalty')]
                     if any(isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) or x < -1e-6 for x in costs):
@@ -617,7 +650,29 @@ def plot_training_diagnostics(history, metrics, groups):
     return fig
 
 
+def live_epsilon(cfg, step):
+    values=(cfg.online_epsilon_start,cfg.online_epsilon_end,cfg.online_epsilon_decay_fraction)
+    if any(isinstance(x,bool) or not isinstance(x,(int,float)) or not math.isfinite(x) for x in values) or not 0<=values[1]<=values[0]<=1 or not 0<values[2]<=1:
+        raise ValueError('Live exploration requires 0 <= end <= start <= 1 and 0 < decay fraction <= 1')
+    if type(cfg.online_progress_interval) is not int or cfg.online_progress_interval<1:
+        raise ValueError('Live progress interval must be a positive integer')
+    fraction=min(1.,step/max(1.,cfg.online_steps*values[2]))
+    return values[0]+fraction*(values[1]-values[0])
+
+
+def select_live_action(model, obs, mask, cfg, rng, epsilon):
+    legal=np.flatnonzero(mask)
+    if not len(legal):raise ValueError('Live controller has no legal action')
+    if len(legal)==1:return int(legal[0]),False
+    explored=bool(rng.random()<epsilon)
+    if explored:return int(rng.choice(legal)),True
+    with torch.no_grad():
+        scores=model(torch.as_tensor(obs.reshape(1,-1),device=cfg.device)).cpu().numpy()[0]
+    return int(np.where(mask,scores,-np.inf).argmax()),False
+
+
 def train_live_ddqn(model, data, split, cfg, reward_scale):
+    import time
     history = dict(ep_returns=[],ddqn_loss=[],forced_rows=0,training_seeds=[],episodes=[])
     if cfg.online_steps == 0:
         print("Live fine-tuning skipped. Optional Stage 2 uses the real C++ engine, not a queue surrogate.")
@@ -625,14 +680,25 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
     root = Path(cfg.project_root).expanduser().resolve()
     if cfg.online_steps < 0 or cfg.online_batch_size < 1 or cfg.replay_capacity < 1 or not (root/'scripts/traffic_rl_env.py').is_file() or not all((cfg.live_map,cfg.live_nodes,cfg.live_signals)):
         raise ValueError("Live fine-tuning needs the local project root, built traffic_training runner and map/nodes/signals paths")
+    initial_epsilon=live_epsilon(cfg,0)
+    if cfg.online_reward_profile not in ('dataset','mean_max_wait_v2','max_wait_v1','legacy') or isinstance(cfg.online_switch_penalty,bool) or not isinstance(cfg.online_switch_penalty,(int,float)) or not math.isfinite(cfg.online_switch_penalty) or not 0<=cfg.online_switch_penalty<=100:
+        raise ValueError('Invalid live reward profile or switching cost')
     sys.path.insert(0,str(root/'scripts'))
     from traffic_rl_env import TrafficLightEnv
     meta = data['meta']
     settings = dict(duration=cfg.online_duration,max_vehicles=cfg.online_max_vehicles,
                     tg=meta['Tg_s'],tr=meta['Tr_s'],yellow=meta['yellow_s'],min_green=meta['min_green_s'],
                     max_red=meta['max_red_s'],decision_interval=meta['decision_interval_s'],camera_range=meta['camera_range_m'],
-                    short_limit=meta['short_limit_m'],moderate_limit=meta['moderate_limit_m'],switch_penalty=meta['switch_penalty'],
+                    short_limit=meta['short_limit_m'],moderate_limit=meta['moderate_limit_m'],switch_penalty=cfg.online_switch_penalty,
                     group_order=meta['group_order'])
+    dataset_reward=data.setdefault('dataset_reward',dict(reward_version=meta.get('reward_version','legacy'),switch_penalty=meta['switch_penalty']))
+    target_reward=dataset_reward['reward_version'] if cfg.online_reward_profile=='dataset' else cfg.online_reward_profile
+    settings['reward_profile']=target_reward
+    matching_reward=target_reward==dataset_reward['reward_version'] and math.isclose(cfg.online_switch_penalty,dataset_reward['switch_penalty'])
+    history['dataset_reward']=dict(dataset_reward)
+    history['offline_replay_enabled']=matching_reward
+    history['validation_reward_matches_live']=matching_reward
+    if not matching_reward:print('Live reward differs from the offline dataset: learning uses live transitions only. Held-out action counts remain comparable; held-out TD still uses the old reward.',flush=True)
     layout = meta.get('camera_layout',[])
     if layout:settings['observation_schema']='cameras-timed' if meta['observation_schema']==GREEN_CAMERA_SCHEMA else 'cameras-v2' if meta['observation_schema']==TIMED_CAMERA_SCHEMA else 'cameras'
     else:settings['observation_schema']='practical' if meta['observation_schema']==GREEN_GROUP_SCHEMA else 'practical-v1'
@@ -646,15 +712,21 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
     target = copy.deepcopy(model).eval()
     optimizer = torch.optim.AdamW(model.parameters(),lr=cfg.online_lr)
     replay, replay_slot, episode_return = [], 0, 0.
+    history.update(steps=0,simulated_seconds=0.,hold_only_steps=0,choice_steps=0,exploration_steps=0,
+                   action_counts=[0]*model.act_dim,choice_action_counts=[0]*model.act_dim,
+                   greedy_choice_action_counts=[0]*model.act_dim,progress=[])
+    print(f'Live DDQN: {cfg.online_steps:,} environment steps; {cfg.online_duration:g} simulated seconds per episode; exploration {initial_epsilon:.0%} -> {cfg.online_epsilon_end:.0%}.',flush=True)
+    started=time.perf_counter()
     with TrafficLightEnv(cfg.live_map,cfg.live_nodes,cfg.live_signals,Path(cfg.output_dir)/'live-data',**settings) as env:
         log_path=Path(cfg.output_dir)/'live_episode_settings.jsonl'
         history['episode_log']=str(log_path)
+        progress_path=Path(cfg.output_dir)/'live_progress.jsonl';history['progress_log']=str(progress_path)
         def log_episode(event,episode):
             with log_path.open('a',encoding='utf-8') as stream:stream.write(json.dumps(dict(event=event,**episode))+'\n')
         def reset_episode():
             choice=sampler.next();obs,info=env.reset(**choice)
             episode=dict(index=len(history['episodes'])+1,**choice,directory=info['directory'],initial_spawn_rates=info['spawn_rates'],vehicle_speed_profiles=info['vehicle_speed_profiles'],
-                         steps=0,return_sum=0.,simulated_seconds=0.,completed=False)
+                         steps=0,return_sum=0.,simulated_seconds=0.,completed=False,removed_open_junction_vehicles=info['removed_open_junction_vehicles'])
             history['episodes'].append(episode);history['training_seeds'].append(choice['seed']);log_episode('started',episode)
             print(f"Live episode {episode['index']}: seed={choice['seed']}, max vehicles={choice['max_vehicles']}, spawn={choice['min_rate']}..{choice['max_rate']} vehicles/s/node, speed factor={choice['speed_factor']:.3f}")
             return obs,info
@@ -665,15 +737,20 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
             if info.get('group_order','free') != meta['group_order']:
                 raise ValueError("Live environment group order differs from the dataset")
             mask = np.asarray(info['action_mask'],dtype=bool) & hard_mask(obs,meta['min_green_s'],meta['group_order'],layout,model.group_count)
-            if rng.random() < max(.02,.15*(1-step/max(1,cfg.online_steps))):
-                action = int(rng.choice(np.flatnonzero(mask)))
-            else:
-                with torch.no_grad():
-                    scores = model(torch.as_tensor(obs.reshape(1,-1),device=cfg.device)).cpu().numpy()[0]
-                action = int(np.where(mask,scores,-np.inf).argmax())
+            epsilon=live_epsilon(cfg,step)
+            action,explored=select_live_action(model,obs,mask,cfg,rng,epsilon)
+            choice=bool(mask[:-1].any())
+            history['steps']+=1;history['choice_steps']+=int(choice);history['hold_only_steps']+=int(not choice)
+            history['action_counts'][action]+=1;history['exploration_steps']+=int(explored)
+            if choice:
+                history['choice_action_counts'][action]+=1
+                if not explored:history['greedy_choice_action_counts'][action]+=1
             nxt,_,terminated,truncated,ni = env.step(action)
+            history['simulated_seconds']+=ni['duration_s']
             episode_return += ni['reward']
             episode=history['episodes'][-1];episode['steps']+=1;episode['return_sum']=episode_return;episode['simulated_seconds']=ni['time']
+            episode['removed_open_junction_vehicles']=ni['removed_open_junction_vehicles']
+            episode['mean_stopped_s']=ni['mean_stopped_s'];episode['max_stopped_s']=ni['max_stopped_s'];episode['arrivals']=ni['arrivals']
             if ni['forced_switch']:
                 history['forced_rows'] += 1
             else:
@@ -686,9 +763,9 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
                     replay[replay_slot] = row
                 replay_slot = (replay_slot+1)%cfg.replay_capacity
             if replay:
-                on_size = min(len(replay),max(1,cfg.online_batch_size//2))
+                on_size = min(len(replay),max(1,cfg.online_batch_size//2)) if matching_reward else cfg.online_batch_size
                 rows = [replay[int(i)] for i in rng.integers(len(replay),size=on_size)]
-                rows += [split['train'][int(i)] for i in rng.integers(len(split['train']),size=cfg.online_batch_size-on_size)]
+                if matching_reward:rows += [split['train'][int(i)] for i in rng.integers(len(split['train']),size=cfg.online_batch_size-on_size)]
                 loss,_,_ = masked_loss(model,target,training_batch(rows,cfg.device,reward_scale),cfg,alpha=0)
                 if not torch.isfinite(loss):
                     raise ValueError("Nonfinite live training loss")
@@ -702,8 +779,31 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
             if terminated or truncated:
                 history['ep_returns'].append(episode_return);episode_return=0.
                 episode['completed']=True;log_episode('finished',episode)
-                if step+1<cfg.online_steps:obs,info=reset_episode()
+            if step==0 or (step+1)%cfg.online_progress_interval==0 or step+1==cfg.online_steps:
+                choices=history['choice_steps'];greedy=sum(history['greedy_choice_action_counts'])
+                progress=dict(steps=step+1,budget=cfg.online_steps,episodes=len(history['episodes']),
+                              completed_episodes=sum(e['completed'] for e in history['episodes']),
+                              simulated_seconds=history['simulated_seconds'],elapsed_seconds=time.perf_counter()-started,
+                              updates=len(history['ddqn_loss']),epsilon=epsilon,forced_rows=history['forced_rows'],
+                              episode_mean_stopped_s=ni['mean_stopped_s'],episode_max_stopped_s=ni['max_stopped_s'],episode_arrivals=ni['arrivals'],
+                              hold_only_steps=history['hold_only_steps'],choice_steps=choices,exploration_steps=history['exploration_steps'],
+                              choice_action_counts=list(history['choice_action_counts']),
+                              greedy_choice_action_counts=list(history['greedy_choice_action_counts']),
+                              voluntary_hold_fraction=history['choice_action_counts'][-1]/choices if choices else None,
+                              greedy_hold_fraction=history['greedy_choice_action_counts'][-1]/greedy if greedy else None)
+                history['progress'].append(progress)
+                with progress_path.open('a',encoding='utf-8') as stream:stream.write(json.dumps(progress)+'\n')
+                hold='n/a' if not choices else f"{progress['voluntary_hold_fraction']:.1%}"
+                print(f"Live DDQN {step+1:,}/{cfg.online_steps:,} | episodes {progress['completed_episodes']}/{progress['episodes']} complete | simulated {progress['simulated_seconds']:,.1f} s | updates {progress['updates']:,} | exploration {epsilon:.1%} | voluntary hold {hold} ({choices:,} eligible states)",flush=True)
+            if (terminated or truncated) and step+1<cfg.online_steps:obs,info=reset_episode()
         if history['episodes'] and not history['episodes'][-1]['completed']:log_episode('step_budget_reached',history['episodes'][-1])
+    profile=simulation_profile(dict(remove_stopped_open_junctions=cfg.online_remove_stopped_open_junctions,open_junction_timeout_s=cfg.online_open_junction_timeout_s))
+    meta.update(profile,simulation=profile)
+    actual=json.loads((Path(history['episodes'][-1]['directory'])/'metadata.json').read_text(encoding='utf-8-sig'))
+    for key in training_reward_profile(meta) or {}:meta.pop(key,None)
+    actual_profile=training_reward_profile(actual)
+    if actual_profile is not None:meta.update(actual_profile)
+    meta['reward_profile']=actual_profile;meta['switch_penalty']=cfg.online_switch_penalty
     history['validation_after_live']=validation_metrics(model,split['validation'],cfg,reward_scale)
     before,after=history['validation_before_live'],history['validation_after_live']
     if before and after:

@@ -23,6 +23,8 @@ struct PolicyReply {
     std::vector<SignalRegion> cameras;
     bool cameraTiming=false;
     bool greenHistory=false;
+    bool removeStoppedOpenJunctions=true;
+    double openJunctionTimeout=3;
 };
 class PolicyRuntime {
 public:

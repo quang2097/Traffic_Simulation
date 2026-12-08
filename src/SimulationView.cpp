@@ -75,7 +75,7 @@ SimulationView::SimulationView(const char* initialMap,SimulationEngine engine) :
     workspace_=engine_==SimulationEngine::Native?0:5;
     profiles_=vietnameseCityProfiles(); urbanTraffic_.enabled=false;
     routing_.rtsStyle=false;routing_.spreadAtSignals=false;routing_.refreshMovingRoutes=false;
-    trafficRecoverySettings_.enabled=false;stuckVehicleSettings_.enabled=false;stuckVehicleSettings_.junctionEnabled=false;flow_.sublanes=false;
+    trafficRecoverySettings_.enabled=false;stuckVehicleSettings_.enabled=false;flow_.sublanes=false;
     tugSettings_.enabled=false;
     turnNegotiation_.enabled=false;
     routing_.localInterval=.35; routing_.movingRefreshInterval=1.2;

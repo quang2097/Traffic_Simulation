@@ -42,12 +42,15 @@ class TrafficLightEnv:
         return result
 
     def reset(self, seed=42, **episode_settings):
-        allowed={'max_vehicles','duration','min_rate','max_rate','rate_change_min','rate_change_max','zero_probability'}|{'speed_factor','road_speed_limit'}|{f'speed_{field}_{kind}' for field in ('mean','std') for kind in range(5)}
+        allowed={'max_vehicles','duration','min_rate','max_rate','rate_change_min','rate_change_max','zero_probability'}|{'speed_factor','road_speed_limit','remove_stopped_open_junctions','open_junction_timeout_s'}|{f'speed_{field}_{kind}' for field in ('mean','std') for kind in range(5)}
         if isinstance(seed,bool) or not isinstance(seed,(int,np.integer)) or not 0 <= seed <= 2**32-1:raise ValueError('Seed must be an unsigned 32-bit integer')
         seed=int(seed)
         if set(episode_settings)-allowed:raise ValueError('Unknown episode setting: '+', '.join(sorted(set(episode_settings)-allowed)))
         for key,value in episode_settings.items():
+            if key=='remove_stopped_open_junctions' and isinstance(value,bool):episode_settings[key]=value=int(value)
             if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):raise ValueError('Invalid episode setting '+key)
+        if 'remove_stopped_open_junctions' in episode_settings and episode_settings['remove_stopped_open_junctions'] not in (0,1):raise ValueError('Open-junction deletion must be boolean or 0/1')
+        if 'open_junction_timeout_s' in episode_settings and not 1<=episode_settings['open_junction_timeout_s']<=3600:raise ValueError('Open-junction timeout must be 1-3600 seconds')
         if 'max_vehicles' in episode_settings and (type(episode_settings['max_vehicles']) is not int or not 1 <= episode_settings['max_vehicles'] <= 10000):
             raise ValueError('max_vehicles must be an integer in 1..10000')
         suffix=''.join(f' {key} {value}' for key,value in episode_settings.items())

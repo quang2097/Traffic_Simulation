@@ -14,10 +14,11 @@ def evaluate(policy, args, seed, baseline=False):
     settings = dict(duration=args.duration, tg=timing["tg"], tr=timing["tr"], yellow=timing["yellow"],
                     min_green=timing["min_green"], max_red=timing["max_red"],
                     camera_range=timing["camera_range"], decision_interval=timing["decision_interval"],
-                    short_limit=timing["short_limit"], moderate_limit=timing["moderate_limit"], switch_penalty=args.switch_penalty,
+                    short_limit=timing["short_limit"], moderate_limit=timing["moderate_limit"], switch_penalty=args.switch_penalty if args.switch_penalty is not None else policy.config.get('controller',{}).get('switch_penalty',.5),
                     group_order=timing.get('group_order','free'),max_vehicles=args.max_vehicles,
                     min_rate=args.min_rate,max_rate=args.max_rate,zero_probability=args.zero_probability,
-                    rate_change_min=args.rate_change_min,rate_change_max=args.rate_change_max)
+                    rate_change_min=args.rate_change_min,rate_change_max=args.rate_change_max,**policy.simulation_settings)
+    settings['reward_profile']=policy.config.get('reward_profile',{}).get('reward_version','legacy')
     if policy.camera_schema:settings['observation_schema']='cameras-timed' if policy.green_history else 'cameras-v2' if policy.camera_timing else 'cameras'
     if not policy.camera_schema:settings['observation_schema']='practical' if policy.green_history else 'practical-v1'
     if args.groups:
@@ -49,11 +50,13 @@ def evaluate(policy, args, seed, baseline=False):
             finished = terminated or truncated
     return dict(controller=name, seed=seed, simulation_seconds=info["time"],
                 completed=info["arrivals"], throughput_per_hour=info["arrivals"]*3600/info["time"],
+                removed_open_junction_vehicles=info['removed_open_junction_vehicles'],
                 camera_stopped_vehicle_seconds=info["observed_delay_s"],
                 mean_stopped_seconds=info["mean_stopped_s"], max_stopped_seconds=info["max_stopped_s"],
                 active=info["active_vehicles"], offered=info["requested_spawns"], inserted=info["inserted_spawns"],
                 physical_collisions=info["physical_collisions"],choice_rows=choice_rows,hold_only_rows=hold_only,
                 current_max_stop_s=info['current_max_stop_s'],max_wait_penalty_total=info['max_wait_penalty_total'],
+                current_mean_stop_s=info['current_mean_stop_s'],mean_wait_penalty_total=info['mean_wait_penalty_total'],
                 voluntary_holds=voluntary_holds,switch_requests=sum(counts[:-1]),action_counts=counts)
 
 
@@ -66,7 +69,7 @@ def main():
     parser.add_argument("--seeds", default="10001,10002,10003")
     parser.add_argument("--duration", type=float, default=600)
     parser.add_argument("--fixed-green", type=float, default=15)
-    parser.add_argument("--switch-penalty", type=float, default=.5)
+    parser.add_argument("--switch-penalty", type=float, default=None)
     parser.add_argument('--max-vehicles',type=int,default=500)
     parser.add_argument('--min-rate',type=float,default=.02)
     parser.add_argument('--max-rate',type=float,default=1.5)

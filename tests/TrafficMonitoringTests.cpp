@@ -83,6 +83,11 @@ void detectors() {
     need(near(fractional.trafficLightQueueStatus(fractionalId).lines[0].occupiedPercent,100*.25/1.005),"partial oldest sample must be clipped precisely");
 }
 void deletion() {
+    auto defaults=base();defaults.setStuckVehicleSettings(defaultRLStuckVehicleSettings());
+    need(defaults.stuckVehicleSettings().junctionEnabled && near(defaults.stuckVehicleSettings().junctionTimeoutSeconds,3),"RL cleanup defaults to enabled at 3 seconds");
+    add(defaults,{10,5},true);add(defaults,{10,15},false);
+    defaults.tick(2.99);need(defaults.entities().size()==2,"default cleanup must allow a full 3 seconds");
+    defaults.tick(.02);need(defaults.removedJunctionVehicles()==1 && defaults.entities().size()==1 && defaults.completed()==0,"default cleanup removes only stationary open-junction vehicles and never counts arrivals");
     auto s=base(); s.setStuckVehicleSettings({false,30,true,1});
     add(s,{10,5},true); add(s,{10,15},false);
     need(s.openJunctionVehicles()==1,"junction occupancy excludes lane vehicles");

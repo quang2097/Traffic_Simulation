@@ -10,7 +10,7 @@ import torch
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts'))
 from classification_notebook import (TrainConfig,TrafficQNetwork,decision_coverage,sampling_pools,
-    sample_training_indices,validation_metrics)
+    sample_training_indices,validation_metrics,live_epsilon,select_live_action)
 
 
 def row(choice,action=4,reward=0):
@@ -24,6 +24,27 @@ def row(choice,action=4,reward=0):
 class HoldBiasTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):torch.set_num_threads(1)
+
+    def test_live_exploration_of_legal_alternatives_to_hold(self):
+        cfg=TrainConfig(device='cpu',online_steps=60000)
+        self.assertEqual(live_epsilon(cfg,0),.5)
+        self.assertAlmostEqual(live_epsilon(cfg,48000),.05)
+        self.assertAlmostEqual(live_epsilon(cfg,59999),.05)
+        for name,value in (('online_epsilon_start',1.1),('online_epsilon_end',.6),('online_epsilon_end',False),('online_epsilon_decay_fraction',0),('online_progress_interval',0)):
+            broken=copy.deepcopy(cfg);setattr(broken,name,value)
+            with self.assertRaises(ValueError):live_epsilon(broken,0)
+        model=TrafficQNetwork(4,(8,),1)
+        with torch.no_grad():
+            for p in model.parameters():p.zero_()
+            model.adv_head.bias[-1]=10
+        sample=row(True);obs=np.asarray(sample['observation'],dtype=np.float32);mask=np.asarray(sample['action_mask'],dtype=bool)
+        rng=np.random.default_rng(42)
+        self.assertEqual(select_live_action(model,obs,mask,cfg,rng,0),(4,False))
+        choices=[select_live_action(model,obs,mask,cfg,rng,1) for _ in range(200)]
+        self.assertEqual({action for action,_ in choices},{1,4})
+        self.assertTrue(all(explored for _,explored in choices))
+        locked=np.asarray(row(False)['action_mask'],dtype=bool)
+        self.assertEqual(select_live_action(model,obs,locked,cfg,rng,1),(4,False))
 
     def test_reproducible_sampling_keeps_real_transitions(self):
         rows=[row(False) for _ in range(950)]+[row(True,1) for _ in range(50)]

@@ -3,6 +3,7 @@
 #include "traffic/TrainingEpisodes.hpp"
 #include <fstream>
 #include <map>
+#include <optional>
 #include <random>
 #include <set>
 
@@ -25,11 +26,13 @@ struct QueueChange {std::uint64_t light=0;int group=0,previous=0,current=0;doubl
 struct TrainingSnapshot {
     double time=0,totalWait=0,observedDelay=0;
     double currentMaxStop=0,maxWaitPenalty=0;
+    double currentMeanStop=0,meanWaitPenalty=0,maxStopPenalty=0;
     std::vector<double> totalWaitByGroup=std::vector<double>(2),observedDelayByGroup=std::vector<double>(2);
     std::vector<QueueFeatures> groups=std::vector<QueueFeatures>(2);
     std::map<std::uint64_t,QueueFeatures> lights;
     std::vector<int> actionMask;
     std::uint64_t switches=0;
+    std::uint64_t removedOpenJunctionVehicles=0;
     bool decisionReady=false;
 };
 const char* queueCategoryName(int category);
@@ -42,11 +45,14 @@ std::vector<double> classificationFeatures(const TrainingSnapshot& snapshot,bool
 std::vector<double> cameraClassificationFeatures(const TrainingSnapshot& snapshot,const std::vector<SignalRegion>& cameras,bool timing=false,bool greenHistory=false);
 constexpr double maxWaitThresholdSeconds=60.,maxWaitPenaltyWeight=1.;
 double maxWaitPenaltyRate(double currentMaxStop);
+constexpr double adaptiveWaitScaleSeconds=10.;
+enum class RewardProfile { Legacy, MaxWaitV1, MeanMaxWaitV2 };
+inline const char* rewardProfileName(RewardProfile profile){return profile==RewardProfile::MeanMaxWaitV2?"mean_max_wait_v2":profile==RewardProfile::MaxWaitV1?"max_wait_v1":"legacy";}
 std::array<VehicleProfile,vehicleKindCount> trainingSpeedProfiles(const std::array<VehicleProfile,vehicleKindCount>& base,double factor);
 void configureTrainingCameras(std::vector<TrafficLight>& lights,std::vector<SignalRegion>& regions,const QueueConfig& queue,bool classification=true);
 struct TrainingOptions {
     bool practical=false; // Explicit legacy API compatibility; app/runner default to practical.
-    double tg=5,minGreen=5,decisionInterval=1,switchPenalty=.5;
+    double tg=5,minGreen=5,decisionInterval=1,switchPenalty=0;
     std::string sessionId;
     GroupOrder groupOrder=GroupOrder::Free;
     std::vector<SignalRegion> cameras; // Schema 6/7: stable signal-ID order; optional class ages.
@@ -55,6 +61,8 @@ struct TrainingOptions {
     std::uint32_t episodeBaseSeed=42;
     bool cameraTiming=false; // Schema 7 adds one queue-state age per camera.
     bool greenHistory=false; // Schema 8: green history + built-in excessive-wait reward.
+    std::optional<StuckVehicleSettings> vehicleRemoval;
+    RewardProfile rewardProfile=RewardProfile::MeanMaxWaitV2;
 };
 class SignalWaitTracker {
 public:
@@ -87,6 +95,7 @@ private:
     std::vector<GreenClock> greenClocks_;
     std::vector<std::pair<std::uint64_t,int>> groupLayout_;
     double clockOrigin_=0,maxWaitPenalty_=0,previousMaxStop_=0;
+    double meanWaitPenalty_=0,maxStopPenalty_=0,previousMeanStop_=0;
 };
 // Hold a green indefinitely until requested otherwise or a red deadline wins.
 // maxRed=0 disables automatic deadline switching. Otherwise a forced switch finishes yellow, then holds all red

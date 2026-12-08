@@ -26,6 +26,7 @@ PolicyReply parse(const std::string& line){
                 std::string marker;while(fields>>marker){
                     if(marker=="RESTORE"){if(!(fields>>result.timingMask) || result.timingMask<0 || result.timingMask>511)return {PolicyReply::Error,"Invalid partial policy metadata",{}};}
                     else if(marker=="ORDER"){std::string order;if(!(fields>>order) || (order!="free" && order!="fixed"))return {PolicyReply::Error,"Invalid policy group order",{}};result.groupOrder=order=="fixed"?GroupOrder::Fixed:GroupOrder::Free;}
+                    else if(marker=="CLEANUP"){int enabled;if(!(fields>>enabled>>result.openJunctionTimeout) || (enabled!=0 && enabled!=1) || !std::isfinite(result.openJunctionTimeout) || result.openJunctionTimeout<1 || result.openJunctionTimeout>3600)return {PolicyReply::Error,"Invalid open-junction cleanup profile",{}};result.removeStoppedOpenJunctions=enabled==1;}
                     else if(marker=="CAMERAS"){int count;if(!(fields>>count) || count<1 || count>1024)return {PolicyReply::Error,"Invalid camera count",{}};std::uint64_t previous=0;for(int i=0;i<count;++i){SignalRegion camera;if(!(fields>>camera.lightId>>camera.group) || camera.lightId<=previous || camera.group<0 || camera.group>=result.groups)return {PolicyReply::Error,"Invalid camera mapping",{}};previous=camera.lightId;result.cameras.push_back(camera);}}
                     else return {PolicyReply::Error,"Unknown policy metadata",{}};
                 }

@@ -51,7 +51,7 @@ void configureTrainingCameras(std::vector<TrafficLight>& lights,std::vector<Sign
     for(auto& region:regions)region.depth=queue.horizon;
 }
 double maxWaitPenaltyRate(double wait){const double excess=std::max(0.,wait-maxWaitThresholdSeconds)/maxWaitThresholdSeconds;return maxWaitPenaltyWeight*excess*excess;}
-void SignalWaitTracker::reset(){greenClocks_.clear();groupLayout_.clear();clockOrigin_=maxWaitPenalty_=previousMaxStop_=0;pending_.clear();clocks_.clear();queueClocks_.clear();queueChanges_.clear();completed_.clear();visible_.clear();entries_.clear();groupVisible_.clear();groupEntries_.clear();observedDelayByGroup_.clear();snapshot_={};previousTime_=totalWait_=0;initialized_=false;waitByGroup_.assign(2,0);nextEpisode_=1;}
+void SignalWaitTracker::reset(){greenClocks_.clear();groupLayout_.clear();clockOrigin_=maxWaitPenalty_=previousMaxStop_=meanWaitPenalty_=maxStopPenalty_=previousMeanStop_=0;pending_.clear();clocks_.clear();queueClocks_.clear();queueChanges_.clear();completed_.clear();visible_.clear();entries_.clear();groupVisible_.clear();groupEntries_.clear();observedDelayByGroup_.clear();snapshot_={};previousTime_=totalWait_=0;initialized_=false;waitByGroup_.assign(2,0);nextEpisode_=1;}
 std::vector<WaitEpisode> SignalWaitTracker::takeCompleted(){auto result=std::move(completed_);completed_.clear();return result;}
 std::vector<QueueChange> SignalWaitTracker::takeQueueChanges(){auto result=std::move(queueChanges_);queueChanges_.clear();return result;}
 void SignalWaitTracker::finish(double now,const std::string& outcome){for(auto& [id,pending]:pending_){pending.episode.end=now;pending.episode.outcome=outcome;completed_.push_back(pending.episode);}pending_.clear();}
@@ -135,13 +135,17 @@ void SignalWaitTracker::update(const std::vector<TrafficLight>& lights,const std
         clock.phase=q.phase;q.lastGreenAt=clock.last;q.sinceGreen=std::max(0.,now-(clock.last<0?clockOrigin_:clock.last));
     }
     for(const auto& region:regions){auto found=snapshot_.lights.find(region.lightId);if(found!=snapshot_.lights.end() && region.group>=0 && region.group<groupCount){const auto& q=snapshot_.groups[region.group];found->second.sinceGreen=q.sinceGreen;found->second.lastGreenAt=q.lastGreenAt;}}
-    for(const auto& vehicle:vehicles)snapshot_.currentMaxStop=std::max(snapshot_.currentMaxStop,vehicle.signalStopSeconds);
+    for(const auto& vehicle:vehicles){snapshot_.currentMaxStop=std::max(snapshot_.currentMaxStop,vehicle.signalStopSeconds);snapshot_.currentMeanStop+=vehicle.signalStopSeconds;}
+    if(!vehicles.empty())snapshot_.currentMeanStop/=vehicles.size();
     const double maximum=snapshot_.currentMaxStop;
     if(dt>0 && maximum>previousMaxStop_ && std::abs(maximum-previousMaxStop_-dt)<1e-6*dt+1e-10){
         auto integral=[](double wait){const double excess=std::max(0.,wait-maxWaitThresholdSeconds);return maxWaitPenaltyWeight*excess*excess*excess/(3*maxWaitThresholdSeconds*maxWaitThresholdSeconds);};
         maxWaitPenalty_+=integral(maximum)-integral(previousMaxStop_);
     }else maxWaitPenalty_+=dt*(maxWaitPenaltyRate(previousMaxStop_)+maxWaitPenaltyRate(maximum))*.5;
-    previousMaxStop_=maximum;snapshot_.maxWaitPenalty=maxWaitPenalty_;
+    meanWaitPenalty_+=dt*(previousMeanStop_+snapshot_.currentMeanStop)/(2*adaptiveWaitScaleSeconds);
+    maxStopPenalty_+=dt*(previousMaxStop_*previousMaxStop_+previousMaxStop_*maximum+maximum*maximum)/(3*adaptiveWaitScaleSeconds*adaptiveWaitScaleSeconds);
+    previousMeanStop_=snapshot_.currentMeanStop;previousMaxStop_=maximum;snapshot_.maxWaitPenalty=maxWaitPenalty_;
+    snapshot_.meanWaitPenalty=meanWaitPenalty_;snapshot_.maxStopPenalty=maxStopPenalty_;
     snapshot_.observedDelayByGroup=observedDelayByGroup_;snapshot_.totalWait=totalWait_;snapshot_.totalWaitByGroup=waitByGroup_;
 }
 void HoldSignalController::begin(std::vector<TrafficLight>& lights,const std::vector<SignalRegion>& regions,double now,double maxRed,double tr,double yellow,double minGreen,double tg,GroupOrder order){
@@ -203,6 +207,7 @@ void RandomDemand::update(double now){if(!std::isfinite(now) || now<0)throw std:
 bool RandomDemand::due(int node,double now){if(!active_)return false;update(now);auto source=std::find_if(sources_.begin(),sources_.end(),[&](auto& s){return s.node==node;});if(source==sources_.end() || !source->pendingArrivals)return false;--source->pendingArrivals;return true;}
 std::vector<DemandEvent> RandomDemand::takeEvents(){auto result=std::move(events_);events_.clear();return result;}
 void TrainingRecorder::open(const std::string& directory,std::uint32_t seed,const QueueConfig& queue,const DemandConfig& demand,double maxRed,double tr,double yellow,double clearance,int groupCount,const TrainingOptions& options){
+    if(options.practical && options.greenHistory && options.rewardProfile==RewardProfile::Legacy)throw std::invalid_argument("Green-history recordings need max_wait_v1 or mean_max_wait_v2 rewards");
     if(!std::isfinite(maxRed) || maxRed<0 || maxRed>3600 || (maxRed>0 && maxRed<tr+options.minGreen))throw std::invalid_argument("Invalid maximum-red setting");maxRedEnabled_=maxRed>0;
     if(!std::isfinite(options.tg) || options.tg<0 || options.tg>120 || !std::isfinite(options.switchPenalty) || options.switchPenalty<0 || !std::isfinite(options.decisionInterval) || options.decisionInterval<=0)throw std::invalid_argument("Invalid training timing or switching penalty");options_=options;
     if(options.practical){std::vector<TrafficLight> lights;std::vector<SignalRegion> regions;configureTrainingCameras(lights,regions,queue);}
@@ -219,11 +224,13 @@ void TrainingRecorder::open(const std::string& directory,std::uint32_t seed,cons
         if(!std::isfinite(options_.episode.speedFactor) || options_.episode.speedFactor<.1 || options_.episode.speedFactor>5 || options_.episode.maximumVehicles<1 || options_.episode.maximumVehicles>10000 || !options_.episode.index || options_.episode.seed!=seed ||
            (options_.episodes.randomizeVehicleLimit && (options_.episode.maximumVehicles<options_.episodes.minimumVehicles || options_.episode.maximumVehicles>options_.episodes.maximumVehicles)))throw std::invalid_argument("Training episode metadata does not match its chosen seed/vehicle limit");
     }
+    if(options_.vehicleRemoval && (!std::isfinite(options_.vehicleRemoval->junctionTimeoutSeconds) || options_.vehicleRemoval->junctionTimeoutSeconds<1 || options_.vehicleRemoval->junctionTimeoutSeconds>3600))throw std::invalid_argument("Open-junction timeout must be 1-3600 seconds");
     close();auto path=std::filesystem::u8path(directory);if(std::filesystem::exists(path) && !std::filesystem::is_empty(path))throw std::invalid_argument("Training directory must be new or empty; existing data will not be overwritten");std::filesystem::create_directories(path);directory_=directory;seed_=seed;sessionId_=options.sessionId.empty()?path.filename().u8string():options.sessionId;if(sessionId_.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")!=std::string::npos)throw std::invalid_argument("Invalid training session ID");
     auto file=[&](std::ofstream& stream,const char* name){stream.exceptions(std::ios::badbit|std::ios::failbit);stream.open(path/name);stream<<std::setprecision(17);};
     file(groups_,"groups.csv");file(lights_,"lights.csv");file(waits_,"wait_episodes.csv");file(rates_,"spawn_rates.csv");file(spawns_,"spawn_attempts.csv");file(transitions_,"transitions.jsonl");file(queueChanges_,"camera_queue_changes.csv");queueChanges_<<"time_s,signal_id,group,previous_queue_code,queue_code,previous_duration_s\n";
     const char* header="time_s,id,queue_code,queue_label,visible_queue_m,queued_vehicles,camera_limit,phase,phase_age_s,red_age_s,tr_remaining_s,wait_count,wait_min_s,wait_max_s,wait_median_s,wait_mean_s,density,tg_remaining_s,visible_vehicles,approach_flow_rate,queue_age_s,queue_changed_at_s,time_since_green_s,last_green_at_s\n";groups_<<header;lights_<<header;waits_<<"episode,vehicle_id,signal_id,group,first_stop_s,end_s,cumulative_wait_s,stop_bursts,outcome\n";rates_<<"time_s,node_id,vehicles_per_s\n";spawns_<<"time_s,node_id,rate,inserted\n";
     std::ofstream meta(path/"metadata.json");meta<<std::setprecision(17)<<"{\"schema\":"<<(options_.practical && options_.greenHistory?8:!options_.cameras.empty()?(options_.cameraTiming?7:6):options_.practical?5:groupCount_==2?2:3)<<",\"group_count\":"<<groupCount_<<",\"group_order\":\""<<groupOrderName(options_.groupOrder)<<"\",\"seed\":"<<seed<<",\"camera_range_m\":"<<queue.horizon<<",\"short_limit_m\":"<<queue.shortLimit<<",\"moderate_limit_m\":"<<queue.moderateLimit<<",\"stopped_speed_m_s\":"<<queue.stoppedSpeed<<",\"max_red_enabled\":"<<(maxRedEnabled_?"true":"false")<<",\"max_red_s\":"<<maxRed<<",\"Tr_s\":"<<tr<<",\"Tg_s\":"<<options_.tg<<",\"min_green_s\":"<<options_.minGreen<<",\"decision_interval_s\":"<<options_.decisionInterval<<",\"switch_penalty\":"<<options_.switchPenalty<<",\"yellow_s\":"<<yellow<<",\"extra_clearance_s\":"<<clearance<<",\"rate_min\":"<<demand.minimum<<",\"rate_max\":"<<demand.maximum<<",\"rate_change_min_s\":"<<demand.changeMin<<",\"rate_change_max_s\":"<<demand.changeMax<<",\"zero_rate_probability\":"<<demand.zeroProbability;
+    if(options_.vehicleRemoval)meta<<",\"remove_stopped_open_junctions\":"<<(options_.vehicleRemoval->junctionEnabled?"true":"false")<<",\"open_junction_timeout_s\":"<<options_.vehicleRemoval->junctionTimeoutSeconds;
     meta<<",\"speed_sampling\":\"clamped_gaussian\",\"speed_units\":\"m/s\"";
     if(options_.episode.maximumVehicles)meta<<",\"max_vehicles\":"<<options_.episode.maximumVehicles<<",\"episode_index\":"<<options_.episode.index<<",\"episode_base_seed\":"<<options_.episodeBaseSeed
         <<",\"episode_reset_interval_s\":"<<(options_.episodes.automaticReset?options_.episodes.duration:0.)<<",\"randomize_max_vehicles\":"<<(options_.episodes.randomizeVehicleLimit?"true":"false")
@@ -239,7 +246,9 @@ void TrainingRecorder::open(const std::string& directory,std::uint32_t seed,cons
     else if(options_.practical && options_.greenHistory)meta<<",\"voluntary_action_rule\":\"red_and_nonempty_queue\",\"observation_schema\":\"traffic_queue_class_v2\",\"features_per_group\":6,\"feature_names\":[\"queue_code\",\"phase\",\"phase_age_s\",\"tr_remaining_s\",\"tg_remaining_s\",\"time_since_green_s\"]";
     else if(options_.practical)meta<<",\"voluntary_action_rule\":\"red_and_nonempty_queue\",\"observation_schema\":\"traffic_queue_class_v1\",\"features_per_group\":5,\"feature_names\":[\"queue_code\",\"phase\",\"phase_age_s\",\"tr_remaining_s\",\"tg_remaining_s\"]";
     else meta<<",\"observation_schema\":\"traffic_v2\",\"features_per_group\":14,\"feature_names\":[\"queue_code\",\"visible_queue_m\",\"queued_vehicles\",\"camera_limit\",\"phase\",\"phase_age_s\",\"red_age_s\",\"tr_remaining_s\",\"wait_count\",\"wait_min_s\",\"wait_max_s\",\"wait_median_s\",\"wait_mean_s\",\"density\"]";
-    if(options_.practical && options_.greenHistory)meta<<",\"fairness_features\":true,\"green_history_rule\":\"since_last_green_start\",\"reward_version\":\"max_wait_v1\",\"max_wait_threshold_s\":"<<maxWaitThresholdSeconds<<",\"max_wait_penalty_weight\":"<<maxWaitPenaltyWeight<<",\"max_wait_penalty_curve\":\"squared_excess\"";
+    if(options_.practical && options_.greenHistory)meta<<",\"fairness_features\":true,\"green_history_rule\":\"since_last_green_start\"";
+    if(options_.practical && options_.rewardProfile==RewardProfile::MeanMaxWaitV2)meta<<",\"reward_version\":\"mean_max_wait_v2\",\"max_wait_threshold_s\":0,\"max_wait_penalty_weight\":1,\"max_wait_penalty_curve\":\"squared_wait\",\"max_wait_scale_s\":"<<adaptiveWaitScaleSeconds<<",\"mean_wait_scale_s\":"<<adaptiveWaitScaleSeconds<<",\"mean_wait_penalty_weight\":1,\"mean_wait_population\":\"active_vehicles_since_last_signal\"";
+    else if(options_.practical && options_.greenHistory && options_.rewardProfile==RewardProfile::MaxWaitV1)meta<<",\"reward_version\":\"max_wait_v1\",\"max_wait_threshold_s\":"<<maxWaitThresholdSeconds<<",\"max_wait_penalty_weight\":"<<maxWaitPenaltyWeight<<",\"max_wait_penalty_curve\":\"squared_excess\"";
     meta<<",\"session_id\":\""<<sessionId_<<"\",\"queue_codes\":{\"0\":\"none\",\"1\":\"short\",\"2\":\"moderate\",\"3\":\"long\"},\"hold_action\":"<<groupCount_<<",\"action_codes\":{";for(int g=0;g<groupCount_;++g){if(g)meta<<',';meta<<'"'<<g<<"\":\"request_group_"<<g+1<<'"';}meta<<",\""<<groupCount_<<"\":\"hold\"},\"action_rule\":\"group index requests green; group_count holds\",\"flow_window_s\":15,\"mandatory_timer_order\":[\"Tg\",\"yellow\",\"Tr\"],\"locked_action_rule\":\"hold_only\",\"reward\":\""<<(options_.practical?(options_.greenHistory?"negative camera stopped-vehicle seconds minus integrated excessive current stop penalty minus actual switch penalty":"negative camera stopped-vehicle seconds minus actual switch penalty"):"negative incremental signal wait seconds")<<"\"}\n";
 }
 void TrainingRecorder::sample(const TrainingSnapshot& snapshot){if(!active())return;for(std::size_t group=0;group<snapshot.groups.size();++group)row(groups_,snapshot.time,group,snapshot.groups[group]);for(const auto& [id,q]:snapshot.lights)row(lights_,snapshot.time,id,q);}
@@ -247,12 +256,18 @@ void TrainingRecorder::waits(const std::vector<WaitEpisode>& episodes){if(active
 void TrainingRecorder::queueChanges(const std::vector<QueueChange>& events){if(active())for(const auto& e:events)queueChanges_<<e.time<<','<<e.light<<','<<e.group<<','<<e.previous<<','<<e.current<<','<<e.previousDuration<<'\n';}
 void TrainingRecorder::demand(const std::vector<DemandEvent>& events){if(active())for(auto e:events)rates_<<e.time<<','<<e.node<<','<<e.rate<<'\n';}
 void TrainingRecorder::spawn(double now,int node,double rate,bool inserted){if(active())spawns_<<now<<','<<node<<','<<rate<<','<<inserted<<'\n';}
-double TrainingRecorder::reward(const TrainingSnapshot& state,const TrainingSnapshot& next) const {return options_.practical?-(next.observedDelay-state.observedDelay)-(options_.greenHistory?next.maxWaitPenalty-state.maxWaitPenalty:0)-options_.switchPenalty*(next.switches-state.switches):-(next.totalWait-state.totalWait);}
+namespace {
+double waitCost(const TrainingOptions& options,const TrainingSnapshot& state,const TrainingSnapshot& next){
+    if(options.rewardProfile==RewardProfile::MeanMaxWaitV2)return next.meanWaitPenalty-state.meanWaitPenalty+next.maxStopPenalty-state.maxStopPenalty;
+    return options.greenHistory && options.rewardProfile==RewardProfile::MaxWaitV1?next.maxWaitPenalty-state.maxWaitPenalty:0.;
+}
+}
+double TrainingRecorder::reward(const TrainingSnapshot& state,const TrainingSnapshot& next) const {return options_.practical?-(next.observedDelay-state.observedDelay)-waitCost(options_,state,next)-options_.switchPenalty*(next.switches-state.switches):-(next.totalWait-state.totalWait);}
 std::vector<double> TrainingRecorder::rewards(const TrainingSnapshot& state,const TrainingSnapshot& next) const {
     std::vector<double> result(state.groups.size());int active=0;for(const auto& q:state.groups)active+=q.phase>=0;
     for(std::size_t g=0;g<result.size();++g){
         result[g]=options_.practical?-(next.observedDelayByGroup.at(g)-state.observedDelayByGroup.at(g)):-(next.totalWaitByGroup.at(g)-state.totalWaitByGroup.at(g));
-        if(options_.practical && options_.greenHistory && (state.groups[g].phase>=0 || active==0))result[g]-=(next.maxWaitPenalty-state.maxWaitPenalty)/(active?active:result.size());
+        if(options_.practical && (state.groups[g].phase>=0 || active==0))result[g]-=waitCost(options_,state,next)/(active?active:result.size());
         if(options_.practical && (state.groups[g].phase>=0 || active==0))result[g]-=options_.switchPenalty*(next.switches-state.switches)/(active?active:result.size());
     }return result;
 }
@@ -277,8 +292,13 @@ void TrainingRecorder::transition(const TrainingSnapshot& state,int requested,co
     if(options_.practical && options_.greenHistory){
         auto clocks=[&](const char* key,const TrainingSnapshot& snapshot,bool timestamp){transitions_<<",\""<<key<<"\":[";for(std::size_t g=0;g<snapshot.groups.size();++g){if(g)transitions_<<',';transitions_<<(timestamp?snapshot.groups[g].lastGreenAt:snapshot.groups[g].sinceGreen);}transitions_<<']';};
         clocks("time_since_green_s",state,false);clocks("next_time_since_green_s",next,false);clocks("last_green_at_s",state,true);clocks("next_last_green_at_s",next,true);
-        transitions_<<",\"current_max_stop_s\":"<<state.currentMaxStop<<",\"next_current_max_stop_s\":"<<next.currentMaxStop<<",\"max_wait_penalty_delta\":"<<next.maxWaitPenalty-state.maxWaitPenalty<<",\"reward_components\":{\"stopped_vehicle_seconds\":"<<next.observedDelay-state.observedDelay<<",\"max_wait_penalty\":"<<next.maxWaitPenalty-state.maxWaitPenalty<<",\"switch_penalty\":"<<options_.switchPenalty*(next.switches-state.switches)<<'}';
+        transitions_<<",\"current_max_stop_s\":"<<state.currentMaxStop<<",\"next_current_max_stop_s\":"<<next.currentMaxStop<<",\"max_wait_penalty_delta\":"<<(options_.rewardProfile==RewardProfile::MeanMaxWaitV2?next.maxStopPenalty-state.maxStopPenalty:next.maxWaitPenalty-state.maxWaitPenalty)<<",\"reward_components\":{\"stopped_vehicle_seconds\":"<<next.observedDelay-state.observedDelay<<",\"max_wait_penalty\":"<<(options_.rewardProfile==RewardProfile::MeanMaxWaitV2?next.maxStopPenalty-state.maxStopPenalty:next.maxWaitPenalty-state.maxWaitPenalty)<<",\"switch_penalty\":"<<options_.switchPenalty*(next.switches-state.switches)<<'}';
     }
+    if(options_.practical && options_.rewardProfile==RewardProfile::MeanMaxWaitV2){
+        transitions_<<",\"reward_version\":\"mean_max_wait_v2\",\"current_mean_stop_s\":"<<state.currentMeanStop<<",\"next_current_mean_stop_s\":"<<next.currentMeanStop<<",\"mean_wait_penalty_delta\":"<<next.meanWaitPenalty-state.meanWaitPenalty<<",\"adaptive_max_wait_penalty_delta\":"<<next.maxStopPenalty-state.maxStopPenalty;
+        transitions_<<",\"delay_reward_components\":{\"stopped_vehicle_seconds\":"<<next.observedDelay-state.observedDelay<<",\"mean_wait_penalty\":"<<next.meanWaitPenalty-state.meanWaitPenalty<<",\"max_wait_penalty\":"<<next.maxStopPenalty-state.maxStopPenalty<<",\"switch_penalty\":"<<options_.switchPenalty*(next.switches-state.switches)<<'}';
+    }
+    transitions_<<",\"removed_open_junction_vehicles\":"<<state.removedOpenJunctionVehicles<<",\"next_removed_open_junction_vehicles\":"<<next.removedOpenJunctionVehicles;
     if(options_.episode.maximumVehicles)transitions_<<",\"max_vehicles\":"<<options_.episode.maximumVehicles<<",\"episode_index\":"<<options_.episode.index<<",\"speed_factor\":"<<options_.episode.speedFactor;
     transitions_<<",\"action\":"<<(requested<0?count:requested)<<",\"agent_actions\":[";for(int g=0;g<count;++g){if(g)transitions_<<',';transitions_<<agentActions[g];}
     auto groupRewards=rewards(state,next);transitions_<<"],\"reward\":"<<reward(state,next)<<",\"rewards\":[";for(int g=0;g<count;++g){if(g)transitions_<<',';transitions_<<groupRewards[g];}

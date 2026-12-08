@@ -112,7 +112,7 @@ private:
     bool trainingBatchActive_=false,trainingRestarting_=false;
     QueueConfig queueConfig_{15,35,50,.05,false};
     DemandConfig demandConfig_;
-    double trainingMaxRed_=60,trainingTr_=8,trainingYellow_=3,trainingMinGreen_=5,trainingTg_=5,trainingSwitchPenalty_=.5,trainingDecisionInterval_=1,trainingNextDecision_=0,trainingNextSample_=0;
+    double trainingMaxRed_=60,trainingTr_=8,trainingYellow_=3,trainingMinGreen_=5,trainingTg_=5,trainingSwitchPenalty_=0,trainingDecisionInterval_=1,trainingNextDecision_=0,trainingNextSample_=0;
     bool trainingPractical_=true,trainingMaxRedEnabled_=true,trainingSeparateCameras_=true;
     GroupOrder trainingGroupOrder_=GroupOrder::Free;
     double trainingMaxRedSeconds() const {return trainingMaxRedEnabled_?trainingMaxRed_:0.;}
@@ -196,7 +196,7 @@ private:
     std::unique_ptr<SumoBackend> sumo_;
     RoutingSettings routing_;
     TrafficFlowSettings flow_{true,true,.4,.15};
-    StuckVehicleSettings stuckVehicleSettings_{true,30,true,60};
+    StuckVehicleSettings stuckVehicleSettings_=defaultRLStuckVehicleSettings();
     GridlockEscapeSettings gridlockEscape_{false,15,3,1.5};
     double sectionBegin_=10,sectionEnd_=30,openingBegin_=40,openingEnd_=55;
     int sectionDirection_=0,sectionLane_=0;

@@ -8,6 +8,22 @@ import json
 from pathlib import Path
 
 
+def training_reward_profile(meta):
+    """Validate the objective separately from the neural observation contract."""
+    version=meta.get('reward_version')
+    if version is None:return None
+    if version=='max_wait_v1':
+        expected=dict(reward_version=version,max_wait_threshold_s=60.,max_wait_penalty_weight=1.,max_wait_penalty_curve='squared_excess')
+    elif version=='mean_max_wait_v2':
+        expected=dict(reward_version=version,max_wait_threshold_s=0.,max_wait_penalty_weight=1.,max_wait_penalty_curve='squared_wait',
+                      max_wait_scale_s=10.,mean_wait_scale_s=10.,mean_wait_penalty_weight=1.,mean_wait_population='active_vehicles_since_last_signal')
+    else:raise ValueError('Unsupported training reward profile')
+    if 'green_history_rule' in meta:expected['green_history_rule']='since_last_green_start'
+    if any(meta.get(k)!=v or (isinstance(v,(int,float)) and isinstance(meta.get(k),bool)) for k,v in expected.items()):
+        raise ValueError('Missing or incompatible training reward profile')
+    return {k:meta[k] for k in expected}
+
+
 def export_notebook_weights(model, metadata, output, observations):
     import numpy as np
     import torch
@@ -89,10 +105,20 @@ def export_notebook_weights(model, metadata, output, observations):
                       observation_input="observation", output="q_values", controller={key: meta[value] for key, value in keys.items()})
         config["controller"]["max_red_enabled"] = enabled
         config["controller"]["group_order"] = order
-        if green_history:
-            fields=('reward_version','max_wait_threshold_s','max_wait_penalty_weight','max_wait_penalty_curve','green_history_rule')
-            if any(k not in meta for k in fields):raise ValueError('Missing maximum-wait reward/green-history metadata')
-            config['reward_profile']={k:meta[k] for k in fields}
+        config["controller"]["switch_penalty"] = meta.get('switch_penalty',.5)
+        simulation=meta.get('simulation')
+        cleanup_keys=('remove_stopped_open_junctions','open_junction_timeout_s')
+        if simulation is None and any(k in meta for k in cleanup_keys):simulation={k:meta.get(k) for k in cleanup_keys}
+        if simulation is not None:
+            if not isinstance(simulation,dict) or type(simulation.get(cleanup_keys[0])) is not bool:
+                raise ValueError('Open-junction deletion must be boolean')
+            timeout=simulation.get(cleanup_keys[1])
+            if isinstance(timeout,bool) or not isinstance(timeout,(int,float)) or not np.isfinite(timeout) or not 1<=timeout<=3600:
+                raise ValueError('Open-junction timeout must be 1-3600 seconds')
+            config['simulation']={k:simulation[k] for k in cleanup_keys}
+        profile=training_reward_profile(meta)
+        if green_history and (profile is None or meta.get('green_history_rule')!='since_last_green_start'):raise ValueError('Missing maximum-wait reward/green-history metadata')
+        if profile is not None:config['reward_profile']=profile
         if separate:
             config.update(camera_layout=layout,camera_count=len(layout),observation_size=width)
         limits = dict(tg=(0,120), min_green=(0,120), tr=(.1,120), yellow=(.1,30),

@@ -1,0 +1,23 @@
+# Open-junction cleanup
+
+Dataset generation and live DDQN use **Delete stopped in open junctions** enabled with a **3-second stationary timeout** by default. In the local notebook's configuration cell, use `ONLINE_REMOVE_STOPPED_OPEN_JUNCTIONS` and `ONLINE_OPEN_JUNCTION_TIMEOUT_S` to change live training. The command-line equivalents are `--online-remove-stopped-open-junctions` / `--no-online-remove-stopped-open-junctions` and `--online-open-junction-timeout-s`.
+
+The recorder writes `remove_stopped_open_junctions` and `open_junction_timeout_s` in each session's metadata and environment snapshot. The trainer keeps datasets with different cleanup settings separate. Older datasets without these fields remain readable with an unspecified cleanup profile. Both notebooks embed a known profile in exported weights; after live fine-tuning, the export uses the live profile. The Colab notebook keeps its offline workflow and has no live simulator controls.
+
+Policy loading and evaluation use the weight's profile, or enabled / 3 seconds for older weights. Saved simulation configurations preserve explicit overrides. `removed_open_junction_vehicles` is reported separately in live episode logs and evaluation results; completed trips and throughput exclude these deletions. This setting does not add a neural-network input.
+
+# Longer live DDQN training
+
+The local `train 1232026.ipynb` configuration now uses `ONLINE_STEPS = 60000`. This is the total number of environment steps across episodes, with a learning update when replay data is available. `ONLINE_DURATION` controls simulated seconds per episode; your current 1,000-second episode setting is preserved. A step can include a complete safety-timer sequence, so 60,000 steps does not mean 60,000 simulated seconds or wall-clock seconds. Set the step budget to 0 to skip live training.
+
+`ONLINE_EPSILON_START = 0.5` and `ONLINE_EPSILON_END = 0.05` control random exploration among legal actions, reaching the final rate after `ONLINE_EPSILON_DECAY_FRACTION = 0.8` of the step budget. Required holds and empty Red groups remain subject to the existing masks. This gives a hold-preferring model more opportunities to observe legal switches without adding a hold penalty.
+
+`ONLINE_PROGRESS_INTERVAL = 1000` prints progress every 1,000 steps, plus the first and final steps, and saves `live_progress.jsonl` in the output folder. It reports completed episodes, simulated time, updates, exploration and voluntary holds separately from required holds. The JSON records also report holds among greedy model choices, excluding random exploration. Run training and diagnostics again to replace plots from the previous shorter run. Compare held-out traffic rollouts to assess the resulting weights; a larger budget alone does not establish better control. The Colab notebook remains offline-only.
+
+# Delay-focused reward and fine-tuning
+
+New data and live training default to `mean_max_wait_v2`: cost rate = visible stopped-vehicle count + mean active stop / 10 + (maximum active stop / 10)^2. Mean and maximum costs begin immediately, including when just one vehicle waits. Stop timers reset at a light crossing as before. Mean/max measurements are training rewards only; the deployed classification input layout stays unchanged. Additional switching cost defaults to zero, while actual waiting during Tg/yellow/Tr still counts.
+
+In the local notebook use `ONLINE_REWARD_PROFILE = "mean_max_wait_v2"` and `ONLINE_SWITCH_PENALTY = 0.0`. Older datasets and weights remain readable. If the live objective differs from the offline objective, live DDQN uses only new live transitions rather than mixing incompatible rewards. Validation action counts remain meaningful, while TD losses computed on the old offline reward are explicitly marked as such. New generated datasets should use a separate folder; the loader rejects mixed reward profiles.
+
+To continue fine-tuning `q_net` already in the notebook kernel, rerun the updated helper and configuration cells, then call `ddqn_hist = train_live_ddqn(q_net, data, splits, cfg, reward_scale)` directly. This keeps its current weights and skips another offline CQL stage. Then rerun diagnostics and export. After a kernel restart, first build a network with the same architecture and camera mapping and load your exported TorchScript weights with `q_net.load_state_dict(torch.jit.load(weights_path, map_location=cfg.device).state_dict())`. The model and validated data must have matching input layout, normalization, group order and minimum green. Reuse the original reward scale, or compute the notebook's training-only scale as `max(1., float(np.percentile(np.abs([r['reward'] for r in splits['train']]), 90)))` before live training.

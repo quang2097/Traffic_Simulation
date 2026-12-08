@@ -6,6 +6,7 @@ import math
 import re
 import sys
 from pathlib import Path
+from export_notebook_weights import training_reward_profile
 
 ALGORITHMS = ("MAPPO", "IPPO", "QMIX", "IDQN", "MPLight", "CoLight", "PressLight", "MA2C", "DQN", "DuelingDQN")
 
@@ -31,7 +32,7 @@ def merge_embedded_config(config, encoded):
     embedded = json.loads(encoded)
     if not isinstance(embedded, dict) or embedded.get("schema") != 1 or not canonical(embedded.get("algorithm")):
         raise ValueError("Invalid embedded traffic policy metadata")
-    for key in ("algorithm", "observation_schema", "group_count", "feature_names", "layout", "action_mode", "observation_input", "output", "camera_layout", "camera_count", "observation_size", "reward_profile"):
+    for key in ("algorithm", "observation_schema", "group_count", "feature_names", "layout", "action_mode", "observation_input", "output", "camera_layout", "camera_count", "observation_size", "reward_profile", "simulation"):
         if key in config and key in embedded and config[key] != embedded[key]:
             raise ValueError(f"Sidecar {key} conflicts with the embedded policy contract")
     recorded_order=embedded.get("controller",{}).get("group_order")
@@ -177,15 +178,22 @@ class Policy:
                      [1] * (self.groups+1 if self.grouped else 2))
 
     def configure_contract(self):
+        profile=self.config.get('simulation',dict(remove_stopped_open_junctions=True,open_junction_timeout_s=3.))
+        if not isinstance(profile,dict) or type(profile.get('remove_stopped_open_junctions')) is not bool:
+            raise ValueError('Invalid open-junction cleanup profile')
+        timeout=profile.get('open_junction_timeout_s')
+        if isinstance(timeout,bool) or not isinstance(timeout,(int,float)) or not math.isfinite(timeout) or not 1<=timeout<=3600:
+            raise ValueError('Open-junction timeout must be 1-3600 seconds')
+        self.simulation_settings={k:profile[k] for k in ('remove_stopped_open_junctions','open_junction_timeout_s')}
         self.schema = self.config.get("observation_schema", "density_v1")
         if self.schema not in ("density_v1", "traffic_v2", "traffic_practical_v1", "traffic_queue_class_v1", "traffic_queue_cameras_v1", "traffic_queue_cameras_v2", "traffic_queue_cameras_v3", "traffic_queue_class_v2", "traffic_v3"):
             raise ValueError("Unknown observation_schema")
         self.green_history = self.schema in ("traffic_queue_cameras_v3","traffic_queue_class_v2")
-        if self.green_history:
-            expected=dict(reward_version='max_wait_v1',max_wait_threshold_s=60.,max_wait_penalty_weight=1.,max_wait_penalty_curve='squared_excess',green_history_rule='since_last_green_start')
-            profile=self.config.get('reward_profile',{})
-            if not isinstance(profile,dict) or any(profile.get(k)!=v for k,v in expected.items()):
-                raise ValueError('Missing or incompatible built-in maximum-wait reward profile')
+        profile=self.config.get('reward_profile',{})
+        if not isinstance(profile,dict):raise ValueError('Invalid training reward profile')
+        recorded_reward=training_reward_profile(profile)
+        if self.green_history and (recorded_reward is None or profile.get('green_history_rule')!='since_last_green_start'):
+            raise ValueError('Missing or incompatible built-in maximum-wait reward profile')
         self.camera_timing = self.schema in ("traffic_queue_cameras_v2","traffic_queue_cameras_v3")
         self.camera_schema = self.schema in ("traffic_queue_cameras_v1","traffic_queue_cameras_v2","traffic_queue_cameras_v3")
         self.classification = self.schema in ("traffic_queue_class_v1","traffic_queue_class_v2","traffic_queue_cameras_v1","traffic_queue_cameras_v2","traffic_queue_cameras_v3")
@@ -373,6 +381,7 @@ def main():
             if policy.restore_mask != 511:
                 contract += " RESTORE " + str(policy.restore_mask)
             contract += " ORDER " + policy.timing['group_order']
+            contract += " CLEANUP " + str(int(policy.simulation_settings['remove_stopped_open_junctions'])) + " " + str(policy.simulation_settings['open_junction_timeout_s'])
             if policy.camera_schema:
                 contract += " CAMERAS " + str(len(policy.camera_layout)) + " " + " ".join(str(v) for c in policy.camera_layout for v in (c['signal_id'],c['group']))
         elif policy.training:

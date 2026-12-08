@@ -74,6 +74,7 @@ void SimulationView::pollPolicy(bool allowRequest){
     PolicyReply reply;
     if(policyRuntime_.poll(reply)){
         if(reply.kind==PolicyReply::Ready){policyAlgorithm_=reply.message;policyStatus_="Loaded "+reply.message+" policy. Assign groups and enable control.";
+            if(!configurationPolicyPending_){stuckVehicleSettings_.junctionEnabled=reply.removeStoppedOpenJunctions;stuckVehicleSettings_.junctionTimeoutSeconds=reply.openJunctionTimeout;simulation_.setStuckVehicleSettings(stuckVehicleSettings_);}
             if(reply.practical || reply.legacyGroups){if(!configurationPolicyPending_)applyPolicyMetadata(reply,true,policyRestoreCamera_);waitTracker_.reset();updateTraining();policyStatus_="Loaded grouped policy. Available controller timers restored. Camera settings stay as configured unless Use camera settings on load is enabled.";}
             if(configurationPolicyPending_){configurationPolicyPending_=false;policyStatus_="Saved policy restored with the configuration's camera and timer settings.";if(configurationEnablePolicy_){configurationEnablePolicy_=false;try{enableLoadedPolicy();}catch(const std::exception& e){policyStatus_=std::string("Setup restored; policy could not enable: ")+e.what();}}}}
         else if(reply.kind==PolicyReply::SelectModel){configurationPolicyPending_=false;configurationEnablePolicy_=false;policySelectModel_=true;policyStatus_=reply.message;}
@@ -95,6 +96,8 @@ void SimulationView::pollPolicy(bool allowRequest){
 }
 void SimulationView::policyPanel(){
     ImGui::SeparatorText("RL signal controller");
+    ImGui::Text("Open-junction cleanup: %s | %.1f s",stuckVehicleSettings_.junctionEnabled?"on":"off",stuckVehicleSettings_.junctionTimeoutSeconds);
+    ImGui::Text("Vehicles removed in open junctions: %llu",static_cast<unsigned long long>(simulation_.removedJunctionVehicles()));
     ImGui::TextWrapped("Practical policies control up to 64 synchronized groups using queue classes and controller clocks (five inputs/group for new models). Legacy traffic-v2 and density-v1 weights remain supported.");
     auto load=[&](){
         stopPolicy();configurationPolicyPending_=false;configurationEnablePolicy_=false;policyKeepConfiguration_=false;policyAlgorithm_.clear();policyStatus_="Loading and validating policy...";

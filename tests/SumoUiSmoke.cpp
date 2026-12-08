@@ -293,7 +293,8 @@ struct SimulationViewTestAccess {
         view.stopTraining();view.simulationDisplay_=true;render(view);
         require(read(combined).find("\"schema\":8")!=std::string::npos && read(combined).find("\"time_since_green_s\":")!=std::string::npos,"Green-history UI recording did not append alongside two-group data");
     }
-    static void practicalPolicy(SimulationView& view,const char* python,const char* weights,bool notebook=false){
+    static void practicalPolicy(SimulationView& view,const char* python,const char* weights,bool notebook=false,bool cleanupOnly=false){
+        if(cleanupOnly)require(view.stuckVehicleSettings_.junctionEnabled && view.stuckVehicleSettings_.junctionTimeoutSeconds==3,"Fresh UI did not default to 3-second open-junction cleanup");
         loadEditorFixture(view);view.automatic_=false;view.workspace_=6;
         TrafficLight west;west.id=1;west.a={180,235};west.b={180,265};west.outDirection={1,0};
         auto east=west;east.id=2;east.a.x=east.b.x=320;east.outDirection={-1,0};
@@ -305,11 +306,15 @@ struct SimulationViewTestAccess {
         render(view);for(const auto& region:view.policyRegions_)require(region.depth==43 && region.width==19,"Linked signal refresh reset edited observation areas");
         view.trainingTg_=5;view.trainingTr_=2;view.trainingYellow_=1;view.trainingMinGreen_=1;
         view.queueConfig_.horizon=notebook?37:41;view.queueConfig_.shortLimit=11;view.queueConfig_.moderateLimit=26;
+        view.stuckVehicleSettings_.junctionEnabled=false;view.stuckVehicleSettings_.junctionTimeoutSeconds=77;view.simulation_.setStuckVehicleSettings(view.stuckVehicleSettings_);
         std::snprintf(view.policyPath_,sizeof(view.policyPath_),"%s",weights);std::snprintf(view.policyPython_,sizeof(view.policyPython_),"%s",python);
         view.policyRuntime_.load(python,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",weights,"Auto");
         auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
         while(!view.policyRuntime_.loaded()){render(view);if(!view.policyRuntime_.busy() && !view.policyRuntime_.loaded())throw std::runtime_error(view.policyStatus_);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Practical UI load timeout");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
         require(view.policyRuntime_.groupedSchema() && view.policyRuntime_.groupCount()==4,"Practical UI lost its four-group contract");
+        require(view.stuckVehicleSettings_.junctionEnabled==view.policyRuntime_.contract().removeStoppedOpenJunctions && view.stuckVehicleSettings_.junctionTimeoutSeconds==view.policyRuntime_.contract().openJunctionTimeout,"Weight loading did not restore its open-junction cleanup profile");
+        require(view.simulation_.stuckVehicleSettings().junctionEnabled==view.stuckVehicleSettings_.junctionEnabled && view.simulation_.stuckVehicleSettings().junctionTimeoutSeconds==view.stuckVehicleSettings_.junctionTimeoutSeconds,"Weight cleanup profile was not applied to the running simulation");
+        if(cleanupOnly){view.policyRuntime_.shutdown();return;}
         if(view.policyRuntime_.contract().timingMask&16)require(view.trainingMaxRedEnabled_==(view.policyRuntime_.contract().maxRed>0),"Policy metadata did not restore maximum-red mode");
         require(view.trainingTg_==5 && view.queueConfig_.horizon==(notebook?37:41) && view.trainingTr_==2,"Policy loading overwrote configured camera or lost timers");
         if(!notebook){view.applyPolicyMetadata(view.policyRuntime_.contract(),false,true);require(view.queueConfig_.horizon==50,"Explicit model camera restore failed");}
@@ -331,6 +336,7 @@ struct SimulationViewTestAccess {
         require(served,"Practical requested green was never served");
         if(notebook){
             const auto setup=std::filesystem::temp_directory_path()/("traffic-policy-setup-"+newSimulationRunId()+".traffic");
+            view.stuckVehicleSettings_.junctionTimeoutSeconds=9;view.simulation_.setStuckVehicleSettings(view.stuckVehicleSettings_);
             view.saveConfiguration(setup.u8string());auto packed=loadConfigurationBundle(setup.u8string());
             require(packed.count("model") && packed.count("model.metadata")==static_cast<std::size_t>(std::filesystem::is_regular_file(std::filesystem::u8path(weights).parent_path()/"model_meta.json")),"Configuration did not embed selected weights/metadata");
             auto& settings=packed["settings"];const auto start=settings.find("policyPath_ "),end=settings.find('\n',start);
@@ -339,6 +345,7 @@ struct SimulationViewTestAccess {
             while(!view.policyRuntime_.loaded() || view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>until)throw std::runtime_error("Saved configuration policy restore timed out: "+view.policyStatus_);std::this_thread::sleep_for(std::chrono::milliseconds(5));}
             require(view.policyHoldEnabled_ && !view.running_ && view.simulation_.seconds()==0,"Configuration did not restore enabled policy in a fresh paused setup");
             require(view.queueConfig_.horizon==33 && view.trainingTg_==5 && view.trainingTr_==2 && !view.trainingMaxRedEnabled_,"Policy loading overwrote saved camera/controller overrides");
+            require(view.stuckVehicleSettings_.junctionTimeoutSeconds==9 && view.simulation_.stuckVehicleSettings().junctionTimeoutSeconds==9,"Policy restore overwrote the saved cleanup override");
             require(std::string(view.policyPath_)!="Z:/unavailable/traffic_policy.pt" && std::filesystem::is_regular_file(std::filesystem::u8path(view.policyPath_)),"Restored policy still depends on its old file location");
         }
         view.stopPolicy();pairedTesting(view);view.selectEngine(SimulationEngine::Sumo);pairedTesting(view);
@@ -572,7 +579,7 @@ int main(int argc,char** argv){
         unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);
         std::string mode=argc>1?argv[1]:"sumo";
         {
-            traffic::SimulationView view(nullptr,mode=="configuration" || mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-notebook" || mode=="policy-cameras" || mode=="training" || mode=="training-episodes" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
+            traffic::SimulationView view(nullptr,mode=="configuration" || mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-cleanup" || mode=="policy-notebook" || mode=="policy-cameras" || mode=="training" || mode=="training-episodes" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
             if(mode=="configuration" || mode=="configuration-sumo")traffic::SimulationViewTestAccess::configuration(view);
             else if(mode=="testing" || mode=="testing-sumo")traffic::SimulationViewTestAccess::testing(view);
             else if(mode=="policy"){require(argc==4,"Policy UI test requires Python and ONNX paths");traffic::SimulationViewTestAccess::policy(view,argv[2],argv[3]);}
@@ -584,6 +591,7 @@ int main(int argc,char** argv){
             else if(mode=="policy-cameras"){require(argc==4,"Expected Python and camera weights");traffic::SimulationViewTestAccess::cameraPolicy(view,argv[2],argv[3]);}
             else if(mode=="policy-notebook"){require(argc==4,"Expected Python and notebook weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3],true);}
             else if(mode=="policy-practical"){require(argc==4,"Expected Python and practical weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3]);}
+            else if(mode=="policy-cleanup"){require(argc==4,"Expected Python and practical weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3],false,true);}
             else if(mode=="training")traffic::SimulationViewTestAccess::training(view);
             else if(mode=="results")traffic::SimulationViewTestAccess::results(view);
             else if(mode=="green-clear")traffic::SimulationViewTestAccess::greenCompletion(view);

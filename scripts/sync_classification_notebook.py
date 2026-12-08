@@ -1,4 +1,5 @@
 """Regenerate the self-contained Colab notebook from its tested helper sources."""
+import ast
 import json
 from pathlib import Path
 
@@ -14,8 +15,10 @@ def cell(kind, name, source):
 
 def embedded_helpers():
     helpers=(ROOT/"scripts/classification_notebook.py").read_text(encoding="utf-8")
-    helpers="\n".join(line for line in helpers.splitlines() if not line.startswith("from camera_observations import "))+"\n"
-    return (ROOT/"scripts/camera_observations.py").read_text(encoding="utf-8")+"\n"+helpers
+    helpers="\n".join(line for line in helpers.splitlines() if not line.startswith(("from camera_observations import ","from export_notebook_weights import ")))+"\n"
+    exporter=(ROOT/'scripts/export_notebook_weights.py').read_text(encoding='utf-8')
+    profile=next(n for n in ast.parse(exporter).body if isinstance(n,ast.FunctionDef) and n.name=='training_reward_profile')
+    return (ROOT/"scripts/camera_observations.py").read_text(encoding="utf-8")+"\n"+ast.get_source_segment(exporter,profile)+"\n"+helpers
 
 
 def main():
@@ -83,9 +86,16 @@ CQL_DECISION_FRACTION = 0.75 #@param {type:"number"}
 # CQL_DECISION_FRACTION is used only with decision_balanced sampling.
 # Decision-balanced sampling gives switch-eligible states more training exposure.
 # Hold-only states remain in training; actions, rewards and safety masks stay intact.
-ONLINE_STEPS = 0 #@param {type:"integer"}
+ONLINE_STEPS = 60000 #@param {type:"integer"}
+# Environment steps across all episodes; 0 skips live training.
 ONLINE_DURATION = 600.0 #@param {type:"number"}
 # ONLINE_DURATION is simulated seconds per live episode, not total training time.
+ONLINE_EPSILON_START = 0.5 #@param {type:"number"}
+ONLINE_EPSILON_END = 0.05 #@param {type:"number"}
+ONLINE_EPSILON_DECAY_FRACTION = 0.8 #@param {type:"number"}
+ONLINE_PROGRESS_INTERVAL = 1000 #@param {type:"integer"}
+ONLINE_REWARD_PROFILE = "mean_max_wait_v2" #@param ["mean_max_wait_v2", "dataset", "max_wait_v1"]
+ONLINE_SWITCH_PENALTY = 0.0 #@param {type:"number"}
 # Randomize traffic conditions at each live episode/reset.
 ONLINE_RANDOMIZE_MAX_VEHICLES = True #@param {type:"boolean"}
 ONLINE_MIN_VEHICLES = 50 #@param {type:"integer"}
@@ -107,6 +117,8 @@ ONLINE_SPEED_FACTOR_MIN = 0.8 #@param {type:"number"}
 ONLINE_SPEED_FACTOR_MAX = 1.2 #@param {type:"number"}
 # 0 keeps map road limits; a positive value overrides all live roads in m/s.
 ONLINE_ROAD_SPEED_LIMIT_M_S = 0.0 #@param {type:"number"}
+ONLINE_REMOVE_STOPPED_OPEN_JUNCTIONS = True #@param {type:"boolean"}
+ONLINE_OPEN_JUNCTION_TIMEOUT_S = 3.0 #@param {type:"number"}
 # Optional live Stage 2: local project + built runner and matching scenario.
 PROJECT_ROOT = "" #@param {type:"string"}
 LIVE_MAP = "" #@param {type:"string"}
@@ -118,6 +130,9 @@ cfg = TrainConfig(root_dir=ROOT_DIR, output_dir=OUTPUT_DIR, seed=SEED,
                   cql_epochs=CQL_EPOCHS, cql_batch_size=CQL_BATCH_SIZE, cql_alpha=CQL_ALPHA,
                   cql_sampling=CQL_SAMPLING,cql_decision_fraction=CQL_DECISION_FRACTION,
                   online_steps=ONLINE_STEPS, online_duration=ONLINE_DURATION, project_root=PROJECT_ROOT,
+                  online_epsilon_start=ONLINE_EPSILON_START,online_epsilon_end=ONLINE_EPSILON_END,
+                  online_epsilon_decay_fraction=ONLINE_EPSILON_DECAY_FRACTION,online_progress_interval=ONLINE_PROGRESS_INTERVAL,
+                  online_reward_profile=ONLINE_REWARD_PROFILE,online_switch_penalty=ONLINE_SWITCH_PENALTY,
                   live_map=LIVE_MAP, live_nodes=LIVE_NODES, live_signals=LIVE_SIGNALS, live_groups=LIVE_GROUPS,
                   online_randomize_max_vehicles=ONLINE_RANDOMIZE_MAX_VEHICLES,
                   online_min_vehicles=ONLINE_MIN_VEHICLES, online_max_vehicles=ONLINE_MAX_VEHICLES,
@@ -128,7 +143,9 @@ cfg = TrainConfig(root_dir=ROOT_DIR, output_dir=OUTPUT_DIR, seed=SEED,
                   online_speed_means=ONLINE_SPEED_MEANS_M_S, online_speed_stds=ONLINE_SPEED_STDDEVS_M_S,
                   online_randomize_speed=ONLINE_RANDOMIZE_SPEED,
                   online_speed_factor_min=ONLINE_SPEED_FACTOR_MIN, online_speed_factor_max=ONLINE_SPEED_FACTOR_MAX,
-                  online_road_speed_limit=ONLINE_ROAD_SPEED_LIMIT_M_S)
+                  online_road_speed_limit=ONLINE_ROAD_SPEED_LIMIT_M_S,
+                  online_remove_stopped_open_junctions=ONLINE_REMOVE_STOPPED_OPEN_JUNCTIONS,
+                  online_open_junction_timeout_s=ONLINE_OPEN_JUNCTION_TIMEOUT_S)
 if not math.isfinite(cfg.online_duration) or cfg.online_duration <= 0:
     raise ValueError('ONLINE_DURATION must be positive simulated seconds per episode')
 set_seed(cfg.seed)
@@ -167,7 +184,8 @@ report = dict(dataset=data['audit'], config=asdict(cfg), reward_scale=reward_sca
               seeds={name: sorted({r['seed'] for r in rows}) for name,rows in splits.items()},
               validation=validation, test=test_metrics, live=ddqn_hist,
               controller={k: profiles[k] for k in PROFILE_KEYS},
-              reward_profile={k: profiles[k] for k in ('reward_version','max_wait_threshold_s','max_wait_penalty_weight','max_wait_penalty_curve','green_history_rule') if k in profiles},
+              simulation=profiles.get('simulation'),
+              reward_profile=training_reward_profile(profiles),
               note='TD loss/action counts are diagnostics. Compare held-out simulator rollouts with fixed-time control.')
 (out_dir/'training_report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
 print(json.dumps({'validation': validation, 'test': test_metrics}, indent=2))

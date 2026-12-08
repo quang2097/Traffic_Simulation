@@ -112,6 +112,7 @@ struct StuckVehicleSettings {
     bool junctionEnabled=false;
     double junctionTimeoutSeconds=60;
 };
+inline StuckVehicleSettings defaultRLStuckVehicleSettings(){return {false,30,true,3};}
 struct GridlockEscapeSettings {
     bool enabled=false;
     // Release reservations first, then optionally allow a blocked vehicle through.

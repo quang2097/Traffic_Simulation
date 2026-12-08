@@ -60,12 +60,17 @@ class LiveRandomizationTests(unittest.TestCase):
     def test_ddqn_episodes_record_actual_randomized_settings(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary);dataset(root/'data','free');data=load_schema5_dataset(root/'data');splits=split_dataset(data)
-            cfg=TrainConfig(device='cpu',online_steps=3,online_duration=4,online_batch_size=2,online_seed=321,
+            cfg=TrainConfig(device='cpu',online_steps=3,online_duration=4,online_batch_size=2,online_seed=321,online_progress_interval=2,
                 online_min_vehicles=2,online_max_vehicles=7,online_min_rate=.3,online_max_rate=.8,
                 online_rate_change_min=.5,online_rate_change_max=1.5,online_zero_probability=0,
                 project_root=str(ROOT),output_dir=str(root/'model'),live_map=str(MAP),live_nodes=str(NODES),live_signals=str(SIGNALS),live_groups='0,1,2,3')
             model=TrafficQNetwork(4,(16,),1,'free');history=train_live_ddqn(model,data,splits,cfg,1)
             self.assertEqual(len(history['episodes']),3);self.assertEqual(len(history['ddqn_loss']),3)
+            self.assertEqual(history['steps'],3);self.assertEqual(history['hold_only_steps'],3);self.assertEqual(history['choice_steps'],0)
+            self.assertEqual(history['action_counts'],[0,0,0,0,3]);self.assertAlmostEqual(history['simulated_seconds'],12)
+            progress=[json.loads(s) for s in Path(history['progress_log']).read_text().splitlines()]
+            self.assertEqual(progress,history['progress']);self.assertEqual([p['steps'] for p in progress],[1,2,3])
+            self.assertEqual(progress[-1]['completed_episodes'],3);self.assertIsNone(progress[-1]['voluntary_hold_fraction'])
             expected=LiveEpisodeSampler(cfg,{73,74,75},{r['seed'] for r in splits['validation']+splits['test']})
             for entry in history['episodes']:
                 choice=expected.next();self.assertTrue(entry['completed'])

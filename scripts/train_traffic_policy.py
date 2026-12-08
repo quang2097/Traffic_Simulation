@@ -14,6 +14,8 @@ import torch
 from torch import nn
 from traffic_observations import FEATURES, SCHEMA, sensor_noise, queue_action_mask
 from camera_observations import CAMERA_SCHEMA,TIMED_CAMERA_SCHEMA,GREEN_CAMERA_SCHEMA,GREEN_GROUP_SCHEMA,group_summary_observation,camera_group_observation,camera_sensor_noise
+from classification_notebook import simulation_profile
+from export_notebook_weights import training_reward_profile
 
 
 class DuelingPolicy(nn.Module):
@@ -71,7 +73,7 @@ def load_dataset(path, groups=None):
         data=load_schema5_dataset(path);m=data['meta']
         if groups is not None and groups!=m['group_count']:raise ValueError("Requested group count differs from the camera dataset")
         keys=dict(tg='Tg_s',min_green='min_green_s',tr='Tr_s',yellow='yellow_s',max_red='max_red_s',decision_interval='decision_interval_s',camera_range='camera_range_m',short_limit='short_limit_m',moderate_limit='moderate_limit_m',max_red_enabled='max_red_enabled',group_order='group_order')
-        metadata=dict(controller={k:m[v] for k,v in keys.items()},group_count=m['group_count'],switch_penalty=m['switch_penalty'],feature_names=m['feature_names'],camera_layout=m['camera_layout'],source_meta=m)
+        metadata=dict(controller={k:m[v] for k,v in keys.items()},group_count=m['group_count'],switch_penalty=m['switch_penalty'],feature_names=m['feature_names'],camera_layout=m['camera_layout'],source_meta=m,simulation=m.get('simulation'),reward_profile=training_reward_profile(m))
         return data['all_rows'],metadata,data['audit']['duplicate_rows']
     rows, metadata, skipped, metadata_cache, episodes = [], None, 0, {}, {}
     previous_session = None
@@ -173,7 +175,7 @@ def load_dataset(path, groups=None):
             if type(row.get("max_red_enabled",enabled)) is not bool or row.get("max_red_enabled",enabled) != enabled or (not enabled and row["forced_switch"]):
                 raise ValueError("Transition maximum-red mode/forced switch conflicts with metadata")
             signature = dict(controller=controller, group_count=count,
-                             switch_penalty=meta["switch_penalty"], feature_names=list(FEATURES))
+                             switch_penalty=meta["switch_penalty"], feature_names=list(FEATURES),simulation=simulation_profile(meta),reward_profile=training_reward_profile(meta))
             if metadata is not None and signature != metadata:
                 raise ValueError("Mixed controller/camera/reward settings; train each contract separately")
             metadata = signature
@@ -286,7 +288,10 @@ def export_policy(model, metadata, output, report):
                   group_count=count, feature_names=list(FEATURES), layout="joint",
                   action_mode="joint_hold_scores", observation_input="observation", output="q_values",
                   voluntary_action_rule="red_and_nonempty_queue",
-                  controller=metadata["controller"], training_report="training_report.json")
+                  controller=dict(metadata["controller"]), training_report="training_report.json")
+    if metadata.get('simulation') is not None:config['simulation']=metadata['simulation']
+    if metadata.get('reward_profile') is not None:config['reward_profile']=metadata['reward_profile']
+    config['controller']['switch_penalty']=metadata.get('switch_penalty',.5)
     example = torch.zeros(2, count*len(FEATURES))
     pt = output/"traffic_policy.pt"
     encoded = json.dumps(config, indent=2)
@@ -361,6 +366,10 @@ def main():
     parser.add_argument("--online-speed-factor-min",type=float,default=.8)
     parser.add_argument("--online-speed-factor-max",type=float,default=1.2)
     parser.add_argument("--online-road-speed-limit",type=float,default=0,help="0 keeps authored road limits; otherwise override in m/s")
+    parser.add_argument('--online-remove-stopped-open-junctions',action=argparse.BooleanOptionalAction,default=True)
+    parser.add_argument('--online-open-junction-timeout-s',type=float,default=3.)
+    parser.add_argument('--online-reward-profile',choices=('mean_max_wait_v2','dataset','max_wait_v1'),default='mean_max_wait_v2')
+    parser.add_argument('--online-switch-penalty',type=float,default=0.)
     parser.add_argument("--map")
     parser.add_argument("--nodes")
     parser.add_argument("--signals")
@@ -426,15 +435,20 @@ def main():
         from traffic_rl_env import TrafficLightEnv
         reserved = {r["seed"] for r in validation}
         from classification_notebook import TrainConfig,LiveEpisodeSampler
-        names=('online_duration','online_max_vehicles','online_min_vehicles','online_randomize_max_vehicles','online_randomize_seed','online_seed','online_min_rate','online_max_rate','online_rate_change_min','online_rate_change_max','online_zero_probability','online_speed_means','online_speed_stds','online_randomize_speed','online_speed_factor_min','online_speed_factor_max','online_road_speed_limit')
+        names=('online_duration','online_max_vehicles','online_min_vehicles','online_randomize_max_vehicles','online_randomize_seed','online_seed','online_min_rate','online_max_rate','online_rate_change_min','online_rate_change_max','online_zero_probability','online_speed_means','online_speed_stds','online_randomize_speed','online_speed_factor_min','online_speed_factor_max','online_road_speed_limit','online_remove_stopped_open_junctions','online_open_junction_timeout_s','online_reward_profile','online_switch_penalty')
         online_simulation_config={name:getattr(args,name) for name in names}
         live_cfg=TrainConfig(**online_simulation_config)
         sampler=LiveEpisodeSampler(live_cfg,{r['seed'] for r in rows},reserved)
+        target_reward=(metadata.get('reward_profile') or {}).get('reward_version','legacy') if args.online_reward_profile=='dataset' else args.online_reward_profile
+        matching_reward=target_reward==(metadata.get('reward_profile') or {}).get('reward_version','legacy') and np.isclose(args.online_switch_penalty,metadata['switch_penalty'])
+        if not matching_reward:
+            replay=[]
+            print('Live reward changed: old-reward offline rows are excluded from live replay; held-out TD still uses the original dataset reward.',flush=True)
         timing = metadata["controller"]
         settings = dict(duration=args.online_duration, max_vehicles=args.online_max_vehicles, tg=timing["tg"], tr=timing["tr"], yellow=timing["yellow"],
                         min_green=timing["min_green"], max_red=timing["max_red"],
                         decision_interval=timing["decision_interval"], camera_range=timing["camera_range"], short_limit=timing["short_limit"], moderate_limit=timing["moderate_limit"],
-                        switch_penalty=metadata["switch_penalty"],group_order=timing["group_order"])
+                        switch_penalty=args.online_switch_penalty,group_order=timing["group_order"],reward_profile=target_reward)
         if camera_layout:settings["observation_schema"]="cameras-timed" if metadata["source_meta"]["observation_schema"]==GREEN_CAMERA_SCHEMA else "cameras-v2" if metadata["source_meta"]["observation_schema"]==TIMED_CAMERA_SCHEMA else "cameras"
         else:settings["observation_schema"]="practical" if metadata.get('source_meta',{}).get('schema')==8 else "practical-v1"
         if args.camera_groups:
@@ -442,7 +456,7 @@ def main():
         with TrafficLightEnv(args.map, args.nodes, args.signals, Path(args.output)/"online-data", **settings) as env:
             def reset_episode():
                 choice=sampler.next();obs,info=env.reset(**choice)
-                entry=dict(index=len(online_episodes)+1,**choice,directory=info['directory'],initial_spawn_rates=info['spawn_rates'],vehicle_speed_profiles=info['vehicle_speed_profiles'])
+                entry=dict(index=len(online_episodes)+1,**choice,directory=info['directory'],initial_spawn_rates=info['spawn_rates'],vehicle_speed_profiles=info['vehicle_speed_profiles'],removed_open_junction_vehicles=info['removed_open_junction_vehicles'])
                 online_episodes.append(entry);online_seeds.add(choice['seed'])
                 log=Path(args.output)/'live_episode_settings.jsonl'
                 with log.open('a',encoding='utf-8') as stream:stream.write(json.dumps(dict(event='started',**entry))+'\n')
@@ -464,6 +478,7 @@ def main():
                         scores = model(torch.from_numpy(measured.reshape(1, -1))).numpy()[0]
                     action = int(np.where(mask, scores, -np.inf).argmax())
                 nxt, rewards, terminated, truncated, next_info = env.step(action)
+                online_episodes[-1]['removed_open_junction_vehicles']=next_info['removed_open_junction_vehicles']
                 online_forced_rows += int(next_info["forced_switch"])
                 replay.append(dict(observation=observation.reshape(-1).tolist(), next_observation=nxt.reshape(-1).tolist(),
                                    action=action, reward=float(next_info["reward"]), duration_s=next_info["duration_s"],
@@ -474,6 +489,15 @@ def main():
                 observation, info = nxt, next_info
                 if (terminated or truncated) and step+1<args.online_steps:
                     observation,info=reset_episode()
+
+        profile=simulation_profile(dict(remove_stopped_open_junctions=live_cfg.online_remove_stopped_open_junctions,open_junction_timeout_s=live_cfg.online_open_junction_timeout_s))
+        metadata['simulation']=profile
+        actual=json.loads((Path(online_episodes[-1]['directory'])/'metadata.json').read_text(encoding='utf-8-sig'))
+        metadata['reward_profile']=training_reward_profile(actual);metadata['switch_penalty']=args.online_switch_penalty
+        if 'source_meta' in metadata:
+            source=metadata['source_meta']
+            for key in training_reward_profile(source) or {}:source.pop(key,None)
+            source.update(metadata['reward_profile'] or {},switch_penalty=args.online_switch_penalty,**profile,simulation=profile)
 
     validation_total = 0.
     with torch.no_grad():
@@ -493,6 +517,7 @@ def main():
                   held_out_td_loss=validation_total/len(validation), online_steps=args.online_steps,
                   online_duration=args.online_duration, online_max_vehicles=args.online_max_vehicles,
                   sensor_noise=not args.no_sensor_noise, gamma_per_second=args.gamma_per_second,
+                  validation_reward_matches_live=not args.online_steps or matching_reward,reward_profile=metadata.get('reward_profile'),switch_penalty=metadata['switch_penalty'],
                   controller=metadata["controller"], note="TD loss is not evidence of improved traffic flow; evaluate held-out rollouts against fixed-time control")
     path = export_policy(model, metadata, args.output, report)
     print(f"Exported {path}; inspect training_report.json and evaluate traffic metrics before adopting weights", flush=True)

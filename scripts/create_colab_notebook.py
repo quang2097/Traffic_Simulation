@@ -35,7 +35,7 @@ def offline_helpers(source):
             continue
         if isinstance(node, ast.Import) and any(alias.name == "sys" for alias in node.names):
             continue
-        if isinstance(node, ast.FunctionDef) and node.name == "train_live_ddqn":
+        if isinstance(node, ast.FunctionDef) and node.name in ("train_live_ddqn", "live_epsilon", "select_live_action"):
             continue
         if isinstance(node, ast.ClassDef) and node.name == "LiveEpisodeSampler":
             continue
