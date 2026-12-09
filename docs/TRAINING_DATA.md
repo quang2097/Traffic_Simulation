@@ -14,6 +14,36 @@ Each transition includes `decision_kind` and `next_decision_kind`, plus a dense 
 
 The validator checks trace coverage, cost sums, decision masks, model/controller mode and reward profile. Schema 9 data must not be merged with other contracts for one model. Existing tensors can warm-start a new network with the new masks, but old exported inference graphs retain their original behavior. See the [notebook fine-tuning workflow](<../training script/README.md>).
 
+## Expand group and camera orientations with Python
+
+Use `scripts/augment_traffic_dataset.py` to create permutations of existing classifier recordings (schemas 5–9). It needs only Python 3.10 or newer; no simulator, GPU, PyTorch or other packages. Run it before training, then point the local or Colab notebook's `ROOT_DIR` at the output folder.
+
+Preview the number of copies without writing files:
+
+```powershell
+python scripts/augment_traffic_dataset.py "D:/datasets/traffic_raw" --camera-permutations --dry-run
+```
+
+Create all compatible group arrangements and within-group camera arrangements:
+
+```powershell
+python scripts/augment_traffic_dataset.py "D:/datasets/traffic_raw" --output "D:/datasets/traffic_augmented" --camera-permutations
+```
+
+With four free-order groups and two cameras each, this produces `4! × (2!)⁴ = 384` permutations per source episode, including the original orientation. Omit `--camera-permutations` for only the 24 group arrangements. Camera slot order is the recorded signal-ID order, including when cameras of different groups are interleaved. Groups with different camera counts cannot exchange places. Fixed-order data permits only cyclic rotations that preserve its order; four identical group layouts allow four rotations, or 64 variants with two-camera swaps.
+
+Permutations apply to an entire episode. Current/next observations, queue classes and ages, last-green clocks, timer markers, actions, masks, agent actions and per-group rewards move together. Hold, raw rewards, reward traces, durations, forced-switch flags and terminal boundaries retain their meanings. Every copy gets a unique indexed session ID and provenance in its `metadata.json`. Original seeds are preserved, so **all copies of a source seed stay in the same split** with the existing trainers. A random row-based split would leak copies into held-out data and should not be used.
+
+The exchange assumes comparable approach service dynamics: lane capacity, turning behavior and clearance characteristics. Matching camera counts alone cannot establish physical symmetry. Restrict the groups if the junction has different approach types, using the **1-based UI group numbers**:
+
+```powershell
+python scripts/augment_traffic_dataset.py "D:/datasets/traffic_raw" --output "D:/datasets/traffic_augmented" --equivalent-groups "1,3;2,4" --camera-permutations
+```
+
+Here only Groups 1/3 and 2/4 may exchange places. Omitted groups stay fixed. The script caps expansion at 10,000 variants per episode; `--max-variants` changes the explicit limit. Use `--dry-run` to check row counts and estimated transition-file bytes first. Permutations may yield identical values where cameras or groups have identical recorded histories; they are not independent new traffic scenarios. New queue levels, vehicle interactions and asymmetric junction behavior still need simulation data and rollout evaluation.
+
+The source folder remains untouched. The output must be a new, separate folder. The script reads a combined index once, preserves complete episodes, and publishes only a finished output. Output contains one combined `transitions.jsonl`, per-session metadata/camera calibration, and `augmentation.json`. It intentionally omits duplicate run transition files and physical map/vehicle CSVs: these are derived training samples, not re-simulated map recordings. Keep the raw data for simulation replay and evaluation.
+
 
 ## Randomized vehicle limits and episode resets
 

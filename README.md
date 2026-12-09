@@ -4,6 +4,10 @@ The desktop application runs on Windows and includes the Native traffic engine,
 optional SUMO simulation, dataset recording, and RL policy control. The build below
 produces **`traffic_lab.exe` with all current features**.
 
+For developers and AI collaborators, start with the detailed
+[system implementation handoff](docs/AI_SYSTEM_HANDOFF.md), covering architecture,
+signal safety, dataset/model contracts, training, augmentation, persistence and tests.
+
 ## Build on Windows
 
 Use **64-bit Windows, MSYS2 UCRT64 GCC, CMake 3.20+ and Ninja**. The desktop uses
@@ -190,6 +194,8 @@ If you use a different Python environment, add
 **Append training data:** In **Training data**, choose your existing dataset folder and leave **Append to existing dataset** enabled. Each finalized run is added to the folder's combined `transitions.jsonl`, with a `session_id` identifying its own CSVs, metadata and scenario snapshot subfolder. Earlier records are preserved. Disable the checkbox to require a new empty dataset folder. The batch/live runner also appends when reusing `--output` (use `--append false` for a new dataset). See [dataset append and episode layout](docs/TRAINING_DATA.md#append-runs-to-one-dataset).
 
 **Time-consistent RL and late green selection:** New data default to schema 9 and `sum_max_wait_v3`: summed stopped-vehicle seconds plus maximum-wait urgency, with no average denominator and zero extra switching cost. Physical waiting continues through the full Tg/yellow/Tr sequence. Dense cost traces make discounting consistent across long and short actions. In free-order control, the model selects the next green from fresh queues after clearance; fixed order and maximum-red service retain their restrictions. The local notebook can warm-start exported TorchScript weights through `RESUME_WEIGHTS` and skip offline CQL. Older weights keep committed-phase control. See [training and fine-tuning settings](<training script/README.md>).
+
+**Dataset orientation augmentation:** `python scripts/augment_traffic_dataset.py "path/to/raw_dataset" --output "path/to/new_dataset" --camera-permutations` expands complete episodes across compatible group/camera permutations without changing the source. Four equivalent groups with two cameras each allow 384 permutations. Use `--dry-run` to preview and point the notebook's `ROOT_DIR` at the new folder. Fixed-order data only rotates; original seeds keep copies in one training split. See [augmentation settings and symmetry assumptions](docs/TRAINING_DATA.md#expand-group-and-camera-orientations-with-python).
 
 **Open-junction cleanup:** **Delete stopped in open junctions** defaults to enabled with a **3-second** stationary timeout in the viewer, dataset runner and live DDQN training. Adjust it under **Native simulation / SUMO → Monitoring**. It applies to vehicles stopped inside open junctions; approach queues waiting at red remain. Deletions have their own counter and do not count as completed trips. New datasets record the setting, and exported weights restore it when loaded. Older weights use the enabled, 3-second default. Loading a saved `.traffic` configuration keeps that configuration's explicit settings.
 
