@@ -45,7 +45,7 @@ std::vector<double> classificationFeatures(const TrainingSnapshot& snapshot,bool
 std::vector<double> cameraClassificationFeatures(const TrainingSnapshot& snapshot,const std::vector<SignalRegion>& cameras,bool timing=false,bool greenHistory=false);
 constexpr double maxWaitThresholdSeconds=60.,maxWaitPenaltyWeight=1.;
 double maxWaitPenaltyRate(double currentMaxStop);
-constexpr double adaptiveWaitScaleSeconds=10.;
+constexpr double adaptiveWaitScaleSeconds=6.;
 enum class RewardProfile { Legacy, MaxWaitV1, MeanMaxWaitV2, SumMaxWaitV3 };
 inline const char* rewardProfileName(RewardProfile profile){return profile==RewardProfile::SumMaxWaitV3?"sum_max_wait_v3":profile==RewardProfile::MeanMaxWaitV2?"mean_max_wait_v2":profile==RewardProfile::MaxWaitV1?"max_wait_v1":"legacy";}
 std::array<VehicleProfile,vehicleKindCount> trainingSpeedProfiles(const std::array<VehicleProfile,vehicleKindCount>& base,double factor);
