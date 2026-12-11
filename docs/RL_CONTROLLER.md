@@ -1,5 +1,17 @@
 # Two-agent traffic-light policy controller
 
+**Group display:** the RL panel reports the configured group count separately from the loaded model's group count, input width and request/Hold actions. Group density bars cover every configured group. For queue-class policies these percentages are diagnostics; the actual inputs are the per-camera classes/ages and group phase/timer/history values. The retained two-group density wire format belongs to older policies and does not limit current grouped models.
+
+## Python worker status and inference timing
+
+Loading a policy starts one persistent, hidden Python worker. Each action is sent through its existing pipes; inference does not reload the model or restart Python. The panel keeps a fixed connection/status area, displaying the worker PID, completed inference count and last round-trip milliseconds. Normal action requests do not insert/remove a "busy" line or shift the interpreter controls.
+
+Ordinary playback, paired tests and manual steps wait at the same simulation decision boundary for inference. Wall-clock response time does not advance vehicles, demand, waiting statistics or all-red clearance. After the action arrives, full Tg/yellow/Tr and minimum service continue in simulated time. This wait does not shorten physical timers or erase their traffic costs. A slow interpreter can reduce wall-clock playback speed without altering the simulated controller trajectory for otherwise identical conditions.
+
+Manual Step budgets are consumed only when the engine accepts the requested time quantum; inference waits consume none, while SUMO can accumulate small quanta toward its next physical step. `policy_latency` and `policy_latency_sumo` exercise an actual exported camera Q-network with fast and deliberately delayed Python replies, check a single worker lifetime, and compare observations/actions, phase history and traffic metrics. The worker status is connection activity, not online weight training.
+
+See [reproduction, measured effects and timing regression tests](POLICY_INFERENCE_TIMING.md).
+
 **Practical models:** the new `traffic_queue_class_v1` contract supports 5 inputs per group and 2–64 group slots. Model metadata restores known controller timers. Camera calibration is editable and applied from the model on request; loading and starting control preserve the configured camera by default. See [practical RL control and training](PRACTICAL_RL.md). The two-group contracts below remain supported for existing weights.
 
 Open **RL controller** in `build/traffic_rl.exe`. This is an inference integration for future trained policies, not a trainer or pretrained model collection.

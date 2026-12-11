@@ -16,6 +16,10 @@ class TrafficLightEnv:
     reset/step use a live simulator, suitable for on-policy data collection.
     """
     def __init__(self, map_path, nodes_path, signals_path, output="build/training-data", **settings):
+        engine=settings.pop('engine','Native')
+        if not isinstance(engine,str) or engine.lower()!='native':
+            raise ValueError('TrafficLightEnv is Native-only; training and validation do not use SUMO')
+        self.engine='Native'
         settings.setdefault("late_selection",False)  # Preserve the public API contract unless explicitly upgraded.
         self.noisy = bool(settings.pop("sensor_noise", False))
         self.camera_range = float(settings.get("camera_range", 50))
@@ -38,7 +42,14 @@ class TrafficLightEnv:
             raise RuntimeError("Simulator exited: " + self.process.stderr.read())
         result = json.loads(line)
         if "error" in result:
-            raise RuntimeError(result["error"])
+            previous=self.last or {}
+            context=f"Native {message.split()[0]} failed"
+            if previous.get('directory'):context+=f" in {previous['directory']}"
+            if 'time' in previous:context+=f" (last acknowledged time {previous['time']:.3f} s)"
+            raise RuntimeError(context+': '+result["error"])
+        if result.get('engine','Native')!='Native':
+            raise RuntimeError('The training runner reported a non-Native simulation engine')
+        result['engine']='Native'
         self.last = result
         return result
 
@@ -56,6 +67,11 @@ class TrafficLightEnv:
             raise ValueError('max_vehicles must be an integer in 1..10000')
         suffix=''.join(f' {key} {value}' for key,value in episode_settings.items())
         result = self._call(f"RESET {int(seed)}"+suffix)
+        # Existing runners identify their engine in this snapshot rather than in
+        # the response. Verify it without requiring an engine-selecting launcher.
+        environment=Path(result['directory'])/'environment.json'
+        if json.loads(environment.read_text(encoding='utf-8-sig')).get('engine')!='Native':
+            raise RuntimeError('Native training requires a runner with engine: Native in environment.json')
         if episode_settings:
             actual=result.get('episode_settings',{})
             if result.get('seed')!=seed or any(key not in actual or not math.isclose(actual[key],value,rel_tol=1e-10,abs_tol=1e-12) for key,value in episode_settings.items()):

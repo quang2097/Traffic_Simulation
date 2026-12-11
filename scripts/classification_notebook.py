@@ -16,6 +16,7 @@ from torch import nn
 from torch.nn import functional as F
 from camera_observations import CAMERA_SCHEMA, TIMED_CAMERA_SCHEMA, GREEN_CAMERA_SCHEMA, GREEN_GROUP_SCHEMA, LATE_CAMERA_SCHEMA, LATE_GROUP_SCHEMA, classified_action_mask, CAMERA_SCHEMAS, group_summary_observation, validate_camera_layout, camera_feature_names, camera_group_observation
 from export_notebook_weights import training_reward_profile
+from training_performance import save_training_performance
 
 FEATURE_NAMES = ["queue_code", "phase", "phase_age_s", "tr_remaining_s", "tg_remaining_s"]
 PROFILE_KEYS = ("Tg_s", "yellow_s", "Tr_s", "min_green_s", "max_red_s", "max_red_enabled", "decision_interval_s",
@@ -37,6 +38,8 @@ class TrainConfig:
     cql_temp: float = 1.
     cql_sampling: str = "uniform"
     cql_decision_fraction: float = .75
+    cql_validation_interval: int = 0  # Native rollouts per N offline epochs; callback opts in.
+    show_training_plots: bool = False
     gamma: float = .99  # Discount per simulated second, including locked timers.
     tau: float = .005
     grad_clip: float = 5.
@@ -48,6 +51,11 @@ class TrainConfig:
     online_epsilon_end: float = .05
     online_epsilon_decay_fraction: float = .8
     online_progress_interval: int = 1000
+    online_validation_interval: int = 0  # 0 disables separate greedy simulator rollouts.
+    online_validation_seeds: tuple = (10001,10002,10003)
+    online_validation_duration: float = 600.
+    online_validation_max_vehicles: int = 70
+    online_restore_best_validation: bool = True
     online_reward_profile: str = 'sum_max_wait_v3'
     online_late_selection: bool = True
     online_switch_penalty: float = 0.
@@ -115,7 +123,7 @@ class LiveEpisodeSampler:
         if any(not .05<=mean*factor<=50 for mean in self.speed_means for factor in factors) or any(not 0<=sd*factor<=50 for sd in self.speed_stds for factor in factors):
             raise ValueError('Effective speed means must be 0.05-50 m/s and standard deviations 0-50 m/s')
         simulation_profile(dict(remove_stopped_open_junctions=cfg.online_remove_stopped_open_junctions,open_junction_timeout_s=cfg.online_open_junction_timeout_s))
-        self.used=set(offline_seeds)|{cfg.online_seed}
+        self.used=set(offline_seeds)|set(reserved_seeds)|{cfg.online_seed}
         if not cfg.online_randomize_seed and cfg.online_seed in set(reserved_seeds):
             raise ValueError('Live seed overlaps a validation/test seed; choose another seed or enable randomization')
         self.rng=np.random.default_rng(cfg.online_seed)
@@ -637,7 +645,7 @@ def validation_metrics(model, rows, cfg, reward_scale):
                 logged_choice_action_counts=decision_coverage(rows,model.act_dim)['logged_choice_action_counts'])
 
 
-def train_offline_cql(model, split, cfg):
+def train_offline_cql(model, split, cfg, traffic_validator=None):
     if cfg.cql_epochs < 1 or cfg.cql_batch_size < 1 or not 0 < cfg.gamma < 1 or cfg.cql_temp <= 0 or not 0 < cfg.tau <= 1 or cfg.cql_alpha < 0 or cfg.cql_lr <= 0:
         raise ValueError("Invalid training epochs, batch size, discount, temperature, tau or learning rate")
     training = split['train']
@@ -651,7 +659,9 @@ def train_offline_cql(model, split, cfg):
     sample_training_indices(training,cfg,np.random.default_rng(cfg.seed),size=0,pools=pools)
     print('Training decision coverage:',json.dumps(decision_coverage(training)))
     print(f'Offline sampling: {cfg.cql_sampling}; requested decision fraction={cfg.cql_decision_fraction:.0%}')
-    history = dict(td_loss=[],cql_loss=[],validation_td=[],validation_selection_td=[])
+    history = dict(td_loss=[],cql_loss=[],validation_td=[],validation_selection_td=[],traffic_validation=[],
+                   checkpoint_selection='greedy_simulator_validation' if traffic_validator else cfg.cql_sampling)
+    display_state={}
     best, best_state, best_epoch, stale = math.inf, None, 0, 0
     for epoch in range(cfg.cql_epochs):
         model.train()
@@ -672,16 +682,26 @@ def train_offline_cql(model, split, cfg):
         metrics = validation_metrics(model,split['validation'],cfg,scale)
         validation = metrics['selection_td_loss']
         history['td_loss'].append(totals[0]/totals[2]);history['cql_loss'].append(totals[1]/totals[2]);history['validation_td'].append(metrics['td_loss']);history['validation_selection_td'].append(validation)
-        if validation < best:
-            best,best_state,best_epoch,stale = validation,copy.deepcopy(model.state_dict()),epoch+1,0
-        else:
-            stale += 1
+        selected_metric=validation
+        if traffic_validator:
+            traffic=traffic_validator(epoch+1,model)
+            selected_metric=None if traffic is None else traffic['mean_reward_cost_per_s']
+            if traffic is not None:
+                history['traffic_validation'].append(traffic)
+        if selected_metric is not None:
+            if selected_metric < best:
+                best,best_state,best_epoch,stale = selected_metric,copy.deepcopy(model.state_dict()),epoch+1,0
+            else:stale += 1
+        history['selected_epoch']=best_epoch
+        if traffic_validator and selected_metric is not None:
+            save_training_performance(offline=history,output_dir=cfg.output_dir,show=cfg.show_training_plots,display_state=display_state)
         if epoch == 0 or (epoch+1)%max(1,cfg.cql_epochs//20) == 0:
             print(f"CQL {epoch+1}/{cfg.cql_epochs}: TD={history['td_loss'][-1]:.4f}, validation={metrics['td_loss']:.4f}, selection TD={validation:.4f}")
         if cfg.patience > 0 and stale >= cfg.patience:
             break
+    if best_state is None:raise ValueError('No evaluated offline checkpoint was available for selection')
     model.load_state_dict(best_state)
-    print(f"Restored epoch {best_epoch} by {cfg.cql_sampling} validation TD; TD is a diagnostic, not a traffic performance score.")
+    print(f"Restored epoch {best_epoch} by {'greedy simulator traffic cost' if traffic_validator else cfg.cql_sampling+' validation TD'}.")
     return history,scale,best_epoch
 
 
@@ -691,10 +711,10 @@ def plot_training_diagnostics(history, metrics, groups):
     labels=[f'Group {g+1}' for g in range(groups)]+['Hold']
     panels=4 if metrics.get("selection_rows",0) else 3
     fig,axes=plt.subplots(1,panels,figsize=(6*panels,4))
-    axes[0].plot(history['td_loss'],label='Training TD')
-    axes[0].plot(history['validation_td'],label='Held-out TD (all states)')
+    axes[0].plot(np.arange(1,len(history['td_loss'])+1),history['td_loss'],label='Training TD')
+    axes[0].plot(np.arange(1,len(history['validation_td'])+1),history['validation_td'],label='Held-out TD (all states)')
     if 'validation_selection_td' in history:
-        axes[0].plot(history['validation_selection_td'],linestyle='--',label='Checkpoint selection TD')
+        axes[0].plot(np.arange(1,len(history['validation_selection_td'])+1),history['validation_selection_td'],linestyle='--',label='Held-out TD (weighted diagnostic)')
     axes[0].set_xlabel('Epoch');axes[0].legend()
     axes[1].bar(labels,metrics['action_counts'])
     axes[1].set_title(f"Policy: all {metrics['rows']} held-out states")
@@ -736,9 +756,163 @@ def select_live_action(model, obs, mask, cfg, rng, epsilon):
     return int(np.where(mask,scores,-np.inf).argmax()),False
 
 
-def train_live_ddqn(model, data, split, cfg, reward_scale):
+def live_validation_seeds(cfg, split):
+    """Reserve simulator-validation seeds without borrowing final test episodes."""
+    interval=cfg.online_validation_interval
+    if type(interval) is not int or interval<0:raise ValueError('Validation interval must be an integer >= 0 (0 disables it)')
+    if not interval:return ()
+    seeds=cfg.online_validation_seeds
+    if isinstance(seeds,str):
+        try:seeds=tuple(int(s.strip()) for s in seeds.split(','))
+        except ValueError:raise ValueError('Validation seeds need comma-separated integers')
+    if (not isinstance(seeds,(tuple,list)) or not seeds
+        or any(type(s) is not int or not 0<=s<=2**31-1 for s in seeds) or len(set(seeds))!=len(seeds)):
+        raise ValueError('Validation seeds must be unique integers in 0..2147483647')
+    forbidden={r['seed'] for name in ('train','test') for r in split.get(name,[])}
+    if forbidden.intersection(seeds):raise ValueError('Simulator validation seeds overlap offline training or final test seeds; choose separate seeds')
+    duration=cfg.online_validation_duration
+    if isinstance(duration,bool) or not isinstance(duration,(int,float)) or not math.isfinite(duration) or not .1<=duration<=86400:
+        raise ValueError('Validation duration must be 0.1..86400 simulated seconds')
+    if type(cfg.online_validation_max_vehicles) is not int or not 1<=cfg.online_validation_max_vehicles<=10000:
+        raise ValueError('Validation vehicle cap must be an integer in 1..10000')
+    if type(cfg.online_restore_best_validation) is not bool:raise ValueError('Restore-best-validation must be boolean')
+    return tuple(seeds)
+
+
+def evaluate_live_policy(model, meta, cfg, settings, seeds, step=0,stage='ddqn'):
+    """Read-only greedy rollouts in a separate runner; no replay or optimizer use."""
+    from traffic_rl_env import TrafficLightEnv
+    sampler=LiveEpisodeSampler(cfg)
+    overrides=dict(duration=cfg.online_validation_duration,max_vehicles=cfg.online_validation_max_vehicles,
+                   min_rate=cfg.online_min_rate,max_rate=cfg.online_max_rate,
+                   rate_change_min=cfg.online_rate_change_min,rate_change_max=cfg.online_rate_change_max,
+                   zero_probability=cfg.online_zero_probability,speed_factor=1.,road_speed_limit=cfg.online_road_speed_limit,
+                   remove_stopped_open_junctions=int(cfg.online_remove_stopped_open_junctions),
+                   open_junction_timeout_s=cfg.online_open_junction_timeout_s)
+    overrides.update({f'speed_mean_{i}':v for i,v in enumerate(sampler.speed_means)})
+    overrides.update({f'speed_std_{i}':v for i,v in enumerate(sampler.speed_stds)})
+    environment={**settings,'duration':cfg.online_validation_duration,'max_vehicles':cfg.online_validation_max_vehicles}
+    output=Path(cfg.output_dir)/('live-validation' if stage=='ddqn' else 'cql-validation')/f'{"step" if stage=="ddqn" else "epoch"}-{step:08d}'
+    rows=[];was_training=model.training;model.eval()
+    try:
+        with TrafficLightEnv(cfg.live_map,cfg.live_nodes,cfg.live_signals,output,**environment) as env:
+            for seed in seeds:
+                obs,info=env.reset(seed,**overrides)
+                total_reward=0.;choices=holds=selection_steps=zero_steps=0
+                counts=[0]*model.act_dim;queued=set();served=set()
+                while True:
+                    layout=meta.get('camera_layout',[])
+                    if obs.size!=model.obs_dim or (layout and info.get('camera_layout')!=layout):
+                        raise ValueError('Validation scenario layout differs from the model')
+                    state=camera_group_observation(obs.reshape(-1),model.group_count,layout) if layout else group_summary_observation(obs,model.group_count)
+                    queued.update(np.flatnonzero(state[:,0]>0).tolist());served.update(np.flatnonzero(state[:,1]==2).tolist())
+                    mask=np.asarray(info['action_mask'],dtype=bool) & hard_mask(obs,meta['min_green_s'],meta['group_order'],layout,model.group_count,model.late_selection)
+                    if not mask.any():raise ValueError('Validation has no common legal action')
+                    with torch.inference_mode():
+                        scores=model(torch.as_tensor(obs.reshape(1,-1),dtype=torch.float32,device=cfg.device)).cpu().numpy()[0]
+                    if not np.isfinite(scores).all():raise ValueError('Validation policy returned nonfinite values')
+                    action=int(np.where(mask,scores,-np.inf).argmax())
+                    choice=bool(mask[:-1].any() and mask[-1]);choices+=int(choice);holds+=int(choice and action==model.group_count)
+                    selection_steps+=int(not mask[-1]);counts[action]+=1
+                    previous_time=info['time'];obs,_,terminated,truncated,info=env.step(action)
+                    total_reward+=info['reward']
+                    zero_steps=zero_steps+1 if info['time']<=previous_time+1e-10 else 0
+                    if zero_steps>100:raise RuntimeError('Validation stopped advancing simulated time')
+                    if terminated or truncated:
+                        state=camera_group_observation(obs.reshape(-1),model.group_count,layout) if layout else group_summary_observation(obs,model.group_count)
+                        queued.update(np.flatnonzero(state[:,0]>0).tolist());served.update(np.flatnonzero(state[:,1]==2).tolist())
+                        break
+                seconds=info['time']
+                rows.append(dict(engine=info['engine'],seed=seed,steps=sum(counts),simulation_seconds=seconds,
+                                 max_vehicles=cfg.online_validation_max_vehicles,
+                                 reward_cost_per_s=-total_reward/seconds,
+                                 camera_stopped_vehicle_seconds=info['observed_delay_s'],
+                                 mean_stopped_s=info['mean_stopped_s'],max_stopped_s=info['max_stopped_s'],
+                                 current_max_stop_s=info['current_max_stop_s'],arrivals=info['arrivals'],
+                                 current_mean_stop_s=info['current_mean_stop_s'],throughput_per_hour=info['arrivals']*3600/seconds,
+                                 removed_open_junction_vehicles=info['removed_open_junction_vehicles'],
+                                 physical_collisions=info['physical_collisions'],
+                                 choice_steps=choices,voluntary_holds=holds,
+                                 voluntary_hold_fraction=holds/choices if choices else None,
+                                 selection_steps=selection_steps,action_counts=counts,
+                                 queued_but_unserved_groups=[g+1 for g in sorted(queued-served)],directory=info['directory']))
+    finally:model.train(was_training)
+    if any(row['physical_collisions'] for row in rows):raise RuntimeError('Validation detected physical collisions; inspect its saved episodes')
+    return dict(engine='Native',step=step,exploration=0.,seeds=list(seeds),episodes=rows,
+                selection_metric='mean_undiscounted_reward_cost_per_s',
+                mean_reward_cost_per_s=float(np.mean([r['reward_cost_per_s'] for r in rows])),
+                mean_stopped_s=float(np.mean([r['mean_stopped_s'] for r in rows])),
+                worst_max_stopped_s=max(r['max_stopped_s'] for r in rows),
+                total_arrivals=sum(r['arrivals'] for r in rows),
+                total_removals=sum(r['removed_open_junction_vehicles'] for r in rows))
+
+
+def make_cql_traffic_validator(data,split,cfg):
+    """Evaluate offline epochs using the dataset's actual controller/reward contract."""
     import time
-    history = dict(ep_returns=[],ddqn_loss=[],forced_rows=0,training_seeds=[],episodes=[])
+    interval=cfg.cql_validation_interval
+    if type(interval) is not int or interval<0:raise ValueError('CQL validation interval must be an integer >= 0')
+    if not interval:return None
+    root=Path(cfg.project_root).expanduser().resolve()
+    if not (root/'scripts/traffic_rl_env.py').is_file() or not all((cfg.live_map,cfg.live_nodes,cfg.live_signals)):
+        raise ValueError('CQL traffic validation requires the local Native project and map/nodes/signals paths')
+    sys.path.insert(0,str(root/'scripts'))
+    checked=copy.copy(cfg);checked.online_validation_interval=interval
+    seeds=live_validation_seeds(checked,split);meta=data['meta'];run_id=f'cql-{time.time_ns()}'
+    settings=dict(duration=cfg.online_validation_duration,max_vehicles=cfg.online_validation_max_vehicles,
+        tg=meta['Tg_s'],tr=meta['Tr_s'],yellow=meta['yellow_s'],min_green=meta['min_green_s'],max_red=meta['max_red_s'],
+        decision_interval=meta['decision_interval_s'],camera_range=meta['camera_range_m'],short_limit=meta['short_limit_m'],
+        moderate_limit=meta['moderate_limit_m'],switch_penalty=meta['switch_penalty'],group_order=meta['group_order'],
+        reward_profile=meta.get('reward_version','legacy'),late_selection=meta.get('controller_mode')=='late_green_v1')
+    layout=meta.get('camera_layout',[])
+    if layout:settings['observation_schema']='cameras-timed' if meta.get('fairness_features') else 'cameras-v2' if meta['observation_schema']==TIMED_CAMERA_SCHEMA else 'cameras'
+    else:settings['observation_schema']='practical' if meta.get('fairness_features') else 'practical-v1'
+    if cfg.live_groups:settings['groups']=cfg.live_groups
+    def evaluate(epoch,model):
+        if epoch!=1 and epoch%interval and epoch!=cfg.cql_epochs:return None
+        print(f'CQL epoch {epoch}: greedy Native traffic validation, {len(seeds)} seeds, {cfg.online_validation_duration:g} s each.',flush=True)
+        result=evaluate_live_policy(model,meta,cfg,settings,seeds,epoch,stage='cql')
+        result.update(epoch=epoch,stage='offline_cql',training_run_id=run_id)
+        path=Path(cfg.output_dir)/'cql_validation.jsonl';path.parent.mkdir(parents=True,exist_ok=True)
+        with path.open('a',encoding='utf-8') as stream:stream.write(json.dumps(result)+'\n')
+        print(f"CQL traffic: mean stop={result['mean_stopped_s']:.2f} s, worst max={result['worst_max_stopped_s']:.2f} s, arrivals={result['total_arrivals']}, cost/s={result['mean_reward_cost_per_s']:.3f}",flush=True)
+        return result
+    return evaluate
+
+
+def save_live_checkpoint(model,cfg,run_directory,step=None,run_id='recovery',destination=None):
+    """Export a verified policy using the live recorder's actual contract, not old CQL metadata."""
+    from export_notebook_weights import export_notebook_weights
+    directory=Path(run_directory);metadata=json.loads((directory/'metadata.json').read_text(encoding='utf-8-sig'))
+    with (directory/'transitions.jsonl').open(encoding='utf-8') as stream:
+        first=next((json.loads(line) for line in stream if line.strip()),None)
+    if first is None:raise ValueError('The live run has no observation available for checkpoint export')
+    label=f'step-{step:09d}' if step is not None else 'current'
+    output=Path(destination) if destination is not None else Path(cfg.output_dir)/'checkpoints'/run_id/label
+    exported=export_notebook_weights(model,metadata,output,np.asarray([first['observation']],dtype=np.float32))
+    checkpoint=dict(step=step,source_run=str(directory),engine='Native',weights=exported['torchscript'],
+                    onnx=exported['onnx'],note='Weights-only continuation: optimizer and replay restart when resumed.')
+    (output/'checkpoint.json').write_text(json.dumps(checkpoint,indent=2),encoding='utf-8')
+    return checkpoint
+
+
+def save_live_recovery(model,cfg,destination=None):
+    """Recover the still-live notebook q_net after a failed trainer call."""
+    import time
+    log=Path(cfg.output_dir)/'live_episode_settings.jsonl'
+    events=[json.loads(line) for line in log.read_text(encoding='utf-8').splitlines() if line.strip()]
+    event=next((r for r in reversed(events) if r.get('event')=='started'),None)
+    if event is None:raise ValueError('No live episode metadata is available in the output folder')
+    output=Path(destination) if destination is not None else Path(cfg.project_root)/'build'/'recovered-policies'/f'live-{time.time_ns()}'
+    result=save_live_checkpoint(model,cfg,event['directory'],destination=output)
+    print('Recovered current notebook weights:',result['weights'],flush=True)
+    print('Set RESUME_WEIGHTS to that file and choose a new OUTPUT_DIR to continue. Optimizer/replay start fresh.',flush=True)
+    return result
+
+
+def train_live_ddqn(model, data, split, cfg, reward_scale,offline_history=None):
+    import time
+    history = dict(engine='Native',ep_returns=[],ddqn_loss=[],forced_rows=0,training_seeds=[],episodes=[])
     if cfg.online_steps == 0:
         print("Live fine-tuning skipped. Optional Stage 2 uses the real C++ engine, not a queue surrogate.")
         return history
@@ -777,7 +951,9 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
     live_schema=(LATE_CAMERA_SCHEMA if layout else LATE_GROUP_SCHEMA) if late_mode else meta['observation_schema']
     if cfg.live_groups:
         settings['groups'] = cfg.live_groups
-    reserved = {r['seed'] for name in ('validation','test') for r in split[name]}
+    validation_seeds=live_validation_seeds(cfg,split)
+    reserved = {r['seed'] for name in ('validation','test') for r in split[name]}|set(validation_seeds)
+    reserved.update(seed for r in (offline_history or {}).get('traffic_validation',[]) for seed in r.get('seeds',[]))
     sampler=LiveEpisodeSampler(cfg,{r['seed'] for r in data.get('all_rows',data['rows'])},reserved)
     history['validation_before_live']=validation_metrics(model,split['validation'],cfg,reward_scale)
     history['simulation_config']={name:getattr(cfg,name) for name in cfg.__dataclass_fields__ if name.startswith('online_')}
@@ -788,18 +964,65 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
     history.update(steps=0,simulated_seconds=0.,hold_only_steps=0,choice_steps=0,exploration_steps=0,
                    action_counts=[0]*model.act_dim,choice_action_counts=[0]*model.act_dim,selection_steps=0,selection_action_counts=[0]*model.act_dim,
                    greedy_choice_action_counts=[0]*model.act_dim,progress=[])
-    print(f'Live DDQN: {cfg.online_steps:,} environment steps; {cfg.online_duration:g} simulated seconds per episode; exploration {initial_epsilon:.0%} -> {cfg.online_epsilon_end:.0%}.',flush=True)
+    history['validation_rollouts']=[]
+    history['validation_run_id']=f'live-{time.time_ns()}'
+    display_state={}
+    last_graph_signature=None
+    def refresh_graphs():
+        nonlocal last_graph_signature
+        signature=(history['steps'],len(history['validation_rollouts']),history.get('exported_live_step'))
+        if signature==last_graph_signature:return
+        save_training_performance(history,offline_history,cfg.output_dir,show=cfg.show_training_plots,display_state=display_state)
+        last_graph_signature=signature
+    best_state=None;best_score=math.inf
+    def validate(step):
+        nonlocal best_state,best_score
+        print(f'Greedy simulator validation at live step {step:,}: {len(validation_seeds)} seeds, {cfg.online_validation_duration:g} s each; training pauses, no learning.',flush=True)
+        result=evaluate_live_policy(model,meta,cfg,settings,validation_seeds,step)
+        if result.get('episodes'):
+            try:
+                checkpoint=save_live_checkpoint(model,cfg,result['episodes'][0]['directory'],step,history['validation_run_id'])
+                history.setdefault('checkpoints',[]).append(checkpoint);result['checkpoint']=checkpoint['weights']
+                print('Recoverable checkpoint:',checkpoint['weights'],flush=True)
+            except Exception as error:
+                result['checkpoint_error']=str(error)
+                print('Checkpoint export failed (validation metrics remain available):',error,flush=True)
+        result['training_run_id']=history['validation_run_id']
+        result['is_best']=result['mean_reward_cost_per_s']<best_score
+        if result['is_best']:
+            best_score=result['mean_reward_cost_per_s'];best_state={k:v.detach().cpu().clone() for k,v in model.state_dict().items()}
+            history['best_validation_step']=step;history['best_validation_cost_per_s']=best_score
+        history['validation_rollouts'].append(result)
+        validation_path=Path(cfg.output_dir)/'live_validation.jsonl';validation_path.parent.mkdir(parents=True,exist_ok=True)
+        history['validation_log']=str(validation_path)
+        with validation_path.open('a',encoding='utf-8') as stream:stream.write(json.dumps(result)+'\n')
+        print(f"Greedy validation: mean stop={result['mean_stopped_s']:.2f} s, worst max={result['worst_max_stopped_s']:.2f} s, arrivals={result['total_arrivals']}, removals={result['total_removals']}, cost/s={result['mean_reward_cost_per_s']:.3f}; best step={history['best_validation_step']:,}.",flush=True)
+        refresh_graphs()
+    if validation_seeds:
+        print(f'Simulator validation seeds are reserved from live training: {list(validation_seeds)}',flush=True)
+        if not cfg.online_min_vehicles<=cfg.online_validation_max_vehicles<=cfg.online_max_vehicles:
+            print(f'Validation cap {cfg.online_validation_max_vehicles} is outside live training caps {cfg.online_min_vehicles}..{cfg.online_max_vehicles}.',flush=True)
+        validate(0)
+    print(f'Live DDQN (Native): {cfg.online_steps:,} environment steps; {cfg.online_duration:g} simulated seconds per episode; exploration {initial_epsilon:.0%} -> {cfg.online_epsilon_end:.0%}.',flush=True)
     started=time.perf_counter()
+    episode_queued=set();episode_served=set()
     with TrafficLightEnv(cfg.live_map,cfg.live_nodes,cfg.live_signals,Path(cfg.output_dir)/'live-data',**settings) as env:
         log_path=Path(cfg.output_dir)/'live_episode_settings.jsonl'
         history['episode_log']=str(log_path)
         progress_path=Path(cfg.output_dir)/'live_progress.jsonl';history['progress_log']=str(progress_path)
         def log_episode(event,episode):
             with log_path.open('a',encoding='utf-8') as stream:stream.write(json.dumps(dict(event=event,**episode))+'\n')
+            if event in ('finished','step_budget_reached'):
+                print(f"Training episode {episode['index']}: mean stop={episode.get('mean_stopped_s',0):.2f} s, max stop={episode.get('max_stopped_s',0):.2f} s, arrivals={episode.get('arrivals',0)}, cap={episode['max_vehicles']}, seed={episode['seed']} ({event}).",flush=True)
+                refresh_graphs()
         def reset_episode():
+            nonlocal episode_queued,episode_served
+            episode_queued=set();episode_served=set()
             choice=sampler.next();obs,info=env.reset(**choice)
-            episode=dict(index=len(history['episodes'])+1,**choice,directory=info['directory'],initial_spawn_rates=info['spawn_rates'],vehicle_speed_profiles=info['vehicle_speed_profiles'],
-                         steps=0,return_sum=0.,simulated_seconds=0.,completed=False,removed_open_junction_vehicles=info['removed_open_junction_vehicles'])
+            episode=dict(engine=info['engine'],index=len(history['episodes'])+1,**choice,directory=info['directory'],initial_spawn_rates=info['spawn_rates'],vehicle_speed_profiles=info['vehicle_speed_profiles'],
+                         steps=0,return_sum=0.,simulated_seconds=0.,completed=False,removed_open_junction_vehicles=info['removed_open_junction_vehicles'],
+                         training_step_start=history['steps'],training_step_end=history['steps'],epsilon_start=live_epsilon(cfg,history['steps']),
+                         choice_steps=0,voluntary_holds=0,greedy_choice_steps=0,greedy_voluntary_holds=0,updates=0,loss_total=0.)
             history['episodes'].append(episode);history['training_seeds'].append(choice['seed']);log_episode('started',episode)
             print(f"Live episode {episode['index']}: seed={choice['seed']}, max vehicles={choice['max_vehicles']}, spawn={choice['min_rate']}..{choice['max_rate']} vehicles/s/node, speed factor={choice['speed_factor']:.3f}")
             return obs,info
@@ -820,12 +1043,31 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
             if choice:
                 history['choice_action_counts'][action]+=1
                 if not explored:history['greedy_choice_action_counts'][action]+=1
-            nxt,_,terminated,truncated,ni = env.step(action)
+            try:nxt,_,terminated,truncated,ni = env.step(action)
+            except Exception as error:
+                try:
+                    recovery=save_live_recovery(model,cfg)
+                    detail=' Current weights were recovered to '+recovery['weights']+'.'
+                except Exception as recovery_error:
+                    detail=' Recovery export also failed: '+str(recovery_error)+'. Keep the kernel/q_net alive for manual recovery.'
+                raise RuntimeError('Native live step failed: '+str(error)+detail+' Do not repeat the same STEP: the simulator may already have advanced.') from error
             history['simulated_seconds']+=ni['duration_s']
             episode_return += ni['reward']
             episode=history['episodes'][-1];episode['steps']+=1;episode['return_sum']=episode_return;episode['simulated_seconds']=ni['time']
             episode['removed_open_junction_vehicles']=ni['removed_open_junction_vehicles']
             episode['mean_stopped_s']=ni['mean_stopped_s'];episode['max_stopped_s']=ni['max_stopped_s'];episode['arrivals']=ni['arrivals']
+            episode.update(training_step_end=history['steps'],epsilon_end=epsilon,
+                current_mean_stop_s=ni['current_mean_stop_s'],current_max_stop_s=ni['current_max_stop_s'],
+                camera_stopped_vehicle_seconds=ni['observed_delay_s'],requested_spawns=ni['requested_spawns'],
+                inserted_spawns=ni['inserted_spawns'],active_vehicles=ni['active_vehicles'],physical_collisions=ni['physical_collisions'])
+            episode['choice_steps']+=int(choice);episode['voluntary_holds']+=int(choice and action==model.group_count)
+            episode['greedy_choice_steps']+=int(choice and not explored)
+            episode['greedy_voluntary_holds']+=int(choice and not explored and action==model.group_count)
+            for measured in (obs,nxt):
+                group_state=camera_group_observation(measured.reshape(-1),model.group_count,layout) if layout else group_summary_observation(measured,model.group_count)
+                episode_queued.update(np.flatnonzero(group_state[:,0]>0).tolist())
+                episode_served.update(np.flatnonzero(group_state[:,1]==2).tolist())
+            episode['queued_but_unserved_groups']=[g+1 for g in sorted(episode_queued-episode_served)]
             if ni['forced_switch']:
                 history['forced_rows'] += 1
             else:
@@ -852,6 +1094,7 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
                     for a,b in zip(target.parameters(),model.parameters()):
                         a.lerp_(b,cfg.tau)
                 history['ddqn_loss'].append(loss.item())
+                episode['updates']+=1;episode['loss_total']+=loss.item()
             obs,info = nxt,ni
             if terminated or truncated:
                 history['ep_returns'].append(episode_return);episode_return=0.
@@ -872,8 +1115,17 @@ def train_live_ddqn(model, data, split, cfg, reward_scale):
                 with progress_path.open('a',encoding='utf-8') as stream:stream.write(json.dumps(progress)+'\n')
                 hold='n/a' if not choices else f"{progress['voluntary_hold_fraction']:.1%}"
                 print(f"Live DDQN {step+1:,}/{cfg.online_steps:,} | episodes {progress['completed_episodes']}/{progress['episodes']} complete | simulated {progress['simulated_seconds']:,.1f} s | updates {progress['updates']:,} | exploration {epsilon:.1%} | voluntary hold {hold} ({choices:,} eligible states)",flush=True)
+                refresh_graphs()
+            if validation_seeds and ((step+1)%cfg.online_validation_interval==0 or step+1==cfg.online_steps):validate(step+1)
             if (terminated or truncated) and step+1<cfg.online_steps:obs,info=reset_episode()
         if history['episodes'] and not history['episodes'][-1]['completed']:log_episode('step_budget_reached',history['episodes'][-1])
+    if best_state is not None and cfg.online_restore_best_validation:
+        model.load_state_dict(best_state)
+        history['exported_live_step']=history['best_validation_step'];history['exported_checkpoint_selection']='greedy_simulator_validation'
+        print(f"Restored live step {history['exported_live_step']:,} for export using greedy simulator validation.",flush=True)
+    else:
+        history['exported_live_step']=history['steps'];history['exported_checkpoint_selection']='last_live_step'
+    refresh_graphs()
     profile=simulation_profile(dict(remove_stopped_open_junctions=cfg.online_remove_stopped_open_junctions,open_junction_timeout_s=cfg.online_open_junction_timeout_s))
     meta.update(profile,simulation=profile)
     actual=json.loads((Path(history['episodes'][-1]['directory'])/'metadata.json').read_text(encoding='utf-8-sig'))

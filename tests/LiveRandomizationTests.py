@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import torch
@@ -22,6 +23,18 @@ MAP=FIXTURE/'custom-map3.png';NODES=FIXTURE/'seven-lane-routing4.nodes';SIGNALS=
 class LiveRandomizationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):torch.set_num_threads(1)
+
+    def test_environment_rejects_other_engines_before_launch(self):
+        with patch('traffic_rl_env.subprocess.Popen') as launch:
+            with self.assertRaisesRegex(ValueError,'Native-only'):
+                TrafficLightEnv(MAP,NODES,SIGNALS,engine='sumo')
+            launch.assert_not_called()
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);(root/'environment.json').write_text('{"engine":"SUMO"}')
+            env=TrafficLightEnv.__new__(TrafficLightEnv)
+            env._call=lambda _:dict(directory=str(root))
+            with self.assertRaisesRegex(RuntimeError,'Native'):
+                env.reset(42)
 
     def test_sampler_reproducibility_and_fixed_modes(self):
         cfg=TrainConfig(online_min_vehicles=2,online_max_vehicles=7,online_seed=321)
@@ -47,6 +60,7 @@ class LiveRandomizationTests(unittest.TestCase):
                 pid=env.process.pid
                 _,info=env.reset(101,max_vehicles=2,duration=10,min_rate=.1,max_rate=.2,rate_change_min=1,rate_change_max=2,zero_probability=0)
                 self.assertEqual((info['seed'],info['max_vehicles'],info['time']),(101,2,0))
+                self.assertEqual(info['engine'],'Native')
                 self.assertTrue(all(.1<=r['vehicles_per_s']<=.2 for r in info['spawn_rates']))
                 _,_,_,_,info=env.step(4);before=copy.deepcopy(info)
                 with self.assertRaisesRegex(RuntimeError,'demand'):env.reset(102,min_rate=2,max_rate=1)
@@ -67,6 +81,7 @@ class LiveRandomizationTests(unittest.TestCase):
             model=TrafficQNetwork(4,(16,),1,'free');history=train_live_ddqn(model,data,splits,cfg,1)
             self.assertEqual(len(history['episodes']),3);self.assertEqual(len(history['ddqn_loss']),3)
             self.assertEqual(history['steps'],3);self.assertEqual(history['hold_only_steps'],3);self.assertEqual(history['choice_steps'],0)
+            self.assertEqual(history['engine'],'Native');self.assertTrue(all(e['engine']=='Native' for e in history['episodes']))
             self.assertEqual(history['action_counts'],[0,0,0,0,3]);self.assertAlmostEqual(history['simulated_seconds'],12)
             progress=[json.loads(s) for s in Path(history['progress_log']).read_text().splitlines()]
             self.assertEqual(progress,history['progress']);self.assertEqual([p['steps'] for p in progress],[1,2,3])

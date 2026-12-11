@@ -44,6 +44,7 @@ PolicyReply parse(const std::string& line){
 }
 struct PolicyRuntime::Worker {
     HANDLE process=nullptr,input=nullptr,output=nullptr;
+    std::atomic<std::uint32_t> processId{0};
     std::atomic<bool> cancelled{false};
     ~Worker(){if(process){if(WaitForSingleObject(process,0)==WAIT_TIMEOUT)TerminateProcess(process,1);CloseHandle(process);}if(input)CloseHandle(input);if(output)CloseHandle(output);}
     void start(const std::string& python,const std::string& script,const std::string& weights,const std::string& algorithm){
@@ -56,7 +57,7 @@ struct PolicyRuntime::Worker {
         PROCESS_INFORMATION info{};auto command=quote(python)+L" -u "+quote(script)+L" "+quote(weights)+L" --algorithm "+quote(algorithm);
         bool ok=CreateProcessW(nullptr,command.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&startup,&info);cleanup();
         if(!ok)throw std::runtime_error("Cannot start the selected Python interpreter. Choose its python.exe path.");
-        process=info.hProcess;CloseHandle(info.hThread);
+        process=info.hProcess;processId=info.dwProcessId;CloseHandle(info.hThread);
     }
     std::string readLine(){
         auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);std::string line;
@@ -66,18 +67,23 @@ struct PolicyRuntime::Worker {
         }
         throw std::runtime_error("Policy request cancelled");
     }
+    template<class Send> PolicyReply exchange(Send&& send){
+        const auto started=std::chrono::steady_clock::now();send();auto reply=parse(readLine());
+        reply.inferenceMilliseconds=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();return reply;
+    }
     void write(const SignalObservation& observation){std::ostringstream text;text.imbue(std::locale::classic());text<<std::setprecision(17)<<"OBS "<<observation.density[0]<<' '<<observation.density[1]<<' '<<observation.mask[0]<<' '<<observation.mask[1]<<'\n';auto data=text.str();DWORD written=0;if(!WriteFile(input,data.data(),static_cast<DWORD>(data.size()),&written,nullptr) || written!=data.size())throw std::runtime_error("Cannot send policy observation");}
     void writeTraining(const TrainingSnapshot& observation,std::array<double,2> mask){std::ostringstream text;text.imbue(std::locale::classic());text<<std::setprecision(17)<<"OBS2";for(double value:trainingFeatures(observation))text<<' '<<value;text<<' '<<mask[0]<<' '<<mask[1]<<'\n';auto data=text.str();DWORD written=0;if(!WriteFile(input,data.data(),static_cast<DWORD>(data.size()),&written,nullptr) || written!=data.size())throw std::runtime_error("Cannot send training observation");}
     void writePractical(const TrainingSnapshot& observation,bool classification,bool legacyGroups,const std::vector<SignalRegion>& cameras,bool timing,bool greenHistory){std::ostringstream text;text.imbue(std::locale::classic());text<<std::setprecision(17)<<(greenHistory?"OBS8":timing?"OBS7":!cameras.empty()?"OBS6":legacyGroups?"OBS3":classification?"OBS5":"OBS4");for(double value:!cameras.empty()?cameraClassificationFeatures(observation,cameras,timing,greenHistory):legacyGroups?trainingFeatures(observation):classification?classificationFeatures(observation,greenHistory):practicalFeatures(observation))text<<' '<<value;for(int value:observation.actionMask)text<<' '<<value;text<<'\n';auto data=text.str();DWORD written=0;if(!WriteFile(input,data.data(),static_cast<DWORD>(data.size()),&written,nullptr) || written!=data.size())throw std::runtime_error("Cannot send practical observation");}
 };
 PolicyRuntime::~PolicyRuntime(){shutdown();}
-void PolicyRuntime::shutdown(){loaded_=training_=practical_=classification_=legacyGroups_=false;groups_=2;if(worker_)worker_->cancelled=true;if(pending_.valid())pending_.wait();pending_={};worker_.reset();}
+void PolicyRuntime::shutdown(){loaded_=training_=practical_=classification_=legacyGroups_=false;groups_=2;if(worker_)worker_->cancelled=true;if(pending_.valid())pending_.wait();pending_={};worker_.reset();completedInferences_=0;lastInferenceMilliseconds_=0;}
+std::uint32_t PolicyRuntime::workerProcessId() const {return worker_?worker_->processId.load():0;}
 void PolicyRuntime::load(const std::string& python,const std::string& script,const std::string& weights,const std::string& algorithm){
     shutdown();worker_=std::make_shared<Worker>();auto worker=worker_;
     pending_=std::async(std::launch::async,[=](){try{worker->start(python,script,weights,algorithm);return parse(worker->readLine());}catch(const std::exception& e){return PolicyReply{PolicyReply::Error,e.what(),{}};}});
 }
-void PolicyRuntime::request(const SignalObservation& observation){if(!loaded_ || busy())return;auto worker=worker_;pending_=std::async(std::launch::async,[worker,observation](){try{worker->write(observation);return parse(worker->readLine());}catch(const std::exception& e){return PolicyReply{PolicyReply::Error,e.what(),{}};}});}
-void PolicyRuntime::requestTraining(const TrainingSnapshot& observation,std::array<double,2> mask){if(!loaded_ || busy() || !training_)return;auto worker=worker_;pending_=std::async(std::launch::async,[worker,observation,mask](){try{worker->writeTraining(observation,mask);return parse(worker->readLine());}catch(const std::exception& e){return PolicyReply{PolicyReply::Error,e.what(),{}};}});}
-void PolicyRuntime::requestPractical(const TrainingSnapshot& observation){if(!loaded_ || busy() || !groupedSchema())return;auto worker=worker_;const int count=groups_;const auto cameras=contract_.cameras;const bool classification=classification_,legacyGroups=legacyGroups_,timing=contract_.cameraTiming,greenHistory=contract_.greenHistory;pending_=std::async(std::launch::async,[worker,observation,count,classification,legacyGroups,cameras,timing,greenHistory](){try{if(observation.groups.size()!=static_cast<std::size_t>(count) || observation.actionMask.size()!=static_cast<std::size_t>(count+1))throw std::runtime_error("Policy and junction group counts differ");worker->writePractical(observation,classification,legacyGroups,cameras,timing,greenHistory);return parse(worker->readLine());}catch(const std::exception& e){return PolicyReply{PolicyReply::Error,e.what(),{}};}});}
-bool PolicyRuntime::poll(PolicyReply& reply){if(!pending_.valid() || pending_.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return false;reply=pending_.get();if(reply.kind==PolicyReply::Ready){loaded_=true;training_=reply.training;practical_=reply.practical;classification_=reply.classification;legacyGroups_=reply.legacyGroups;groups_=reply.groups;contract_=reply;}else if(reply.kind==PolicyReply::Error || reply.kind==PolicyReply::SelectModel){loaded_=false;worker_.reset();}return true;}
+void PolicyRuntime::request(const SignalObservation& observation){if(!loaded_ || busy())return;auto worker=worker_;pending_=std::async(std::launch::async,[worker,observation](){try{return worker->exchange([&](){worker->write(observation);});}catch(const std::exception& e){return PolicyReply{PolicyReply::Error,e.what(),{}};}});}
+void PolicyRuntime::requestTraining(const TrainingSnapshot& observation,std::array<double,2> mask){if(!loaded_ || busy() || !training_)return;auto worker=worker_;pending_=std::async(std::launch::async,[worker,observation,mask](){try{return worker->exchange([&](){worker->writeTraining(observation,mask);});}catch(const std::exception& e){return PolicyReply{PolicyReply::Error,e.what(),{}};}});}
+void PolicyRuntime::requestPractical(const TrainingSnapshot& observation){if(!loaded_ || busy() || !groupedSchema())return;auto worker=worker_;const int count=groups_;const auto cameras=contract_.cameras;const bool classification=classification_,legacyGroups=legacyGroups_,timing=contract_.cameraTiming,greenHistory=contract_.greenHistory;pending_=std::async(std::launch::async,[worker,observation,count,classification,legacyGroups,cameras,timing,greenHistory](){try{if(observation.groups.size()!=static_cast<std::size_t>(count) || observation.actionMask.size()!=static_cast<std::size_t>(count+1))throw std::runtime_error("Policy and junction group counts differ");return worker->exchange([&](){worker->writePractical(observation,classification,legacyGroups,cameras,timing,greenHistory);});}catch(const std::exception& e){return PolicyReply{PolicyReply::Error,e.what(),{}};}});}
+bool PolicyRuntime::poll(PolicyReply& reply){if(!pending_.valid() || pending_.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return false;reply=pending_.get();if(reply.kind==PolicyReply::Ready){loaded_=true;training_=reply.training;practical_=reply.practical;classification_=reply.classification;legacyGroups_=reply.legacyGroups;groups_=reply.groups;contract_=reply;}else if(reply.kind==PolicyReply::Action || reply.kind==PolicyReply::HoldAction){++completedInferences_;lastInferenceMilliseconds_=reply.inferenceMilliseconds;}else if(reply.kind==PolicyReply::Error || reply.kind==PolicyReply::SelectModel){loaded_=false;worker_.reset();}return true;}
 }

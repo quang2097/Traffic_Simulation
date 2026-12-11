@@ -2,6 +2,7 @@
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
+#include <type_traits>
 
 namespace traffic {
 // An on-demand duration split into equal physics ticks no larger than 1/120 s.
@@ -20,7 +21,9 @@ public:
     }
     template<class Advance> bool advanceOne(Advance&& advance) {
         if(!active()) return false;
-        advance(tickSeconds_);
+        if constexpr(std::is_same_v<std::invoke_result_t<Advance,double>,bool>){
+            if(!advance(tickSeconds_))return false; // Waiting for inference consumes no requested simulation time.
+        }else advance(tickSeconds_);
         // The callback can cancel a batch after an engine error. Do not
         // underflow the counter and turn that cancellation into an endless run.
         if(!remainingTicks_) return false;

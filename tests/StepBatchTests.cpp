@@ -44,6 +44,11 @@ int main() {
         batch.request(.017); double elapsed=0;
         while(batch.active()) batch.advanceOne([&](double dt) { elapsed+=dt; });
         near(elapsed,.017,"non-integral tick duration advances exactly requested time");
+        batch.request(.5);const double waitingAt=manual.seconds();
+        for(int i=0;i<20;++i)require(!batch.advanceOne([](double){return false;}),"Waiting callback advanced the batch");
+        near(batch.completedSeconds(),0,"Inference waiting consumed requested duration");near(batch.remainingSeconds(),.5,"Inference waiting lost pending time");
+        while(batch.active())batch.advanceOne([&](double dt){manual.tick(dt);return true;});
+        near(manual.seconds()-waitingAt,.5,"Deferred manual step did not run its full duration");
         batch.request(1); batch.advanceOne([&](double dt) { manual.tick(dt); });
         double advanced=manual.seconds(); require(batch.progress()>0 && batch.progress()<1,"partial progress visible");
         bool busyRejected=false;

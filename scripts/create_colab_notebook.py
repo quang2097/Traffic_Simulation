@@ -28,14 +28,14 @@ def offline_helpers(source):
     module = DatasetFilesOnly().visit(module)
     excluded = {"online_steps", "online_batch_size", "online_lr", "replay_capacity",
                 "resume_weights", "project_root", "live_map", "live_nodes", "live_signals", "live_groups",
-                "online_duration", "online_max_vehicles"}
+                "online_duration", "online_max_vehicles", "cql_validation_interval", "show_training_plots"}
     body = []
     for node in module.body:
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
             continue
         if isinstance(node, ast.Import) and any(alias.name == "sys" for alias in node.names):
             continue
-        if isinstance(node, ast.FunctionDef) and node.name in ("train_live_ddqn", "live_epsilon", "select_live_action"):
+        if isinstance(node, ast.FunctionDef) and node.name in ("train_live_ddqn", "live_epsilon", "select_live_action", "live_validation_seeds", "evaluate_live_policy", "make_cql_traffic_validator", "save_live_checkpoint", "save_live_recovery"):
             continue
         if isinstance(node, ast.ClassDef) and node.name == "LiveEpisodeSampler":
             continue
@@ -44,6 +44,14 @@ def offline_helpers(source):
         body.append(node)
     module.body = body
     return '"""Offline schema-5/6/7/8 dataset validation, safety-masked network and CQL training."""\n'+ast.unparse(module)+"\n"
+
+
+def offline_diagnostics(source):
+    """Remove optional local live-history reporting from either notebook revision."""
+    source=source.split('\n# Greedy simulator validation is distinct from the offline held-out TD plot above.',1)[0]
+    for live in ("live=ddqn_hist,", "live=globals().get('ddqn_hist') or {'status': 'not_run'},"):
+        source=source.replace(live,"training_mode='offline_cql',")
+    return source
 
 
 def main():
@@ -128,9 +136,7 @@ print('Output folder:', cfg.output_dir)
     cell("code", "network", sources["network"].replace("if cfg.resume_weights:q_net=restore_policy_weights(q_net,cfg.resume_weights,profiles)\n", "")), cell("code", "training", """
 #@title 6. Offline safety-masked CQL training
 cql_hist, reward_scale, best_epoch = train_offline_cql(q_net, splits, cfg)
-"""), cell("code", "diagnostics", sources["diagnostics"].replace(
-        "validation=validation, test=test_metrics, live=ddqn_hist,",
-        "validation=validation, test=test_metrics, training_mode='offline_cql',")),
+"""), cell("code", "diagnostics", offline_diagnostics(sources["diagnostics"])),
     cell("code", "export-helper", export_helper), cell("code", "export", """
 #@title 8. Export verified weights and package results
 import zipfile

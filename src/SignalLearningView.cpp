@@ -70,7 +70,12 @@ void SimulationView::pollPolicy(bool allowRequest){
         // Keep the visible region consistent with those actual model inputs.
         if(policyRuntime_.groupedSchema())region.depth=queueConfig_.horizon;
     }policyRegions_=std::move(defaults);
-    if(workspace_==6 || workspace_==9 || policyHoldEnabled_ || policyTiming_.active())policyObservation_=observeSignals(lights_,simulation_.entities(),policyRegions_);
+    if(workspace_==6 || workspace_==9 || policyHoldEnabled_ || policyTiming_.active()){
+        policyGroupObservation_=observeSignalGroups(lights_,simulation_.entities(),policyRegions_);
+        // Keep the two-group wire contract only for older policy families.
+        for(int g=0;g<signalAgentCount;++g){policyObservation_.density[g]=policyGroupObservation_.density[g];policyObservation_.mask[g]=policyGroupObservation_.mask[g];}
+        policyObservation_.regions=policyGroupObservation_.regions;
+    }
     PolicyReply reply;
     if(policyRuntime_.poll(reply)){
         if(reply.kind==PolicyReply::Ready){policyAlgorithm_=reply.message;policyStatus_="Loaded "+reply.message+" policy. Assign groups and enable control.";
@@ -99,7 +104,7 @@ void SimulationView::policyPanel(){
     if(policyRuntime_.loaded() && policyRuntime_.groupedSchema())ImGui::Text("Green selection: %s",policyRuntime_.contract().lateSelection?"after full clearance":"committed before clearance");
     ImGui::Text("Open-junction cleanup: %s | %.1f s",stuckVehicleSettings_.junctionEnabled?"on":"off",stuckVehicleSettings_.junctionTimeoutSeconds);
     ImGui::Text("Vehicles removed in open junctions: %llu",static_cast<unsigned long long>(simulation_.removedJunctionVehicles()));
-    ImGui::TextWrapped("Practical policies control up to 64 synchronized groups using queue classes and controller clocks (five inputs/group for new models). Legacy traffic-v2 and density-v1 weights remain supported.");
+    ImGui::TextWrapped("Queue policies control up to 64 groups using camera queue classes and controller clocks. Timed-camera models also receive each camera's queue age and group green history. Older queue/wait and density weights remain supported.");
     auto load=[&](){
         stopPolicy();configurationPolicyPending_=false;configurationEnablePolicy_=false;policyKeepConfiguration_=false;policyAlgorithm_.clear();policyStatus_="Loading and validating policy...";
         policyRuntime_.load(policyPython_,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",policyPath_,families[policyFamily_]);
@@ -109,7 +114,7 @@ void SimulationView::policyPanel(){
         ImGui::BeginDisabled(policyTiming_.active() || holdTiming_.active());
         ImGui::SetNextItemWidth(-1);if(ImGui::InputTextWithHint("##policy_path","ONNX or TorchScript weights",policyPath_,sizeof(policyPath_)))changed();
         if(ImGui::Button("Browse weights")){auto path=browsePolicy(false);if(!path.empty()){std::snprintf(policyPath_,sizeof(policyPath_),"%s",path.c_str());changed();}}
-        ImGui::TextWrapped("Notebook export: select traffic_policy.pt and leave Model family on Auto. Its queue/wait inputs and three DQN actions are recognized automatically. ONNX exports also need their .data file when saved separately.");
+        ImGui::TextWrapped("Notebook export: select traffic_policy.pt and leave Model family on Auto. The export identifies its input layout and group actions. ONNX exports also need their .data file when saved separately.");
         ImGui::TextWrapped("train.ipynb: Auto recognizes its dueling TorchScript export. For its ONNX export, choose DuelingDQN; Auto also runs it using the same joint DQN action contract. Normalization is already inside these exports.");
         ImGui::TextWrapped("train (1).ipynb is supported by DuelingDQN too, including its embedded safety mask. Match its Tr, yellow and minimum green in Training data; its supplied settings are 20 / 3 / 5 seconds.");
         ImGui::TextWrapped("train (3).ipynb: Auto loads both the newer 20-input classifier model and the saved 56-input four-group model. Keep model_meta.json beside the export when available. Review missing timers and camera calibration in Training data.");
@@ -124,11 +129,20 @@ void SimulationView::policyPanel(){
             ImGui::TextWrapped("ONNX: numpy + onnxruntime. TorchScript: numpy + torch. Export requirements are in docs/RL_CONTROLLER.md.");ImGui::TreePop();
         }
         ImGui::EndDisabled();
-        if(policyRuntime_.busy())ImGui::TextUnformatted("Policy worker is busy...");
+        if(policyRuntime_.loaded())ImGui::Text("Python worker: connected | PID %u",policyRuntime_.workerProcessId());
+        else ImGui::TextUnformatted(policyRuntime_.busy()?"Python worker: loading":"Python worker: not loaded");
+        ImGui::Text("Inferences: %llu | last %.1f ms",static_cast<unsigned long long>(policyRuntime_.completedInferences()),policyRuntime_.lastInferenceMilliseconds());
         if(!policyAlgorithm_.empty())ImGui::Text("Loaded model: %s",policyAlgorithm_.c_str());
         if(policyRuntime_.loaded() && policyRuntime_.groupedSchema()){
-            int features=policyRuntime_.legacyGroupSchema()?14:policyRuntime_.classificationSchema()?5:8;
-            ImGui::Text("Model input: %d groups x %d features = %d",policyRuntime_.groupCount(),features,policyRuntime_.groupCount()*features);
+            const auto& contract=policyRuntime_.contract();const int groups=policyRuntime_.groupCount();
+            if(!contract.cameras.empty()){
+                const int cameras=static_cast<int>(contract.cameras.size()),cameraFeatures=contract.cameraTiming?2:1,groupFeatures=contract.greenHistory?5:4;
+                ImGui::Text("Model input: %d cameras + %d groups = %d values",cameras,groups,cameras*cameraFeatures+groups*groupFeatures);
+            }else{
+                const int features=policyRuntime_.legacyGroupSchema()?14:policyRuntime_.classificationSchema()?(contract.greenHistory?6:5):8;
+                ImGui::Text("Model input: %d groups x %d features = %d",groups,features,groups*features);
+            }
+            ImGui::Text("Model actions: %d group requests + Hold = %d",groups,groups+1);
             if(policyRuntime_.contract().timingMask!=511)ImGui::TextWrapped("Some timer/camera settings are absent from this export. Review the configured settings in Training data before enabling control.");
         }
         ImGui::TextWrapped("%s",policyStatus_.c_str());
@@ -189,7 +203,18 @@ void SimulationView::policyPanel(){
         for(std::size_t g=0;g<state.groups.size();++g)if(state.groups[g].phase>=0)ImGui::Text("Group %zu: last green started %.1f s ago",g+1,state.groups[g].sinceGreen);
     }
     ImGui::SeparatorText("Agent observations");
-    for(int group=0;group<2;++group){ImGui::Text("Group %d: %.2f%%",group+1,policyObservation_.density[group]*100);ImGui::ProgressBar(static_cast<float>(policyObservation_.density[group]),ImVec2(-1,0));}
+    ImGui::Text("Configured groups: %d",signalGroupCount(policyRegions_));
+    if(policyRuntime_.loaded()){
+        ImGui::Text("Loaded policy groups: %d",policyRuntime_.groupCount());
+        if(policyRuntime_.trainingSchema())ImGui::TextWrapped("Density percentages below are diagnostics. The policy receives its queue, phase, timer and history features shown above.");
+        else ImGui::TextWrapped("This older policy uses density inputs for two groups. Its control requires a matching two-group setup.");
+    }
+    ImGui::SeparatorText("Group density");
+    for(std::size_t group=0;group<policyGroupObservation_.density.size();++group){
+        ImGui::Text("Group %zu: %.2f%%",group+1,policyGroupObservation_.density[group]*100);
+        ImGui::ProgressBar(static_cast<float>(policyGroupObservation_.density[group]),ImVec2(-1,0));
+        if(!policyGroupObservation_.mask[group])ImGui::TextDisabled("No enabled observation areas assigned");
+    }
     ImGui::BeginDisabled(policyTiming_.active());
     float interval=static_cast<float>(policyInterval_),yellow=static_cast<float>(policyYellow_),clearance=static_cast<float>(policyClearance_);
     ImGui::SetNextItemWidth(-1);if(ImGui::SliderFloat("##policy_interval",&interval,1,30,"Decision interval: %.1f s") && std::isfinite(interval))policyInterval_=std::clamp(interval,1.f,30.f);

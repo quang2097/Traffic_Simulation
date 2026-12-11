@@ -127,13 +127,14 @@ private:
     SignalTimingController policyTiming_;
     std::vector<SignalRegion> policyRegions_;
     SignalObservation policyObservation_;
+    GroupSignalObservation policyGroupObservation_;
     char policyPath_[2048]{},policyPython_[2048]{};
     int policyFamily_=0;
     double policyInterval_=1,policyYellow_=3,policyClearance_=1,policyNextDecision_=0;
     std::uint64_t policyEpoch_=0,policyRequestEpoch_=0;
     bool policySelectionRequest_=false;
     bool policySelectModel_=false,policyShowRegions_=true,policyRestoreCamera_=false;
-    std::string policyStatus_="Load an exported policy to control two synchronized signal groups.",policyAlgorithm_;
+    std::string policyStatus_="Load an exported policy and match its trained signal groups.",policyAlgorithm_;
     const char* editorActionLabel() const;
     void canvas();
     bool simulationDisplay_=true;
@@ -153,7 +154,7 @@ private:
     void setNormalGroupTiming(int junction,int group,double green,double yellow,double red,double offset);
     void cancelPendingLine();
     void syncSignalMask();
-    void advanceTick(double seconds);
+    bool advanceTick(double seconds); // True when the engine accepts this time quantum; false while waiting.
     bool applyGraph(const NodeGraph& graph);
     void nodePopup();
     void roadSections(int road);

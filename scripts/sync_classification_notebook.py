@@ -1,7 +1,8 @@
-"""Regenerate the self-contained Colab notebook from its tested helper sources."""
+"""Regenerate the local training notebook from tested helper sources."""
 import ast
 import json
 from pathlib import Path
+from local_notebook_configuration import configuration_cells
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,10 +16,10 @@ def cell(kind, name, source):
 
 def embedded_helpers():
     helpers=(ROOT/"scripts/classification_notebook.py").read_text(encoding="utf-8")
-    helpers="\n".join(line for line in helpers.splitlines() if not line.startswith(("from camera_observations import ","from export_notebook_weights import ")))+"\n"
+    helpers="\n".join(line for line in helpers.splitlines() if not line.startswith(("from camera_observations import ","from export_notebook_weights import ","from training_performance import ")))+"\n"
     exporter=(ROOT/'scripts/export_notebook_weights.py').read_text(encoding='utf-8')
     profile=next(n for n in ast.parse(exporter).body if isinstance(n,ast.FunctionDef) and n.name=='training_reward_profile')
-    return (ROOT/"scripts/camera_observations.py").read_text(encoding="utf-8")+"\n"+ast.get_source_segment(exporter,profile)+"\n"+helpers
+    return (ROOT/"scripts/camera_observations.py").read_text(encoding="utf-8")+"\n"+ast.get_source_segment(exporter,profile)+"\n"+(ROOT/'scripts/training_performance.py').read_text(encoding='utf-8')+"\n"+helpers
 
 
 def main():
@@ -42,8 +43,9 @@ hold and all mandatory timers. Older data defaults to free; keep orders in separ
 Maximum-red enforcement comes from `max_red_enabled` / `max_red_s` in the dataset:
 `false` / `0` disables deadline switching. The other safety timers still apply.
 
-Optional Stage 2 uses the **real C++ Native simulator** and is off by default. Colab
-does not contain the local Windows executable. Run Stage 2 locally with a built
+Optional Stage 2 and periodic simulator validation use **Native only**. Live training
+is off by default; enable it in 3A. Colab does not contain the local Windows executable.
+Run Stage 2 locally with a built
 `build/traffic_training.exe` and the matching map, nodes and signals files. The old
 class-only surrogate has been removed: its invented rewards/queue dynamics were
 not evidence of improved real traffic control. Maximum-red protection and the full
@@ -73,90 +75,7 @@ missing = [name for name in ('numpy', 'torch', 'matplotlib', 'onnx', 'onnxruntim
 if missing:
     subprocess.check_call([sys.executable, '-m', 'pip', 'install', *missing])
 """), cell("code", "helpers", embedded_helpers()),
-    cell("code", "configuration", """
-#@title 3. Configuration
-ROOT_DIR = "/content/drive/MyDrive/shared training folder/Reinforcement learning/dataset5" #@param {type:"string"}
-OUTPUT_DIR = "/content/drive/MyDrive/shared training folder/Reinforcement learning/output6" #@param {type:"string"}
-SEED = 42 #@param {type:"integer"}
-CQL_EPOCHS = 200 #@param {type:"integer"}
-CQL_BATCH_SIZE = 128 #@param {type:"integer"}
-CQL_ALPHA = 0.12 #@param {type:"number"}
-CQL_SAMPLING = "uniform" #@param ["decision_balanced", "uniform"]
-CQL_DECISION_FRACTION = 0.75 #@param {type:"number"}
-# CQL_DECISION_FRACTION is used only with decision_balanced sampling.
-# Decision-balanced sampling gives switch-eligible states more training exposure.
-# Hold-only states remain in training; actions, rewards and safety masks stay intact.
-ONLINE_STEPS = 60000 #@param {type:"integer"}
-# Environment steps across all episodes; 0 skips live training.
-ONLINE_DURATION = 600.0 #@param {type:"number"}
-# ONLINE_DURATION is simulated seconds per live episode, not total training time.
-ONLINE_EPSILON_START = 0.5 #@param {type:"number"}
-ONLINE_EPSILON_END = 0.05 #@param {type:"number"}
-ONLINE_EPSILON_DECAY_FRACTION = 0.8 #@param {type:"number"}
-ONLINE_PROGRESS_INTERVAL = 1000 #@param {type:"integer"}
-ONLINE_REWARD_PROFILE = "sum_max_wait_v3" #@param ["sum_max_wait_v3", "mean_max_wait_v2", "dataset", "max_wait_v1"]
-ONLINE_LATE_SELECTION = True #@param {type:"boolean"}
-RESUME_WEIGHTS = "" #@param {type:"string"}
-ONLINE_SWITCH_PENALTY = 0.0 #@param {type:"number"}
-# Randomize traffic conditions at each live episode/reset.
-ONLINE_RANDOMIZE_MAX_VEHICLES = True #@param {type:"boolean"}
-ONLINE_MIN_VEHICLES = 50 #@param {type:"integer"}
-ONLINE_MAX_VEHICLES = 500 #@param {type:"integer"}
-ONLINE_RANDOMIZE_SEED = True #@param {type:"boolean"}
-ONLINE_SIMULATION_SEED = 42 #@param {type:"integer"}
-# Spawn-rate bounds are vehicles/second per spawn node.
-ONLINE_MIN_RATE = 0.02 #@param {type:"number"}
-ONLINE_MAX_RATE = 1.5 #@param {type:"number"}
-ONLINE_RATE_CHANGE_MIN = 10.0 #@param {type:"number"}
-ONLINE_RATE_CHANGE_MAX = 40.0 #@param {type:"number"}
-ONLINE_ZERO_PROBABILITY = 0.15 #@param {type:"number"}
-# Desired speeds in m/s, in this order: Bike, Motorbike, Car, Truck, Bus.
-# Divide km/h by 3.6 to get m/s. Std dev 0 gives a constant desired speed.
-ONLINE_SPEED_MEANS_M_S = "4,7,6,4.5,4.5" #@param {type:"string"}
-ONLINE_SPEED_STDDEVS_M_S = "0.6,1,1,0.7,0.7" #@param {type:"string"}
-ONLINE_RANDOMIZE_SPEED = False #@param {type:"boolean"}
-ONLINE_SPEED_FACTOR_MIN = 0.8 #@param {type:"number"}
-ONLINE_SPEED_FACTOR_MAX = 1.2 #@param {type:"number"}
-# 0 keeps map road limits; a positive value overrides all live roads in m/s.
-ONLINE_ROAD_SPEED_LIMIT_M_S = 0.0 #@param {type:"number"}
-ONLINE_REMOVE_STOPPED_OPEN_JUNCTIONS = True #@param {type:"boolean"}
-ONLINE_OPEN_JUNCTION_TIMEOUT_S = 3.0 #@param {type:"number"}
-# Optional live Stage 2: local project + built runner and matching scenario.
-PROJECT_ROOT = "" #@param {type:"string"}
-LIVE_MAP = "" #@param {type:"string"}
-LIVE_NODES = "" #@param {type:"string"}
-LIVE_SIGNALS = "" #@param {type:"string"}
-LIVE_GROUPS = "" #@param {type:"string"}
-
-cfg = TrainConfig(root_dir=ROOT_DIR, output_dir=OUTPUT_DIR, seed=SEED,
-                  cql_epochs=CQL_EPOCHS, cql_batch_size=CQL_BATCH_SIZE, cql_alpha=CQL_ALPHA,
-                  cql_sampling=CQL_SAMPLING,cql_decision_fraction=CQL_DECISION_FRACTION,
-                  online_steps=ONLINE_STEPS, online_duration=ONLINE_DURATION, project_root=PROJECT_ROOT,
-                  online_epsilon_start=ONLINE_EPSILON_START,online_epsilon_end=ONLINE_EPSILON_END,
-                  online_epsilon_decay_fraction=ONLINE_EPSILON_DECAY_FRACTION,online_progress_interval=ONLINE_PROGRESS_INTERVAL,
-                  online_reward_profile=ONLINE_REWARD_PROFILE,online_switch_penalty=ONLINE_SWITCH_PENALTY,
-                  online_late_selection=ONLINE_LATE_SELECTION,resume_weights=RESUME_WEIGHTS,
-                  live_map=LIVE_MAP, live_nodes=LIVE_NODES, live_signals=LIVE_SIGNALS, live_groups=LIVE_GROUPS,
-                  online_randomize_max_vehicles=ONLINE_RANDOMIZE_MAX_VEHICLES,
-                  online_min_vehicles=ONLINE_MIN_VEHICLES, online_max_vehicles=ONLINE_MAX_VEHICLES,
-                  online_randomize_seed=ONLINE_RANDOMIZE_SEED, online_seed=ONLINE_SIMULATION_SEED,
-                  online_min_rate=ONLINE_MIN_RATE, online_max_rate=ONLINE_MAX_RATE,
-                  online_rate_change_min=ONLINE_RATE_CHANGE_MIN, online_rate_change_max=ONLINE_RATE_CHANGE_MAX,
-                  online_zero_probability=ONLINE_ZERO_PROBABILITY,
-                  online_speed_means=ONLINE_SPEED_MEANS_M_S, online_speed_stds=ONLINE_SPEED_STDDEVS_M_S,
-                  online_randomize_speed=ONLINE_RANDOMIZE_SPEED,
-                  online_speed_factor_min=ONLINE_SPEED_FACTOR_MIN, online_speed_factor_max=ONLINE_SPEED_FACTOR_MAX,
-                  online_road_speed_limit=ONLINE_ROAD_SPEED_LIMIT_M_S,
-                  online_remove_stopped_open_junctions=ONLINE_REMOVE_STOPPED_OPEN_JUNCTIONS,
-                  online_open_junction_timeout_s=ONLINE_OPEN_JUNCTION_TIMEOUT_S)
-if not math.isfinite(cfg.online_duration) or cfg.online_duration <= 0:
-    raise ValueError('ONLINE_DURATION must be positive simulated seconds per episode')
-set_seed(cfg.seed)
-if cfg.device == 'cpu':
-    torch.set_num_threads(1)
-device = torch.device(cfg.device)
-print('Device:', device)
-"""), cell("code", "dataset", """
+    *configuration_cells(), cell("code", "dataset", """
 #@title 4. Validate data, deduplicate and split by simulation seed
 data = load_schema5_dataset(cfg.root_dir)
 profiles = data['meta']
@@ -171,14 +90,19 @@ q_net = TrafficQNetwork(cfg.group_count, cfg.hidden_dims, profiles['min_green_s'
 if cfg.resume_weights:q_net=restore_policy_weights(q_net,cfg.resume_weights,profiles)
 print(q_net)
 """), cell("code", "training", """
-#@title 6. Offline CQL, then optional live C++ Double-DQN
+#@title 6. Train and graph Native traffic performance
+ddqn_hist = None
 if cfg.resume_weights:
-    cql_hist=dict(td_loss=[],cql_loss=[],validation_td=[],validation_selection_td=[])
+    cql_hist=dict(td_loss=[],cql_loss=[],validation_td=[],validation_selection_td=[],traffic_validation=[])
     reward_scale=max(1.,float(np.percentile(np.abs([r['reward'] for r in splits['train']]),90)));best_epoch=None
-    print('Loaded existing weights; skipping offline CQL and continuing live DDQN.')
+    print('Loaded existing weights; skipping offline CQL.')
 else:
-    cql_hist, reward_scale, best_epoch = train_offline_cql(q_net, splits, cfg)
-ddqn_hist = train_live_ddqn(q_net, data, splits, cfg, reward_scale)
+    cql_traffic_validator = make_cql_traffic_validator(data, splits, cfg)
+    cql_hist, reward_scale, best_epoch = train_offline_cql(q_net, splits, cfg, cql_traffic_validator)
+if RUN_LIVE_TRAINING:
+    ddqn_hist = train_live_ddqn(q_net, data, splits, cfg, reward_scale, cql_hist)
+else:
+    print('Live DDQN is off. Enable RUN_LIVE_TRAINING in 3A for live learning and episode graphs.')
 """), cell("code", "diagnostics", """
 #@title 7. Held-out diagnostics and reproducibility report
 from dataclasses import asdict
@@ -188,10 +112,11 @@ out_dir.mkdir(parents=True, exist_ok=True)
 validation = validation_metrics(q_net, splits['validation'], cfg, reward_scale)
 test_metrics = validation_metrics(q_net, splits['test'], cfg, reward_scale)
 report = dict(dataset=data['audit'], config=asdict(cfg), reward_scale=reward_scale, best_epoch=best_epoch,
-              checkpoint_selection=cfg.cql_sampling,
+              checkpoint_selection=cql_hist.get('checkpoint_selection',cfg.cql_sampling),
+              offline=dict(history=cql_hist,selected_epoch=best_epoch),
               training_decision_coverage=decision_coverage(splits['train']),
               seeds={name: sorted({r['seed'] for r in rows}) for name,rows in splits.items()},
-              validation=validation, test=test_metrics, live=ddqn_hist,
+              validation=validation, test=test_metrics, live=globals().get('ddqn_hist') or {'status': 'not_run'},
               controller={k: profiles[k] for k in PROFILE_KEYS},
               simulation=profiles.get('simulation'),
               reward_profile=training_reward_profile(profiles),
@@ -201,6 +126,23 @@ print(json.dumps({'validation': validation, 'test': test_metrics}, indent=2))
 metrics = test_metrics or validation
 plot_training_diagnostics(cql_hist, metrics, cfg.group_count)
 plt.show()
+# Greedy simulator validation is distinct from the offline held-out TD plot above.
+live_report = globals().get('ddqn_hist') or {}
+for stage, rows in (('Offline CQL epochs', cql_hist.get('traffic_validation', [])),
+                    ('Live DDQN checkpoints', live_report.get('validation_rollouts', []))):
+    if not rows:
+        continue
+    print(stage + ' — greedy Native simulation, exploration = 0:')
+    for row in rows:
+        at = row.get('epoch', row['step'])
+        print(f"{at:>7,}: mean stop {row['mean_stopped_s']:.2f} s | worst max {row['worst_max_stopped_s']:.2f} s | arrivals {row['total_arrivals']} | removals {row['total_removals']} | cost/s {row['mean_reward_cost_per_s']:.3f}")
+if live_report.get('episodes'):
+    print('Training episodes include exploration and randomized traffic; use greedy validation for policy comparisons.')
+print('Offline selected epoch:', best_epoch,
+      '| Exported live step:', live_report.get('exported_live_step'),
+      '| Live selection:', live_report.get('exported_checkpoint_selection'))
+performance = save_training_performance(live_report, cql_hist, cfg.output_dir, show=True)
+print('Graphs, CSV metrics and performance_summary.json:', cfg.output_dir)
 """), cell("code", "export-helper", (ROOT/"scripts/export_notebook_weights.py").read_text(encoding="utf-8")),
     cell("code", "export", """
 #@title 8. Export verified weights with embedded camera calibration
@@ -212,13 +154,19 @@ with zipfile.ZipFile(bundle, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
     for name in ('traffic_policy.pt', 'traffic_policy.onnx', 'traffic_policy.pt.json',
                  'traffic_policy.onnx.json', 'model_meta.json', 'training_report.json'):
         archive.write(out_dir/name, arcname=name)
+# Include the recorded performance artifacts with the model bundle.
+with zipfile.ZipFile(bundle, 'a', compression=zipfile.ZIP_DEFLATED) as archive:
+    for pattern in ('*performance.png', 'training_episode_context.png', '*metrics.csv', '*per_seed.csv',
+                    'performance_summary.json', 'live_validation.jsonl', 'cql_validation.jsonl'):
+        for artifact in sorted(out_dir.glob(pattern)):
+            if artifact.name not in archive.namelist(): archive.write(artifact, arcname=artifact.name)
 print(json.dumps(exported, indent=2))
 print('Bundle:', bundle)
 print('Load either weight with Model family: Auto. Use camera settings from weights to restore its exact ROI.')
 # In Colab, optionally download everything together:
 # from google.colab import files
-# files.download(str(bundle))
-""")]
+# files.download(str(bundle))""")]
+    next(c for c in cells if c['id']=='helpers')['metadata'].update(jupyter={'source_hidden':True},tags=['hide-input'])
     notebook = dict(cells=cells, metadata=dict(kernelspec=dict(display_name="Python 3", language="python", name="python3"), language_info=dict(name="python")), nbformat=4, nbformat_minor=5)
     path = ROOT/"training script/train 1232026.ipynb"
     path.write_text(json.dumps(notebook, indent=1, ensure_ascii=False)+"\n", encoding="utf-8")

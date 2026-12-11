@@ -5,6 +5,7 @@
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
+#include <vector>
 using namespace traffic;
 namespace fs=std::filesystem;
 void need(bool ok,const char* why){if(!ok)throw std::runtime_error(why);}
@@ -33,5 +34,15 @@ int main(){try{
     auto collection=root/"collection";record((collection/"episode-old").u8string(),31);auto next=dataset.begin(collection.u8string(),true,32);record(next,32);dataset.finish();
     auto imported=read(collection/"transitions.jsonl");need(imported.find("\"seed\":31")!=std::string::npos && imported.find("\"seed\":32")!=std::string::npos,"Existing episode folders were not included in the combined dataset");
     auto cancelled=dataset.begin(root.u8string(),true,77);dataset.cancel();need(!dataset.active(),"Cancelled session kept the writer lock");
+    auto blocked=dataset.begin(root.u8string(),true,78);record(blocked,78);const auto beforeFailure=read(combined);
+    std::vector<fs::path> blocks;
+    for(const auto& suffix:{std::string(),std::string("-retry-1"),std::string("-retry-2")}){
+        auto path=root/(".transitions-"+fs::u8path(blocked).filename().u8string()+suffix+".tmp");fs::create_directory(path);std::ofstream(path/"held-open-marker")<<"blocked";blocks.push_back(path);
+    }
+    std::string error;try{dataset.finish();}catch(const std::exception& failure){error=failure.what();}
+    need(error.find("after 3 attempts")!=std::string::npos && error.find(".transitions-")!=std::string::npos && error.find(blocked)!=std::string::npos,"Write failure omitted operation, paths or retry context");
+    need(dataset.active() && read(combined)==beforeFailure,"Failed publication damaged the prior dataset or discarded its retry");
+    for(const auto& path:blocks){fs::remove(path/"held-open-marker");fs::remove(path);}
+    dataset.finish();need(read(combined).size()>beforeFailure.size(),"Retry could not recover a completed recording after an I/O failure");
     std::cout<<"Training append: byte preservation, run IDs, concurrency, retries, legacy datasets and episode import passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

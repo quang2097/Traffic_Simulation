@@ -1,8 +1,20 @@
-# Traffic Lab — Native and SUMO
+# Traffic Lab — Native simulation
 
 The desktop application runs on Windows and includes the Native traffic engine,
-optional SUMO simulation, dataset recording, and RL policy control. The build below
+dataset recording, and RL policy control. The build below
 produces **`traffic_lab.exe` with all current features**.
+
+**Development direction (2026-12-10): Native is the engine used for training,
+validation, and ongoing simulation development and optimization.** The retained
+SUMO integration is legacy; no further SUMO development or optimization is planned.
+Training and validation scripts launch only the Native runner and require no SUMO runtime.
+
+**New training workflow:** [train 12102026.ipynb](training%20script/train%2012102026.ipynb)
+starts fresh with the current Native camera inputs, safety pipeline and waiting
+objective. It collects new demonstrations, trains a shared camera/group DDQN,
+selects weights using measured traffic rollouts, and saves full learning state.
+It does not load older policies or convert older datasets. See the
+[new training guide](docs/NATIVE_TRAINING_12102026.md).
 
 For developers and AI collaborators, start with the detailed
 [system implementation handoff](docs/AI_SYSTEM_HANDOFF.md), covering architecture,
@@ -86,7 +98,7 @@ cmake --build build --target traffic_ui traffic_training --parallel 4
 .\build\traffic_lab.exe
 ```
 
-## Optional SUMO runtime
+## Optional SUMO runtime (legacy)
 
 Install a 64-bit [Python for Windows](https://www.python.org/downloads/windows/).
 The examples below use the tested Python 3.13 interpreter. In **PowerShell**, from
@@ -152,7 +164,7 @@ If you use a different Python environment, add
 | CMake reports a different generator/compiler or an old source path | Configure a fresh build directory, such as `-B build/clean`, then use that same directory for building, testing and launching. CMake caches belong to one checkout/toolchain. |
 | Linker cannot overwrite the `.exe` | Close the running app, or configure another name with `-DTRAFFIC_UI_OUTPUT_NAME=traffic_lab_new`. |
 | Missing `libstdc++-6.dll`, `libgcc_s_seh-1.dll` or `libwinpthread-1.dll` | Launch from **MSYS2 UCRT64**, or add `C:\msys64\ucrt64\bin` to the launching terminal's `PATH`. |
-| SUMO reports a missing runtime | Follow **Optional SUMO runtime** above, or set `SUMO_HOME` to the folder containing `bin/sumo.exe`. |
+| Legacy SUMO mode reports a missing runtime | Follow **Optional SUMO runtime (legacy)** above, or set `SUMO_HOME` to the folder containing `bin/sumo.exe`. Current Native training/validation does not require this. |
 | Python/model dependencies are missing | Install them into the exact interpreter selected in the RL panel; rerun CMake configuration to register Python tests. |
 
 ## Features

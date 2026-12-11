@@ -1,4 +1,9 @@
-# Actual SUMO backend
+# SUMO backend (legacy)
+
+**Status, 2026-12-10:** Native is the project's engine for ongoing development,
+optimization, live training and validation. SUMO is retained legacy functionality;
+no further SUMO development or optimization is planned. The details below describe
+the existing implementation. The training and validation scripts do not use it.
 
 `build/traffic_lab.exe` is the current ImGui application, with separate Native and SUMO sections. This document describes SUMO mode. `traffic_demo` also uses this backend. SUMO remains a separate headless C++ process connected over loopback TCP using the TraCI protocol. This avoids mixing the MSVC ABI of the official runtime with the project's MinGW ABI. The application, exporter, protocol client, handoff and viewer are C++17; there is no Python simulation bridge and no SUMO GUI.
 

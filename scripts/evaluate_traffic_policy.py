@@ -51,7 +51,7 @@ def evaluate(policy, args, seed, baseline=False):
             counts[action]+=1;voluntary_holds+=int(choice and action==policy.groups)
             observation, _, terminated, truncated, info = env.step(action)
             finished = terminated or truncated
-    return dict(controller=name, seed=seed, simulation_seconds=info["time"],
+    return dict(engine=info['engine'],controller=name, seed=seed, simulation_seconds=info["time"],
                 completed=info["arrivals"], throughput_per_hour=info["arrivals"]*3600/info["time"],
                 removed_open_junction_vehicles=info['removed_open_junction_vehicles'],
                 camera_stopped_vehicle_seconds=info["observed_delay_s"],

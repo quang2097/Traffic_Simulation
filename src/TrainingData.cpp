@@ -253,7 +253,7 @@ void TrainingRecorder::open(const std::string& directory,std::uint32_t seed,cons
     }
     if(options_.vehicleRemoval && (!std::isfinite(options_.vehicleRemoval->junctionTimeoutSeconds) || options_.vehicleRemoval->junctionTimeoutSeconds<1 || options_.vehicleRemoval->junctionTimeoutSeconds>3600))throw std::invalid_argument("Open-junction timeout must be 1-3600 seconds");
     close();rewardClockInitialized_=false;rewardTrace_.clear();lastRewardTrace_.clear();auto path=std::filesystem::u8path(directory);if(std::filesystem::exists(path) && !std::filesystem::is_empty(path))throw std::invalid_argument("Training directory must be new or empty; existing data will not be overwritten");std::filesystem::create_directories(path);directory_=directory;seed_=seed;sessionId_=options.sessionId.empty()?path.filename().u8string():options.sessionId;if(sessionId_.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")!=std::string::npos)throw std::invalid_argument("Invalid training session ID");
-    auto file=[&](std::ofstream& stream,const char* name){stream.exceptions(std::ios::badbit|std::ios::failbit);stream.open(path/name);stream<<std::setprecision(17);};
+    auto file=[&](std::ofstream& stream,const char* name){try{stream.exceptions(std::ios::badbit|std::ios::failbit);stream.open(path/name);stream<<std::setprecision(17);}catch(const std::ios_base::failure& failure){throw std::runtime_error("Cannot open training recording '"+(path/name).u8string()+"': "+failure.what());}};
     file(groups_,"groups.csv");file(lights_,"lights.csv");file(waits_,"wait_episodes.csv");file(rates_,"spawn_rates.csv");file(spawns_,"spawn_attempts.csv");file(transitions_,"transitions.jsonl");file(queueChanges_,"camera_queue_changes.csv");queueChanges_<<"time_s,signal_id,group,previous_queue_code,queue_code,previous_duration_s\n";
     const char* header="time_s,id,queue_code,queue_label,visible_queue_m,queued_vehicles,camera_limit,phase,phase_age_s,red_age_s,tr_remaining_s,wait_count,wait_min_s,wait_max_s,wait_median_s,wait_mean_s,density,tg_remaining_s,visible_vehicles,approach_flow_rate,queue_age_s,queue_changed_at_s,time_since_green_s,last_green_at_s\n";groups_<<header;lights_<<header;waits_<<"episode,vehicle_id,signal_id,group,first_stop_s,end_s,cumulative_wait_s,stop_bursts,outcome\n";rates_<<"time_s,node_id,vehicles_per_s\n";spawns_<<"time_s,node_id,rate,inserted\n";
     std::ofstream meta(path/"metadata.json");meta<<std::setprecision(17)<<"{\"schema\":"<<(options_.lateSelection?9:options_.practical && options_.greenHistory?8:!options_.cameras.empty()?(options_.cameraTiming?7:6):options_.practical?5:groupCount_==2?2:3)<<",\"group_count\":"<<groupCount_<<",\"group_order\":\""<<groupOrderName(options_.groupOrder)<<"\",\"seed\":"<<seed<<",\"camera_range_m\":"<<queue.horizon<<",\"short_limit_m\":"<<queue.shortLimit<<",\"moderate_limit_m\":"<<queue.moderateLimit<<",\"stopped_speed_m_s\":"<<queue.stoppedSpeed<<",\"max_red_enabled\":"<<(maxRedEnabled_?"true":"false")<<",\"max_red_s\":"<<maxRed<<",\"Tr_s\":"<<tr<<",\"Tg_s\":"<<options_.tg<<",\"min_green_s\":"<<options_.minGreen<<",\"decision_interval_s\":"<<options_.decisionInterval<<",\"switch_penalty\":"<<options_.switchPenalty<<",\"yellow_s\":"<<yellow<<",\"extra_clearance_s\":"<<clearance<<",\"rate_min\":"<<demand.minimum<<",\"rate_max\":"<<demand.maximum<<",\"rate_change_min_s\":"<<demand.changeMin<<",\"rate_change_max_s\":"<<demand.changeMax<<",\"zero_rate_probability\":"<<demand.zeroProbability;
@@ -360,5 +360,17 @@ void TrainingRecorder::transition(const TrainingSnapshot& state,int requested,co
     }
     transitions_<<",\"observed_delay_delta_s\":"<<next.observedDelay-state.observedDelay<<",\"switches_during_transition\":"<<next.switches-state.switches<<",\"decision\":"<<(state.decisionReady?"true":"false")<<",\"terminated\":false,\"truncated\":"<<(done?"true":"false")<<",\"done\":"<<(done?"true":"false")<<",\"max_red_enabled\":"<<(maxRedEnabled_?"true":"false")<<",\"forced_switch\":"<<(forced?"true":"false")<<"}\n";
 }
-void TrainingRecorder::close(){for(auto* stream:{&groups_,&lights_,&waits_,&rates_,&spawns_,&transitions_,&queueChanges_}){if(stream->is_open())stream->close();stream->clear();}}
+void TrainingRecorder::close(){
+    std::string failure;
+    for(auto item:{std::pair<std::ofstream*,const char*>{&groups_,"groups.csv"},{&lights_,"lights.csv"},{&waits_,"wait_episodes.csv"},{&rates_,"spawn_rates.csv"},{&spawns_,"spawn_attempts.csv"},{&transitions_,"transitions.jsonl"},{&queueChanges_,"camera_queue_changes.csv"}}){
+        auto& stream=*item.first;const auto mask=stream.exceptions();
+        try{if(stream.is_open())stream.close();}
+        catch(const std::ios_base::failure& error){
+            if(failure.empty())failure="Cannot flush/close training recording '"+(std::filesystem::u8path(directory_)/item.second).u8string()+"': "+error.what();
+            stream.exceptions(std::ios::goodbit);if(stream.is_open())stream.close();
+        }
+        stream.clear();stream.exceptions(mask);
+    }
+    if(!failure.empty())throw std::runtime_error(failure+". The run files are preserved; check storage space and access permissions.");
+}
 }

@@ -108,13 +108,18 @@ class ClassificationNotebookTests(unittest.TestCase):
                 if cell['cell_type']!='code' or cell['id'] in ('setup','dependencies'): continue
                 source=''.join(cell['source'])
                 if cell['id']=='helpers':
-                    self.assertEqual(source.rstrip(),(ROOT/'scripts/classification_notebook.py').read_text(encoding='utf-8').rstrip())
+                    from sync_classification_notebook import embedded_helpers
+                    self.assertEqual(source.rstrip(),embedded_helpers().rstrip())
                 if cell['id']=='export-helper':
                     self.assertEqual(source.rstrip(),(ROOT/'scripts/export_notebook_weights.py').read_text(encoding='utf-8').rstrip())
                 exec(compile(source,str(ROOT/'training script/train 1232026.ipynb')+':'+cell['id'],'exec'),scope)
                 if cell['id']=='configuration':
                     cfg=scope['cfg'];cfg.root_dir=str(dataset);cfg.output_dir=str(directory/'weights')
                     cfg.cql_epochs=2;cfg.cql_batch_size=2;cfg.device='cpu'
+                    cfg.cql_validation_interval=0;cfg.show_training_plots=False
+                    # A user's saved live switch/budget must not start their
+                    # long training run while executing this fixture notebook.
+                    scope['RUN_LIVE_TRAINING']=False
                     scope['device']=torch.device('cpu')
             output=directory/'weights'
             self.assertTrue((output/'traffic_policy_bundle.zip').exists())
@@ -131,11 +136,11 @@ class ClassificationNotebookTests(unittest.TestCase):
                 self.assertEqual((policy.timing['camera_range'],policy.timing['short_limit'],policy.timing['moderate_limit']),(73,17,49))
                 self.assertEqual(policy.predict(state.tolist(),[0,0,0,0,1]),[0]*4)
             # Exercise live Stage 2 briefly against actual C++ dynamics.
-            cfg=scope['cfg'];cfg.online_steps=4;cfg.online_batch_size=2;cfg.project_root=str(ROOT)
+            cfg=scope['cfg'];cfg.online_steps=4;cfg.online_batch_size=2;cfg.project_root=str(ROOT);cfg.online_validation_interval=0
             paths=ROOT/'tests/fixtures/signal-compliance'
             cfg.live_map=str(paths/'custom-map3.png');cfg.live_nodes=str(paths/'seven-lane-routing4.nodes')
             cfg.live_signals=str(paths/'seven-lane-routing4.nodes.signals');cfg.live_groups='0,1,2,3';cfg.online_duration=20
-            live=train_live_ddqn(scope['q_net'],scope['data'],scope['splits'],cfg,scope['reward_scale'])
+            live=scope['train_live_ddqn'](scope['q_net'],scope['data'],scope['splits'],cfg,scope['reward_scale'])
             self.assertGreater(len(live['ddqn_loss']),0)
             self.assertFalse(set(live['training_seeds']) & {r['seed'] for r in scope['splits']['validation']+scope['splits']['test']})
             # Force a known action for the C++ transport/UI contract, independently of training quality.
@@ -149,9 +154,12 @@ class ClassificationNotebookTests(unittest.TestCase):
                                        str(ROOT/'scripts/rl_policy_worker.py'),str(output/f'traffic_policy.{extension}'),'4','5'],
                                       capture_output=True,text=True,timeout=45)
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-            result=subprocess.run([str(ROOT/'build/sumo_ui_smoke.exe'),'policy-notebook',sys.executable,str(output/'traffic_policy.pt')],
-                                  cwd=ROOT/'build',capture_output=True,text=True,timeout=60)
-            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            # A native Windows child can pass inherited capture-pipe handles to
+            # its worker. A file keeps communicate() from waiting on that EOF.
+            with tempfile.TemporaryFile(mode='w+',encoding='utf-8') as log:
+                result=subprocess.run([str(ROOT/'build/sumo_ui_smoke.exe'),'policy-notebook-native',sys.executable,str(output/'traffic_policy.pt')],
+                                      cwd=ROOT/'build',stdout=log,stderr=subprocess.STDOUT,text=True,timeout=60)
+                log.seek(0);self.assertEqual(result.returncode,0,log.read())
 
 
 if __name__=='__main__':

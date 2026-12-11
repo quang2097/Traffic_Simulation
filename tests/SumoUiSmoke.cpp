@@ -13,6 +13,7 @@
 #include <sstream>
 #include <iomanip>
 #include <limits>
+#include <cmath>
 
 namespace {
 void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
@@ -23,6 +24,114 @@ void render(traffic::SimulationView& view,double seconds=0){
 }
 namespace traffic {
 struct SimulationViewTestAccess {
+    static void auditSavedPolicy(SimulationView& view,const char* configuration,const char* python,const char* weights,const char* folder,double duration,bool fixed,int seed,int maximumVehicles){
+        require(std::isfinite(duration) && duration>0 && maximumVehicles>0,"Audit requires a positive duration and vehicle cap");
+        view.loadConfiguration(configuration);view.stopPolicy();view.policyRuntime_.shutdown();
+        view.configurationPolicyPending_=false;view.configurationEnablePolicy_=false;view.seed_=seed;view.maximumVehicles_=maximumVehicles;
+        view.reset();require(view.engineReady_,view.status_.c_str());view.workspace_=6;
+        if(!fixed){
+            view.policyRuntime_.load(python,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",weights,"Auto");
+            const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(40);
+            while(!view.policyRuntime_.loaded() || view.policyRuntime_.busy()){
+                view.pollPolicy(false);if(std::chrono::steady_clock::now()>until)throw std::runtime_error("Audit policy did not load");
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            view.enableLoadedPolicy();
+        }
+        const auto output=std::filesystem::u8path(folder);std::filesystem::create_directories(output);
+        std::ofstream states(output/"states.jsonl");states<<std::setprecision(17);
+        std::uint64_t previous=0;std::vector<std::uint64_t> counts(5);double nextSample=0;int samples=0;
+        const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(240);
+        while(view.simulation_.seconds()+1e-9<duration){
+            view.pollPolicy();advancePolicy(view,.1);
+            const auto replies=view.policyRuntime_.completedInferences();if(replies>previous){counts.at(view.trainingAction_<0?4:view.trainingAction_)+=replies-previous;previous=replies;}
+            if(view.simulation_.seconds()+1e-9>=nextSample){
+                auto state=view.trainingSnapshot();const auto& contract=view.policyRuntime_.contract();
+                auto values=!fixed?cameraClassificationFeatures(state,contract.cameras,contract.cameraTiming,contract.greenHistory):cameraClassificationFeatures(state,view.policyRegions_,true,true);
+                states<<"{\"time\":"<<state.time<<",\"observation\":[";for(std::size_t i=0;i<values.size();++i){if(i)states<<',';states<<values[i];}
+                states<<"],\"mask\":[";for(std::size_t i=0;i<state.actionMask.size();++i){if(i)states<<',';states<<state.actionMask[i];}
+                states<<"],\"last_action\":"<<(view.trainingAction_<0?4:view.trainingAction_)<<",\"max_stop\":"<<state.currentMaxStop<<",\"mean_stop\":"<<state.currentMeanStop<<"}\n";
+                nextSample+=1;++samples;
+            }
+            if(std::chrono::steady_clock::now()>until)throw std::runtime_error("Saved-config policy audit exceeded its time budget");
+        }
+        auto stats=view.simulation_.stopStatistics();auto state=view.trainingSnapshot();std::ofstream report(output/"summary.json");report<<std::setprecision(17);
+        report<<"{\"seed\":"<<seed<<",\"vehicle_cap\":"<<maximumVehicles<<",\"seconds\":"<<view.simulation_.seconds()<<",\"completed\":"<<view.simulation_.completed()<<",\"active\":"<<view.simulation_.entities().size()
+              <<",\"mean_stop\":"<<stats.meanSeconds<<",\"max_stop\":"<<stats.maxSeconds<<",\"removed\":"<<view.simulation_.removedJunctionVehicles()
+              <<",\"camera_stopped_vehicle_seconds\":"<<state.observedDelay<<",\"current_max_stop_s\":"<<state.currentMaxStop
+              <<",\"engine\":\""<<(view.engine_==SimulationEngine::Native?"Native":"SUMO")<<"\",\"action_counts\":[";
+        for(std::size_t i=0;i<counts.size();++i){if(i)report<<',';report<<counts[i];}report<<"],\"samples\":"<<samples<<"}\n";
+        view.stopPolicy();view.policyRuntime_.shutdown();
+    }
+    static void advancePolicy(SimulationView& view,double seconds){
+        const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(30);
+        while(!view.advanceTick(seconds)){
+            require(view.engineReady_,view.status_.c_str());
+            if(std::chrono::steady_clock::now()>until)throw std::runtime_error("Policy tick did not resume after inference");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+    static void policyLatency(SimulationView& view,const char* python,const char* script,const char* weights,const char* report){
+        const auto root=std::filesystem::path(TRAFFIC_PROJECT_ROOT)/"Map";
+        view.source_=Map::fromPng((root/"hallo.png").u8string(),1);view.graph_=NodeGraph::load((root/"hallo.nodes").u8string());
+        view.lights_.clear();view.running_=false;view.seed_=900;view.reset();
+        view.simulation_.loadTrafficLights((root/"hallo.nodes.signals").u8string());view.lights_=view.simulation_.trafficLights();
+        view.policyRegions_=defaultSignalRegions(view.lights_);view.automatic_=true;view.maximumVehicles_=30;view.workspace_=6;
+        for(auto& node:view.graph_.nodes)if(node.spawn)node.rate=.5;
+        view.policyRuntime_.load(python,script,weights,"Auto");
+        const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(90);
+        while(!view.policyRuntime_.loaded() || view.policyRuntime_.busy()){
+            view.pollPolicy(false);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Delayed worker did not load");
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        view.enableLoadedPolicy();const auto workerId=view.policyRuntime_.workerProcessId();require(workerId!=0,"Loaded Python worker has no process identity");
+        double pendingAdvance=0;std::ostringstream phases;phases<<std::setprecision(17);
+        while(view.simulation_.seconds()+1e-9<30){
+            view.pollPolicy();const bool pending=view.policyRuntime_.busy();const auto replies=view.policyRuntime_.completedInferences();const double before=view.simulation_.seconds();
+            view.advanceTick(.1);const double after=view.simulation_.seconds();if(pending && replies==view.policyRuntime_.completedInferences())pendingAdvance+=after-before;
+            require(view.policyRuntime_.workerProcessId()==workerId,"Python was restarted during inference");
+            if(after>before){phases<<after<<':';for(const auto& light:view.lights_)phases<<static_cast<int>(light.phase(after));phases<<';';}
+            if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Delayed policy did not make progress");
+            if(view.policyRuntime_.busy())std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        view.clockMode_=1;view.stepBatch_.request(2.);const double manualStart=view.simulation_.seconds();
+        while(view.stepBatch_.active()){
+            render(view);if(view.policyRuntime_.busy())std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Manual step did not finish with delayed inference");
+        }
+        require(std::abs(view.simulation_.seconds()-manualStart-2.)<1e-7,"Manual step budget was consumed while Python was busy");
+        ImGui::NewFrame();ImGui::Begin("Worker status test");ImGui::LogToBuffer();view.policyPanel();
+        const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();
+        require(text.find("Python worker: connected")!=std::string::npos && text.find("Inferences:")!=std::string::npos,"Worker connection/latency diagnostics missing");
+        require(text.find("Policy worker is busy...")==std::string::npos,"Busy inference still inserts/removes a status row");
+        const auto waits=view.simulation_.stopStatistics();std::ofstream out(std::filesystem::u8path(report));out<<std::setprecision(17);
+        out<<"{\"advanced_while_pending_s\":"<<pendingAdvance<<",\"time\":"<<view.simulation_.seconds()<<",\"arrivals\":"<<view.simulation_.completed()
+           <<",\"active\":"<<view.simulation_.entities().size()<<",\"mean_stop_s\":"<<waits.meanSeconds<<",\"max_stop_s\":"<<waits.maxSeconds
+           <<",\"observed_delay_s\":"<<view.trainingSnapshot().observedDelay<<",\"phases\":\""<<phases.str()<<"\"}\n";
+        view.stopPolicy();view.policyRuntime_.shutdown();
+    }
+    static void groupObservations(SimulationView& view){
+        view.cancelEditorAction();view.running_=false;view.automatic_=false;view.graph_={};view.lights_.clear();
+        view.source_=Map(250,150,std::vector<Tile>(37500,Tile::Road));
+        for(int group=0;group<4;++group)for(int camera=0;camera<2;++camera){
+            TrafficLight light;light.id=1+2*group+camera;const double x=80+100*camera,y=25+30*group;
+            light.a={x,y-4};light.b={x,y+4};light.outDirection={1,0};light.trJunction=0;light.trGroup=group;
+            view.lights_.push_back(light);
+        }
+        view.reset();view.workspace_=6;
+        for(int group=0;group<4;++group)require(view.simulation_.spawnAt({70.,25.+30*group},{100.,25.+30*group},VehicleKind::Car,0),"Group density fixture could not insert a vehicle");
+        view.pollPolicy(false);
+        require(view.policyGroupObservation_.density.size()==4 && view.policyRegions_.size()==8,"Four-group/eight-camera observations were truncated");
+        for(int group=0;group<4;++group)require(view.policyGroupObservation_.mask[group] && view.policyGroupObservation_.density[group]>0,"Configured group has no density measurement");
+        const auto legacy=observeSignals(view.lights_,view.simulation_.entities(),view.policyRegions_);
+        require(view.policyObservation_.density==legacy.density && view.policyObservation_.mask==legacy.mask,"Group display changed the legacy two-group policy inputs");
+        auto panel=[&](){ImGui::NewFrame();ImGui::Begin("Group observations test");ImGui::LogToBuffer();view.policyPanel();const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();return text;};
+        auto text=panel();require(text.find("Configured groups: 4")!=std::string::npos,"Panel does not identify the configured group count");
+        for(int group=1;group<=4;++group)require(text.find("Group "+std::to_string(group)+":")!=std::string::npos,"A configured density group is missing from the panel");
+        view.lights_.back().trGroup=5;view.simulation_.setTrafficLights(view.lights_);view.pollPolicy(false);text=panel();
+        require(view.policyGroupObservation_.density.size()==6 && !view.policyGroupObservation_.mask[4] && view.policyGroupObservation_.mask[5],"Sparse groups were renumbered or omitted");
+        require(text.find("Group 6:")!=std::string::npos && text.find("No enabled observation areas assigned")!=std::string::npos,"Panel hides sparse/inactive observation slots");
+    }
     static void configuration(SimulationView& view){
         loadEditorFixture(view);view.running_=false;view.cancelEditorAction();view.seed_=918;view.maximumVehicles_=77;view.automatic_=true;
         for(int lane=0;lane<3;++lane)view.graph_.setLaneTurnRule(1,{0,lane,{{3,{lane}}}});
@@ -293,7 +402,7 @@ struct SimulationViewTestAccess {
         view.stopTraining();view.simulationDisplay_=true;render(view);
         require(read(combined).find("\"schema\":9")!=std::string::npos && read(combined).find("\"time_since_green_s\":")!=std::string::npos,"Green-history UI recording did not append alongside two-group data");
     }
-    static void practicalPolicy(SimulationView& view,const char* python,const char* weights,bool notebook=false,bool cleanupOnly=false){
+    static void practicalPolicy(SimulationView& view,const char* python,const char* weights,bool notebook=false,bool cleanupOnly=false,bool testSumo=true){
         if(cleanupOnly)require(view.stuckVehicleSettings_.junctionEnabled && view.stuckVehicleSettings_.junctionTimeoutSeconds==3,"Fresh UI did not default to 3-second open-junction cleanup");
         loadEditorFixture(view);view.automatic_=false;view.workspace_=6;
         TrafficLight west;west.id=1;west.a={180,235};west.b={180,265};west.outDirection={1,0};
@@ -326,12 +435,13 @@ struct SimulationViewTestAccess {
         view.enableLoadedPolicy();
         require(!view.trainingMaxRedEnabled_,"Enabling policy reset the maximum-red toggle");
         require(view.queueConfig_.horizon==33 && view.queueConfig_.shortLimit==9 && view.queueConfig_.moderateLimit==22,"Enabling policy reset camera edits");
-        for(int i=0;i<static_cast<int>(std::ceil((view.trainingYellow_+view.trainingTr_+view.trainingMinGreen_+.5)*10));++i)view.advanceTick(.1);view.updateTraining();render(view);
+        for(int i=0;i<static_cast<int>(std::ceil((view.trainingYellow_+view.trainingTr_+view.trainingMinGreen_+.5)*10));++i)advancePolicy(view,.1);view.updateTraining();render(view);
         while(view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Practical UI inference timeout");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
         require(view.trainingAction_==3,"Practical four-group request did not reach the UI controller");
-        const double accepted=view.simulation_.seconds();view.advanceTick(.1);require(view.trainingSnapshot().groups[0].tgCountdown>4.8,"Practical policy skipped Tg");
+        const double remainingTg=view.trainingSnapshot().groups[0].tgCountdown;require(remainingTg>0,"Practical policy skipped Tg");
+        const double accepted=view.simulation_.seconds()-(view.trainingTg_-remainingTg);advancePolicy(view,.1);
         bool served=false;
-        for(int i=0;i<100;++i){view.advanceTick(.1);const double now=view.simulation_.seconds();int greens=0;for(const auto& light:view.simulation_.trafficLights())greens+=light.phase(now)==LightPhase::Green;require(greens<=1,"Practical UI allowed conflicting greens");
+        for(int i=0;i<100;++i){advancePolicy(view,.1);const double now=view.simulation_.seconds();int greens=0;for(const auto& light:view.simulation_.trafficLights())greens+=light.phase(now)==LightPhase::Green;require(greens<=1,"Practical UI allowed conflicting greens");
             if(view.holdTiming_.greenGroup()==3){require(now+1e-6>=accepted+8,"Practical UI shortened Tg/yellow/Tr");served=true;}}
         require(served,"Practical requested green was never served");
         if(notebook){
@@ -348,7 +458,7 @@ struct SimulationViewTestAccess {
             require(view.stuckVehicleSettings_.junctionTimeoutSeconds==9 && view.simulation_.stuckVehicleSettings().junctionTimeoutSeconds==9,"Policy restore overwrote the saved cleanup override");
             require(std::string(view.policyPath_)!="Z:/unavailable/traffic_policy.pt" && std::filesystem::is_regular_file(std::filesystem::u8path(view.policyPath_)),"Restored policy still depends on its old file location");
         }
-        view.stopPolicy();pairedTesting(view);view.selectEngine(SimulationEngine::Sumo);pairedTesting(view);
+        view.stopPolicy();pairedTesting(view);if(testSumo){view.selectEngine(SimulationEngine::Sumo);pairedTesting(view);}
         require(view.queueConfig_.horizon==33 && view.queueConfig_.shortLimit==9 && view.queueConfig_.moderateLimit==22,"Paired testing reset camera edits");view.policyRuntime_.shutdown();
     }
     static void trainingEpisodes(SimulationView& view,const char* output=nullptr){
@@ -390,13 +500,15 @@ struct SimulationViewTestAccess {
         require(view.policyRuntime_.contract().cameras.size()==8,"Camera model lost its individual camera bindings");
         const auto original=view.policyRegions_[0].group;view.policyRegions_[0].group=(original+1)%4;bool rejected=false;
         try{view.enableLoadedPolicy();}catch(const std::exception&){rejected=true;}require(rejected && !view.holdTiming_.active(),"Mismatched camera binding was accepted");view.policyRegions_[0].group=original;
-        view.enableLoadedPolicy();for(int i=0;i<60;++i)view.advanceTick(.1);render(view);
+        view.enableLoadedPolicy();for(int i=0;i<60;++i)advancePolicy(view,.1);render(view);
         while(view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Camera policy inference timed out");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
         require(view.policyHoldEnabled_,"Camera model could not control the simulation");
         auto state=view.trainingSnapshot();const auto& contract=view.policyRuntime_.contract();auto values=cameraClassificationFeatures(state,contract.cameras,contract.cameraTiming,contract.greenHistory);require(values.size()==(contract.greenHistory?36:contract.cameraTiming?32:24) && state.lights.size()==8,"Camera inference width differs from recording");
         ImGui::NewFrame();ImGui::LogToBuffer();view.frame(0);const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
         require(text.find("Individual camera classifications")!=std::string::npos,"RL section does not display individual camera classes");
         if(contract.cameraTiming)require(text.find("queue ages")!=std::string::npos,"RL section omits the timed camera inputs");
+        require(text.find("Loaded policy groups: 4")!=std::string::npos && text.find("Model actions: 4 group requests + Hold = 5")!=std::string::npos,"Panel reports the wrong model group/action count");
+        require(text.find("= "+std::to_string(values.size())+" values")!=std::string::npos,"Camera model input summary ignores camera/history features");
         view.stopPolicy();view.policyRuntime_.shutdown();
     }
     static void policySelection(SimulationView& view,const char* python,const char* weights){
@@ -421,22 +533,26 @@ struct SimulationViewTestAccess {
             if(masked)view.trainingTr_=20;
             view.holdTiming_.begin(view.lights_,view.policyRegions_,0,view.trainingMaxRed_,view.trainingTr_,view.trainingYellow_,view.trainingMinGreen_);
             view.policyHoldEnabled_=true;view.simulation_.setTrafficLights(view.lights_);++view.policyEpoch_;view.policyNextDecision_=0;view.updateTraining();
-            if(!masked)for(int tick=0;tick<170;++tick)view.advanceTick(.1);
+            if(!masked)for(int tick=0;tick<170;++tick)advancePolicy(view,.1);
             render(view);
             while(view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Dueling policy inference timed out");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
             require(view.trainingAction_==(masked?-1:1) && view.holdTiming_.active(),"Dueling policy request did not reach the hold controller");
             if(masked){
-                for(int tick=0;tick<290;++tick){view.advanceTick(.1);auto t=view.simulation_.seconds();const auto& lights=view.simulation_.trafficLights();
+                for(int tick=0;tick<290;++tick){advancePolicy(view,.1);auto t=view.simulation_.seconds();const auto& lights=view.simulation_.trafficLights();
                     if(t<23-1e-6)require(lights[0].phase(t)!=LightPhase::Green && lights[2].phase(t)!=LightPhase::Green,"Masked policy shortened startup yellow/20-second Tr");}
                 view.policyNextDecision_=view.simulation_.seconds();render(view);
                 while(view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Masked policy inference timed out");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
                 require(view.trainingAction_==1,"Masked policy did not permit a switch after minimum green");
-                auto switched=view.simulation_.seconds();bool released=false;
-                for(int tick=0;tick<300;++tick){view.advanceTick(.1);auto t=view.simulation_.seconds();const auto& lights=view.simulation_.trafficLights();
+                // The accepted request now starts Tg at its actual decision boundary,
+                // before this test finishes polling/rendering. Measure from that start.
+                const int current=view.holdTiming_.greenGroup();require(current>=0,"Masked policy skipped green countdown");
+                const double tgRemaining=view.trainingSnapshot().groups[current].tgCountdown;require(tgRemaining>0,"Masked policy skipped Tg");
+                const double switched=view.simulation_.seconds()-(view.trainingTg_-tgRemaining);bool released=false;
+                for(int tick=0;tick<300;++tick){advancePolicy(view,.1);auto t=view.simulation_.seconds();const auto& lights=view.simulation_.trafficLights();
                     if(lights[2].phase(t)==LightPhase::Green){require(t+1e-6>=switched+28,"Masked policy shortened Tg/yellow/20-second Tr");released=true;}}
                 require(released,"Masked policy never released the requested green");
             }
-            for(int tick=0;tick<200;++tick){view.advanceTick(.1);double t=view.simulation_.seconds();const auto& lights=view.simulation_.trafficLights();
+            for(int tick=0;tick<200;++tick){advancePolicy(view,.1);double t=view.simulation_.seconds();const auto& lights=view.simulation_.trafficLights();
                 require(lights[0].phase(t)==lights[1].phase(t) && lights[2].phase(t)==lights[3].phase(t),"Dueling policy desynchronized paired signals");
                 require(!(lights[0].phase(t)==LightPhase::Green && lights[2].phase(t)==LightPhase::Green),"Dueling policy allowed conflicting greens");}
             view.stopPolicy();require(!view.holdTiming_.active() && view.lights_[0].greenSeconds==west.greenSeconds,"Dueling policy stop did not restore manual timing");
@@ -446,7 +562,7 @@ struct SimulationViewTestAccess {
         render(view);
         while(view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("UI policy inference timed out");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
         require(view.policyTiming_.active() && view.policyTiming_.pending()==std::array<double,2>{5,5},"Policy actions did not reach the UI timing controller");
-        for(int tick=0;tick<200;++tick){view.advanceTick(.1);double t=view.simulation_.seconds();auto& lights=view.simulation_.trafficLights();
+        for(int tick=0;tick<200;++tick){advancePolicy(view,.1);double t=view.simulation_.seconds();auto& lights=view.simulation_.trafficLights();
             require(lights[0].phase(t)==lights[1].phase(t) && lights[2].phase(t)==lights[3].phase(t),"Paired UI lights drifted out of sync");
             require(!(lights[0].phase(t)==LightPhase::Green && lights[2].phase(t)==LightPhase::Green),"UI policy allowed conflicting green groups");}
         view.stopPolicy();require(!view.policyTiming_.active() && view.lights_[0].greenSeconds==west.greenSeconds,"UI stop did not restore manual timing");
@@ -579,8 +695,11 @@ int main(int argc,char** argv){
         unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);
         std::string mode=argc>1?argv[1]:"sumo";
         {
-            traffic::SimulationView view(nullptr,mode=="configuration" || mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-cleanup" || mode=="policy-notebook" || mode=="policy-cameras" || mode=="training" || mode=="training-episodes" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
-            if(mode=="configuration" || mode=="configuration-sumo")traffic::SimulationViewTestAccess::configuration(view);
+            traffic::SimulationView view(nullptr,mode=="audit-policy-setup" || mode=="policy-latency" || mode=="group-observations" || mode=="configuration" || mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-cleanup" || mode=="policy-notebook" || mode=="policy-notebook-native" || mode=="policy-cameras" || mode=="training" || mode=="training-episodes" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
+            if(mode=="audit-policy-setup"){require(argc==10,"Expected configuration, Python, weights, output, duration, controller (model/fixed), seed and vehicle cap");const std::string controller=argv[7];require(controller=="model" || controller=="fixed","Expected controller model or fixed");traffic::SimulationViewTestAccess::auditSavedPolicy(view,argv[2],argv[3],argv[4],argv[5],std::stod(argv[6]),controller=="fixed",std::stoi(argv[8]),std::stoi(argv[9]));}
+            else if(mode=="policy-latency" || mode=="policy-latency-sumo"){require(argc==6,"Expected Python, worker, weights and report path");traffic::SimulationViewTestAccess::policyLatency(view,argv[2],argv[3],argv[4],argv[5]);}
+            else if(mode=="group-observations")traffic::SimulationViewTestAccess::groupObservations(view);
+            else if(mode=="configuration" || mode=="configuration-sumo")traffic::SimulationViewTestAccess::configuration(view);
             else if(mode=="testing" || mode=="testing-sumo")traffic::SimulationViewTestAccess::testing(view);
             else if(mode=="policy"){require(argc==4,"Policy UI test requires Python and ONNX paths");traffic::SimulationViewTestAccess::policy(view,argv[2],argv[3]);}
             else if(mode=="policy-masked"){require(argc==4,"Masked policy UI test requires Python and weights paths");traffic::SimulationViewTestAccess::policy(view,argv[2],argv[3],true);}
@@ -589,7 +708,7 @@ int main(int argc,char** argv){
             else if(mode=="policy-select"){require(argc==4,"Policy selection test requires Python and ONNX paths");traffic::SimulationViewTestAccess::policySelection(view,argv[2],argv[3]);}
             else if(mode=="training-episodes" || mode=="training-episodes-sumo"){require(argc==2 || argc==3,"Expected optional episode dataset folder");traffic::SimulationViewTestAccess::trainingEpisodes(view,argc==3?argv[2]:nullptr);}
             else if(mode=="policy-cameras" || mode=="policy-cameras-sumo"){require(argc==4,"Expected Python and camera weights");traffic::SimulationViewTestAccess::cameraPolicy(view,argv[2],argv[3]);}
-            else if(mode=="policy-notebook"){require(argc==4,"Expected Python and notebook weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3],true);}
+            else if(mode=="policy-notebook" || mode=="policy-notebook-native"){require(argc==4,"Expected Python and notebook weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3],true,false,mode=="policy-notebook");}
             else if(mode=="policy-practical"){require(argc==4,"Expected Python and practical weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3]);}
             else if(mode=="policy-cleanup"){require(argc==4,"Expected Python and practical weights");traffic::SimulationViewTestAccess::practicalPolicy(view,argv[2],argv[3],false,true);}
             else if(mode=="training")traffic::SimulationViewTestAccess::training(view);

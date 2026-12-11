@@ -6,6 +6,10 @@
 #include <regex>
 #include <stdexcept>
 #include <vector>
+#include <array>
+#include <cerrno>
+#include <system_error>
+#include <thread>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -39,7 +43,7 @@ void validate(const fs::path& path){
 }
 void replace(const fs::path& source,const fs::path& target){
 #ifdef _WIN32
-    if(!MoveFileExW(source.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("Cannot publish combined transitions; close programs holding the dataset open and retry. The per-run recording is preserved.");
+    if(!MoveFileExW(source.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::system_error(static_cast<int>(GetLastError()),std::system_category(),"Cannot publish combined transitions");
 #else
     fs::rename(source,target);
 #endif
@@ -88,13 +92,38 @@ void TrainingDataset::finish(){
     if(!impl_)return;auto& state=*impl_;const auto target=state.root/"transitions.jsonl",current=state.directory/"transitions.jsonl";
     validate(current);if(fs::exists(target))validate(target);
     for(const auto& path:state.imports)validate(path);
-    state.temporary=state.root/(".transitions-"+state.directory.filename().u8string()+".tmp");
-    try {
-        std::ofstream out(state.temporary,std::ios::binary|std::ios::trunc);out.exceptions(std::ios::badbit|std::ios::failbit);
-        if(fs::exists(target) && fs::file_size(target)){std::ifstream previous(target,std::ios::binary);out<<previous.rdbuf();if(previous.bad())throw std::runtime_error("Cannot copy existing training dataset");}
-        auto append=[&](const fs::path& path){std::ifstream in(path,std::ios::binary);if(!in)throw std::runtime_error("Cannot read training run");std::string line;while(std::getline(in,line)){if(!line.empty() && line.back()=='\r')line.pop_back();const auto id=quoted(path.parent_path().filename().u8string());static const std::regex session("\"session_id\"\\s*:\\s*(\"[^\"]*\")");std::smatch match;if(std::regex_search(line,match,session)){if(match[1].str()!=id)throw std::runtime_error("Training session ID differs from its indexed run folder");out<<line<<'\n';}else out<<"{\"session_id\":"<<id<<','<<line.substr(1)<<'\n';}if(in.bad())throw std::runtime_error("Cannot read training run");};
-        for(const auto& path:state.imports)append(path);append(current);out.close();replace(state.temporary,target);
-        impl_.reset();
-    }catch(...){std::error_code error;fs::remove(state.temporary,error);throw;}
+    for(int attempt=0;attempt<3;++attempt){
+        state.temporary=state.root/(".transitions-"+state.directory.filename().u8string()+(attempt?"-retry-"+std::to_string(attempt):"")+".tmp");
+        std::string operation="open temporary combined file '"+state.temporary.u8string()+"'";
+        try {
+            std::ofstream out;out.exceptions(std::ios::badbit|std::ios::failbit);out.open(state.temporary,std::ios::binary|std::ios::trunc);
+            if(fs::exists(target) && fs::file_size(target)){
+                operation="copy existing combined file '"+target.u8string()+"'";
+                std::ifstream previous(target,std::ios::binary);
+                if(!previous)throw std::system_error(errno?errno:EIO,std::generic_category(),"Cannot open existing combined file");
+                std::array<char,65536> buffer;
+                while(previous){previous.read(buffer.data(),buffer.size());const auto count=previous.gcount();if(count)out.write(buffer.data(),count);}
+                if(previous.bad())throw std::system_error(errno?errno:EIO,std::generic_category(),"Cannot read existing combined file");
+            }
+            auto append=[&](const fs::path& path){
+                operation="append run '"+path.u8string()+"' to '"+state.temporary.u8string()+"'";
+                std::ifstream in(path,std::ios::binary);if(!in)throw std::system_error(errno?errno:EIO,std::generic_category(),"Cannot open training run");
+                std::string line;while(std::getline(in,line)){if(!line.empty() && line.back()=='\r')line.pop_back();const auto id=quoted(path.parent_path().filename().u8string());static const std::regex session("\"session_id\"\\s*:\\s*(\"[^\"]*\")");std::smatch match;if(std::regex_search(line,match,session)){if(match[1].str()!=id)throw std::runtime_error("Training session ID differs from its indexed run folder");out<<line<<'\n';}else out<<"{\"session_id\":"<<id<<','<<line.substr(1)<<'\n';}
+                if(in.bad())throw std::system_error(errno?errno:EIO,std::generic_category(),"Cannot read training run");
+            };
+            for(const auto& path:state.imports)append(path);append(current);
+            operation="flush temporary combined file '"+state.temporary.u8string()+"'";out.close();
+            operation="publish combined file '"+target.u8string()+"'";replace(state.temporary,target);
+            impl_.reset();return;
+        }catch(const std::system_error& failure){
+            const int osError=errno;std::error_code cleanup;fs::remove(state.temporary,cleanup);
+            if(attempt<2){std::this_thread::sleep_for(std::chrono::milliseconds(100*(attempt+1)));continue;}
+            std::error_code spaceError;const auto space=fs::space(state.root,spaceError);
+            std::string detail="Cannot finalize training dataset: failed to "+operation+" after 3 attempts: "+failure.what();
+            if(osError)detail+="; OS error: "+std::error_code(osError,std::generic_category()).message();
+            if(!spaceError)detail+="; free bytes: "+std::to_string(space.available);
+            throw std::runtime_error(detail+". The previous combined file is unchanged and the completed run is preserved at '"+current.u8string()+"'. Check free space and files held open by other programs, then retry finalization.");
+        }catch(...){std::error_code error;fs::remove(state.temporary,error);throw;}
+    }
 }
 }

@@ -25,6 +25,7 @@ struct PolicyReply {
     bool greenHistory=false,lateSelection=false;
     bool removeStoppedOpenJunctions=true;
     double openJunctionTimeout=3;
+    double inferenceMilliseconds=0;
 };
 class PolicyRuntime {
 public:
@@ -45,6 +46,9 @@ public:
     bool groupedSchema() const {return practical_ || legacyGroups_;}
     int groupCount() const {return groups_;}
     const PolicyReply& contract() const {return contract_;}
+    std::uint32_t workerProcessId() const;
+    std::uint64_t completedInferences() const {return completedInferences_;}
+    double lastInferenceMilliseconds() const {return lastInferenceMilliseconds_;}
 private:
     struct Worker;
     std::shared_ptr<Worker> worker_;
@@ -53,5 +57,7 @@ private:
     bool practical_=false,classification_=false,legacyGroups_=false;
     int groups_=2;
     PolicyReply contract_;
+    std::uint64_t completedInferences_=0;
+    double lastInferenceMilliseconds_=0;
 };
 }

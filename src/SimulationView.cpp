@@ -166,10 +166,6 @@ void SimulationView::reset() {
     signalDraftRoad_=-1;signalDraftNode_=-1;
     runSeed_=seed_;resultRunId_=newSimulationRunId();
     stopTraining("reset");waitTracker_.reset();
-    if(policyHoldEnabled_ && holdTiming_.selectingGreen()){
-        updateTraining();pollPolicy();if(policyRuntime_.busy())return;
-        if(holdTiming_.update(lights_,simulation_.seconds())){simulation_.setTrafficLights(lights_);updateTraining();}
-    }
     if(policyTiming_.active()) { policyTiming_.stop(lights_);++policyEpoch_;policyStatus_="Policy control stopped because the simulation was reset."; }
     sumo_.reset();
     engineReady_=false;turnDraftNode_=-1;laneExitsReady_=false;
@@ -210,18 +206,18 @@ void SimulationView::reset() {
     cancelEditorAction();
     laneExitsReady_=graph_.missingLaneExits().empty();if(running_ && !laneExitsReady_)validateRun();
 }
-void SimulationView::advanceTick(double seconds) {
-    if(!engineReady_) { running_=false;stepBatch_.cancel();return; }
+bool SimulationView::advanceTick(double seconds) {
+    if(!engineReady_) { running_=false;stepBatch_.cancel();return false; }
     try {
     if(testActive_){
-        if(testNextTrial_)return;
+        if(testNextTrial_)return false;
         auto reason=testRunConfig_.stopReason(simulation_.seconds(),simulation_.completed());
-        if(!reason.empty()){finishTestTrial(reason);return;}
+        if(!reason.empty()){finishTestTrial(reason);return false;}
         seconds=testRunConfig_.step(simulation_.seconds(),seconds);
     }
     if(trainingRecorder_.active() && trainingBatchActive_ && trainingEpisodes_.automaticReset){
         const double remaining=trainingEpisodes_.duration-simulation_.seconds();
-        if(remaining<=1e-9){restartTrainingEpisode("episode_duration");return;}
+        if(remaining<=1e-9){restartTrainingEpisode("episode_duration");return false;}
         seconds=std::min(seconds,remaining);
     }
     if(holdTiming_.active()){
@@ -233,7 +229,7 @@ void SimulationView::advanceTick(double seconds) {
                 if(enteringSelection)trainingAction_=-1;
                 if(trainingAction_<0 || !next.actionMask[trainingAction_]){
                     std::vector<int> legal;for(int g=0;g<static_cast<int>(next.groups.size());++g)if(next.actionMask[g])legal.push_back(g);
-                    if(legal.size()>1){trainingStatus_="Clearance complete. Choose the next green in Training data.";return;} // Simulated time waits for the manual choice.
+                    if(legal.size()>1){trainingStatus_="Clearance complete. Choose the next green in Training data.";return false;} // Simulated time waits for the manual choice.
                     trainingAction_=legal.front();
                 }
             }
@@ -243,17 +239,21 @@ void SimulationView::advanceTick(double seconds) {
     }
     if(policyTiming_.active()) {
         try {if(policyTiming_.update(lights_,simulation_.seconds()))simulation_.setTrafficLights(lights_);}
-        catch(const std::exception& error){policyStatus_=error.what();if(testActive_)stopTesting("RL error: "+policyStatus_);else stopPolicy();running_=false;return;}
+        catch(const std::exception& error){policyStatus_=error.what();if(testActive_)stopTesting("RL error: "+policyStatus_);else stopPolicy();running_=false;return false;}
     }
-    // Freeze simulated time while inference is pending so playback speed and
-    // worker latency cannot change the observation or the switch instant.
-    if(testActive_ && testPlan_[testTrial_].controller==TestController::RL){
+    // Make live playback, manual steps and tests use the same decision boundary.
+    // Wall-clock inference time must not become extra simulated traffic/all-red time.
+    const bool rlTrial=testActive_ && testPlan_[testTrial_].controller==TestController::RL;
+    const bool controlled=policyHoldEnabled_ || policyTiming_.active();
+    const bool due=(policyTiming_.active() && simulation_.seconds()+1e-9>=policyNextDecision_) || (policyHoldEnabled_ && holdTiming_.decisionReady(simulation_.seconds()) &&
+        (simulation_.seconds()+1e-9>=policyNextDecision_ || holdTiming_.selectingGreen()));
+    if(controlled && (policyRuntime_.busy() || due)){
         updateTraining();pollPolicy();
-        if(!testActive_ || policyRuntime_.busy())return;
-        if(holdTiming_.active() && holdTiming_.update(lights_,simulation_.seconds()))simulation_.setTrafficLights(lights_);
+        if((rlTrial && !testActive_) || policyRuntime_.busy() || (!policyHoldEnabled_ && !policyTiming_.active()))return false;
+        if(holdTiming_.active() && holdTiming_.update(lights_,simulation_.seconds())){simulation_.setTrafficLights(lights_);updateTraining();}
     }
     double planningBefore=simulation_.totalSignalPlanningSeconds()+simulation_.totalTrafficRecoverySeconds();
-    if(!laneExitsReady_){validateRun();return;}
+    if(!laneExitsReady_){validateRun();return false;}
     if(testActive_)spawnTestDemand();
     else if(randomDemand_.active()){
         randomDemand_.update(simulation_.seconds());trainingRecorder_.demand(randomDemand_.takeEvents());
@@ -287,7 +287,9 @@ void SimulationView::advanceTick(double seconds) {
         auto reason=testRunConfig_.stopReason(simulation_.seconds(),simulation_.completed());if(!reason.empty())finishTestTrial(reason);
     }
     if(trainingRecorder_.active() && trainingBatchActive_ && trainingEpisodes_.automaticReset && simulation_.seconds()+1e-9>=trainingEpisodes_.duration)restartTrainingEpisode("episode_duration");
+    return true;
     } catch(const std::exception& e) {if(testActive_)stopTesting(std::string("Simulation error: ")+e.what());running_=false;accumulator_=0;stepBatch_.cancel();engineReady_=false;status_=std::string(engine_==SimulationEngine::Sumo?"SUMO stopped: ":"Native stopped: ")+e.what();}
+    return false;
 }
 void SimulationView::frame(double realSeconds) {
     if(testActive_ && testNextTrial_){
@@ -355,7 +357,7 @@ void SimulationView::frame(double realSeconds) {
         // blocking tick. One expensive path search can still exceed this budget.
         auto started=std::chrono::steady_clock::now();
         do {
-            stepBatch_.advanceOne([&](double seconds) { advanceTick(seconds); });
+            if(!stepBatch_.advanceOne([&](double seconds) {return advanceTick(seconds);} ))break;
         } while(stepBatch_.active() && std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<8);
     }
     ImGui::BeginChild("Workspace",ImVec2(0,panelHeight));

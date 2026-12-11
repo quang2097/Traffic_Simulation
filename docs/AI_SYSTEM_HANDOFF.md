@@ -1,8 +1,38 @@
 # Traffic Lab: system and implementation handoff
 
-**Snapshot date:** 2026-12-09, Asia/Saigon.  
+**Snapshot date:** 2026-12-10, Asia/Saigon.
+
 **Audience:** another developer or AI working on this repository.  
 **Scope:** the implemented desktop application, Native/SUMO engines, signal control, dataset generation and augmentation, training, model export/loading, saved configurations, evaluation, and development workflow.
+
+**Project direction, confirmed 2026-12-10:** Native is the sole target for ongoing simulation development and optimization. Live training, greedy validation and training-script evaluation use only Native. SUMO is retained legacy functionality with no further development or optimization planned. Historical SUMO implementation details below document existing code; they are not a request to maintain or extend it. Use Native checks for current training work.
+
+**Fresh training workflow, added 2026-12-10:** `training script/train 12102026.ipynb`
+uses the independent `scripts/native_training_20261210.py` implementation. It
+accepts only current schema-9 Native camera-v4 / late-green / sum-max-wait data and
+its own versioned training checkpoints. It has shared camera/group encoders and
+group attention, decision-to-decision reward accumulation, prioritized DDQN,
+fresh demonstration/CQL warm start, disjoint greedy validation/final testing,
+verified deployment exports and full learning-state recovery. It does not import
+the older notebook trainer or support its weight migrations. Earlier notebook
+code remains separate. Read [the new workflow guide](NATIVE_TRAINING_12102026.md)
+before applying historical training descriptions below to this notebook.
+
+The current fresh trainer version is `native-20261210-v2`: v1 filtered forced
+maximum-red outcomes out of replay and learned predominantly one-second Hold
+targets against longer clearance actions. v2 retains causal action labels/costs,
+builds timed observed multi-step returns (60 seconds / 64 decisions by default),
+and collects a fresh-seed greedy training episode every fifth episode. Its
+replay balances sparse/busy camera/action strata with importance-corrected
+priorities inside each; alternate greedy training episodes use the minimum cap. Its
+`DecisionReturns` builder is shared by live collection and raw-data import; forced
+events never relabel the action, returns never cross resets, and truncation tails
+bootstrap. `replay_audit` reports retained intervention coverage. v1 model/replay
+checkpoints require a fresh learning run; completed current-schema raw traffic
+can be reconstructed via its training-report manifest, which selects completed
+training/demonstration roles only. The Native controller, masks and full timers
+are unchanged. Do not remove forced rows in this v2 workflow based on historical
+CQL guidance elsewhere in this document.
 
 This describes the working tree, including the recently added dataset augmentation script. It is not a specification of a future system. The checkout inspected when writing this document had base commit `4e714fd327f0b5b42e13c972f2c7825b328eca8c` plus uncommitted changes. A collaborator receiving only that commit may not have every file described here. Share the relevant source changes together with this document.
 
@@ -168,7 +198,7 @@ Important boundaries:
 - Only the current session's owned SUMO/netconvert processes should be closed. Generated artifacts/logs live under `build/sumo-live/`.
 - Runtime/network errors pause traffic. Engine switching starts a fresh paused setup rather than migrating a live fleet.
 
-**Live training through `TrafficLightEnv` currently uses Native.** SUMO policy control and UI dataset/testing support do not mean the Python DDQN environment automatically trains on SUMO.
+**`TrafficLightEnv` is Native-only.** It launches `traffic_training`, rejects other engine requests, and checks the runner's `environment.json` engine at reset. Training histories, episode logs and greedy validation records explicitly identify `engine: Native`. No backend selection or SUMO fallback is part of this Python environment.
 
 ### Removal and completion options affect results
 
@@ -268,6 +298,8 @@ At a free-order `select_green` boundary:
 - Fixed-order/forced transitions release their required target rather than letting this decision override it.
 - The UI pauses simulated time while waiting for inference at this boundary. It still runs the full physical safety sequence before reaching it. Stale replies from a different policy epoch/decision kind are ignored.
 
+All RL inference boundaries now use the same simulated-time wait in ordinary playback and Testing, not just final clearance. Python remains a persistent process across requests. The panel's connected PID, inference count and response milliseconds distinguish connection lifetime from normal asynchronous activity without inserting/removing a busy row. A manual Step consumes its duration only when the engine accepts time, preserving SUMO's accumulated small-step behavior while excluding inference waits. `PolicyLatencyTests.py` checks actual model observations/actions and traffic with controlled fast/delayed replies.
+
 Do not apply the older statement “Hold is always legal” to schema 9. Likewise, do not remove inactive timer signs: the model needs to distinguish inactive `-1` from the completed-Tr `0` marker.
 
 ## 6. Camera observations, clocks and privileged measurements
@@ -279,6 +311,8 @@ Queue codes: `0=none`, `1=short`, `2=moderate`, `3=long`. A moving car can be vi
 Presets include 25 m with 10/20 m class boundaries and 50 m with 15/35 m boundaries. Require `0 < short_limit_m < moderate_limit_m < camera_range_m`. Camera distance/cutoffs must agree across metadata, camera CSVs and named signal settings. They are not recoverable from learned tensors alone.
 
 ### Exact current camera input order
+
+The RL panel shows every configured group's density diagnostic and separately reports the loaded model's group/input/action count. Those density bars are not the classifier input vector. The fixed-size two-group `SignalObservation` structure remains only for older inference contracts; `GroupSignalObservation` supplies the full group display and measurements.
 
 For `C` cameras and `G` groups, schema-8/9 camera observations are:
 
@@ -434,6 +468,7 @@ Append behavior:
 - New-data mode needs an empty folder. Append preserves existing recordings.
 - Each finalized run has its own indexed session identity and terminal/truncation boundary.
 - The combined file is published atomically. A failure retains the per-run recording for recovery.
+- Publication retries transient file I/O failures up to three times without replaying simulation actions. Errors identify the failing operation/path and available space. Existing combined content is explicitly checked while copying; recorder flush/close errors identify the affected file and all recorder streams are released. Regression coverage blocks temporary output paths, verifies preservation, and then retries finalization successfully.
 - Incomplete episodes, conflicting IDs or incompatible rows should be repaired/audited explicitly; do not silently join episodes.
 - `TrainingDataset` checks basic append/file integrity. The Python trainer performs deeper cross-session contract validation. A successful append does not prove all appended sessions belong in one model's training set.
 
@@ -599,6 +634,20 @@ Older green-history weights can initialize the new late-selection implementation
 | Other older notebooks | Legacy formats/experiments; inspect their exact contract before use |
 
 The Colab edition embeds current camera/model/loader/export logic. It can train compatible new schema-9 data without a local C++ process. A GPU is optional; CPU paths exist. Real physical camera image classification and an external live signal-hardware adapter are not delivered by either notebook.
+
+The local notebook now exposes its effective settings once, in 3A (paths/resume/live switch), 3B (offline/shared learning), 3C (live traffic/training), and 3D (greedy simulator validation). `scripts/local_notebook_configuration.py` supplies these cells to the notebook generator; do not reintroduce a later cell of hidden `cfg.*` overrides. Title 6 uses `RUN_LIVE_TRAINING` instead of requiring users to comment/uncomment the trainer call. The current user's paths and effective values were preserved during consolidation.
+
+`online_validation_interval > 0` enables separate greedy Native rollouts before live learning, periodically, and at its final step. Validation seeds are reserved from live training and checked against offline train/test seeds. The independent runner uses fixed cap/duration/seeds and the configured base speed/spawn/timer/reward/cleanup profile, without the training episode's random speed multiplier. It does not update weights, replay or the training RNG/episode. It writes per-seed metrics and physical reward cost rates to `live_validation.jsonl` with a training-run ID; episodes are under `live-validation/`. The helper default interval is 0 for compatibility; the visible notebook enables it in 3D when live training is selected.
+
+By default the model with the lowest mean undiscounted physical reward cost per simulated second is restored after live training. `live.exported_live_step` and `live.exported_checkpoint_selection` identify the weights Title 8 actually exports. Step 0 may win; offline `best_epoch` remains a separate CQL-stage field. Title 7 displays validation traffic metrics/plots. Evaluation is implemented in `evaluate_live_policy` / `train_live_ddqn` in `scripts/classification_notebook.py`, with real-runner and checkpoint-selection coverage in `tests/LiveValidationTests.py`. The Colab generator explicitly excludes these local evaluation helpers.
+
+Each completed live validation now uses `save_live_checkpoint` to export verified TorchScript/ONNX policies under `OUTPUT_DIR/checkpoints/<training-run-id>/step-<step-number>/`, recording the path in the validation result and history. It uses the actual validation recorder metadata rather than stale offline metadata, preserving schema-9 late selection and camera calibration after live conversion. An export failure is logged explicitly without discarding valid traffic measurements. `save_live_recovery(q_net, cfg)` can export the still-live notebook model after an exception using the latest started episode's metadata. Its default output is a new directory under `PROJECT_ROOT/build/recovered-policies/`; it never overwrites the primary export. Live step errors attempt this recovery automatically and must not replay `STEP`, because the simulator may have advanced before a recording failure. Recovery/periodic exports are weights-only continuation: optimizer/replay and exploration schedules restart. See `training script/README.md` for the existing-kernel recovery cell. `tests/LiveCheckpointTests.py` verifies Native metadata, reloaded predictions, unchanged model/RNG and no action retry. Colab excludes both checkpoint/recovery helpers and remains offline-only.
+
+The local notebook also supports measured **CQL-epoch** traffic validation. `CQL_VALIDATION_EVERY_EPOCHS` in 3D defaults to 1; 0 retains TD-only offline training. `make_cql_traffic_validator` builds a Native evaluator with the dataset's controller/reward contract and the configured validation traffic. A callback to `train_offline_cql` runs after measured epochs without changing replay, gradients or RNG state. When present, its physical traffic cost selects the offline checkpoint and early-stopping checks; without the callback, the original held-out-TD selection remains. The Colab generator removes this Native callback factory and these controls, keeping its offline path simulator-free.
+
+`scripts/training_performance.py` is a pure plotting/CSV module embedded with the other notebook helpers. It uses an Agg canvas without opening a GUI, and optionally updates persistent IPython display slots. Training refreshes PNGs/CSV at episode ends, progress intervals and validation checkpoints; repeated identical live snapshots are skipped. `live.episodes` records real mean/max accumulated stop, current per-light waits, camera delay, completions, demand, cleanup/collision counters, exploration/greedy Hold counts and episode-average loss. Partial final episodes remain visible and marked. Separate CQL-epoch and DDQN-checkpoint charts use greedy fixed-seed rollouts; exploratory randomized training episodes are not presented as controlled policy comparisons.
+
+Title 7 saves `offline.history` and live histories to the report and displays all available traffic plots; Title 8 bundles their lightweight PNG/CSV/summary artifacts. `scripts/plot_training_performance.py` can recreate graphs from an older report without simulation or learning. Missing historical measurements remain unknown and show **Not recorded**. Tests in `tests/TrainingPerformanceTests.py` cover metric arithmetic, old reports, actual Native epoch rollouts, plotting and offline traffic-checkpoint restoration. No observation dimensions, rewards or safety timing changed for these diagnostics.
 
 ## 12. Export, policy loading and camera overrides
 
