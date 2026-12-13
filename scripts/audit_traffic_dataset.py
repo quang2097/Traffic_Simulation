@@ -15,6 +15,7 @@ def fingerprint(path):
             row = json.loads(line)
             unindexed &= "session_id" not in row
             row.pop("session_id", None)
+            
             digest.update(json.dumps(row, sort_keys=True, separators=(",", ":")).encode())
             digest.update(b"\n")
     return digest.hexdigest(), unindexed
