@@ -125,7 +125,7 @@ struct SimulationViewTestAccess {
         for(int group=0;group<4;++group)require(view.policyGroupObservation_.mask[group] && view.policyGroupObservation_.density[group]>0,"Configured group has no density measurement");
         const auto legacy=observeSignals(view.lights_,view.simulation_.entities(),view.policyRegions_);
         require(view.policyObservation_.density==legacy.density && view.policyObservation_.mask==legacy.mask,"Group display changed the legacy two-group policy inputs");
-        auto panel=[&](){ImGui::NewFrame();ImGui::Begin("Group observations test");ImGui::LogToBuffer();view.policyPanel();const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();return text;};
+        auto panel=[&](){ImGui::NewFrame();ImGui::Begin("Group observations test");ImGui::GetStateStorage()->SetInt(ImGui::GetID("Live policy observations"),1);ImGui::LogToBuffer();view.policyPanel();const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();return text;};
         auto text=panel();require(text.find("Configured groups: 4")!=std::string::npos,"Panel does not identify the configured group count");
         for(int group=1;group<=4;++group)require(text.find("Group "+std::to_string(group)+":")!=std::string::npos,"A configured density group is missing from the panel");
         view.lights_.back().trGroup=5;view.simulation_.setTrafficLights(view.lights_);view.pollPolicy(false);text=panel();
@@ -486,7 +486,7 @@ struct SimulationViewTestAccess {
         require(read(std::filesystem::u8path(first)/"transitions.jsonl")==original,"Later episode replaced the first run");
         view.trainingEpisodes_.automaticReset=false;view.trainingEpisodes_.randomizeSeed=false;view.trainingAppend_=true;view.startTraining();view.advanceTick(.1);view.restartTrainingEpisode();
         require(view.trainingEpisode_.seed==321 && view.runSeed_==321 && view.maximumVehicles_>=3 && view.maximumVehicles_<=7,"Disabling randomized seeds did not keep the chosen seed");
-        view.stopTraining();view.workspace_=7;ImGui::NewFrame();ImGui::LogToBuffer();view.frame(0);const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
+        view.stopTraining();view.workspace_=7;render(view);ImGui::NewFrame();ImGui::Begin("Episode settings test");ImGui::GetStateStorage()->SetInt(ImGui::GetID("Vehicle speed sampling"),1);ImGui::LogToBuffer();view.trainingPanel();const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();
         require(text.find("Randomize maximum vehicles per episode")!=std::string::npos && text.find("Randomize seed on each training reset")!=std::string::npos,"Episode randomization controls are missing");require(text.find("Vehicle speed sampling")!=std::string::npos && text.find("Randomize speed factor per episode")!=std::string::npos,"Speed controls are missing from Training data");
         std::cout<<"Episode dataset: "<<folder.u8string()<<'\n';
     }
@@ -588,6 +588,10 @@ struct SimulationViewTestAccess {
     }
     static void startup(SimulationView& view){
         require(view.engineReady_,"Engine failed to initialize");
+        if(!view.running_){
+            render(view,.1);require(!view.isAdvancing() && view.elapsed_==0,"Paused startup advanced traffic");
+            view.running_=true;
+        }
         for(int frame=0;frame<50;++frame){render(view,.1);require(view.isAdvancing(),"Simulation paused during startup");}
         require(view.elapsed_>.5,"Simulation clock did not advance");
         require(view.spawned_>0,"Selected engine did not spawn vehicles");
@@ -597,6 +601,34 @@ struct SimulationViewTestAccess {
         require(view.simulation_.seconds()>time && view.running_,"Hiding the simulation display paused or reset the simulation");
         require(ImGui::GetDrawData()->TotalVtxCount<visibleVertices,"Hidden display still rendered the simulation canvas");
         time=view.simulation_.seconds();view.simulationDisplay_=true;render(view,.1);require(view.simulation_.seconds()>time,"Restoring display stopped physics");
+    }
+    static void nativeWorkspace(){
+        SimulationView view;
+        require(view.engine_==SimulationEngine::Native && view.engineReady_ && !view.sumo_ && !view.running_,"Default desktop must start paused on Native without a SUMO runtime");
+        for(int page:{0,1,2,3,4,5,6,7,8,9,10}){
+            view.workspace_=page;ImGui::NewFrame();ImGui::LogToBuffer();view.frame(0);
+            const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
+            for(const char* name:{"Design","Simulate","Train","Evaluate","Project"})require(text.find(name)!=std::string::npos,"A workflow is missing from navigation");
+            require(view.engine_==SimulationEngine::Native && !view.sumo_ && !view.running_,"Browsing workflows activated a legacy engine or advanced traffic");
+            if(page==7)require(text.find("Add traffic lights ->")!=std::string::npos,"Training setup has no direct link for missing lights");
+            if(page==8)require(text.find("Run first comparison")!=std::string::npos && text.find("Current simulation snapshot")!=std::string::npos,"Results empty state or snapshot cards are missing");
+        }
+        view.workspace_=0;render(view);ImGuiWindow* settings=nullptr;
+        for(auto* window:GImGui->Windows)if(window->Active && std::string(window->Name).find("/Controls_")!=std::string::npos)settings=window;
+        require(settings!=nullptr,"Settings panel is missing");
+        auto& io=ImGui::GetIO();const ImVec2 divider{settings->Pos.x+settings->Size.x+5,settings->Pos.y+50};
+        io.AddMousePosEvent(divider.x,divider.y);render(view);
+        io.AddMouseButtonEvent(0,true);render(view);
+        require(std::abs(view.sidebarWidth_-440)<.1,"Starting a resize jumped the settings width");
+        io.AddMousePosEvent(divider.x+90,divider.y);render(view);io.AddMouseButtonEvent(0,false);render(view);
+        require(view.sidebarResized_ && std::abs(view.sidebarWidth_-530)<.1,"Dragging the divider did not resize settings");
+        // Follow the missing-light checklist action using an actual pointer click.
+        auto checklist=[&](){ImGui::NewFrame();ImGui::SetNextWindowPos({20,20});ImGui::SetNextWindowSize({500,400});ImGui::Begin("Checklist action test");view.setupChecklist();auto rect=GImGui->LastItemData.Rect;ImGui::End();ImGui::Render();return rect.GetCenter();};
+        view.workspace_=7;auto point=checklist();
+        io.AddMousePosEvent(point.x,point.y);checklist();
+        io.AddMouseButtonEvent(0,true);checklist();
+        io.AddMouseButtonEvent(0,false);checklist();
+        require(view.workspace_==2 && view.setupFocus_==1,"Missing-light action did not open light placement");
     }
     static void switching(SimulationView& view){
         auto tiles=view.source_.tiles;auto nodes=view.graph_.nodes.size(),roads=view.graph_.connections.size();auto speed=view.profiles_[2].motion.speedMean;
@@ -717,6 +749,7 @@ int main(int argc,char** argv){
             else if(mode=="delete-vehicle")traffic::SimulationViewTestAccess::deleteVehicle(view);
             else if(mode=="tools")traffic::SimulationViewTestAccess::tools(view);
             else if(mode=="switch")traffic::SimulationViewTestAccess::switching(view);
+            else if(mode=="native"){traffic::SimulationViewTestAccess::nativeWorkspace();traffic::SimulationViewTestAccess::startup(view);}
             else traffic::SimulationViewTestAccess::startup(view);
         }
         ImGui::DestroyContext();std::cout<<mode<<" UI checks passed\n";return 0;

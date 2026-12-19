@@ -23,7 +23,7 @@ namespace traffic
     class SimulationView
     {
     public:
-        explicit SimulationView(const char *initialMap = nullptr, SimulationEngine engine = SimulationEngine::Sumo);
+        explicit SimulationView(const char *initialMap = nullptr, SimulationEngine engine = SimulationEngine::Native);
         ~SimulationView();
         void frame(double realSeconds);
         bool isAdvancing() const { return running_ || stepBatch_.active(); }
@@ -37,6 +37,8 @@ namespace traffic
         friend struct SimulationViewTestAccess;
         void reset();
         void controls();
+        void workflowNavigation();
+        void setupChecklist(bool forPolicy = false);
         void simulationControls();
         void menuBar();
         void fileAction(int action);
@@ -51,8 +53,13 @@ namespace traffic
         char configurationPath_[2048] = "simulation.traffic";
         std::string configurationStatus_;
         bool configurationIncludeWeights_ = true, configurationPolicyPending_ = false, configurationEnablePolicy_ = false, policyKeepConfiguration_ = false;
-        int workspace_ = 5;
-        SimulationEngine engine_ = SimulationEngine::Sumo;
+        int workspace_ = 0;
+        int workflowPages_[5]{1, 0, 7, 8, 10};
+        float sidebarWidth_ = 440;
+        float sidebarDragStartX_ = 0, sidebarDragStartWidth_ = 440;
+        bool sidebarResized_ = false, showMapLegend_ = true, showEditingOverlays_ = false;
+        int setupFocus_ = 0;
+        SimulationEngine engine_ = SimulationEngine::Native;
         bool engineReady_ = false, manualOpen_ = false, showInspector_ = false;
         int manualChapter_ = 0;
         char manualSearch_[128]{};
@@ -235,7 +242,7 @@ namespace traffic
         float stopLineLength_ = 10;
         int maximumVehicles_ = 100;
         bool showClearance_ = false, placeLight_ = false, verticalLine_ = true;
-        bool running_ = true, automatic_ = true, routes_ = false;
+        bool running_ = false, automatic_ = true, routes_ = false;
         float timeScale_ = 1;
         double accumulator_ = 0, elapsed_ = 0;
         double planningTimeToExclude_ = 0;

@@ -1,7 +1,9 @@
 #include "traffic/SimulationView.hpp"
 #include "imgui.h"
+#include "traffic/UiWidgets.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <iomanip>
 #include <locale>
@@ -301,18 +303,17 @@ namespace traffic
         ImGui::SeparatorText("Simulation testing");
         ImGui::TextWrapped("Run fixed-time or loaded RL control with repeatable proportional random demand. Every run is retained in Results for this app session.");
         ImGui::BeginDisabled(testActive_);
-        int engine = engine_ == SimulationEngine::Native ? 0 : 1;
-        const char *engines[]{"Native", "SUMO"};
-        if (ImGui::Combo("Engine", &engine, engines, 2))
+        ImGui::TextUnformatted("Evaluation engine: Native");
+        if ((engine_ != SimulationEngine::Native || !engineReady_) && ui::primaryButton("Use Native for evaluation"))
         {
-            selectEngine(engine == 0 ? SimulationEngine::Native : SimulationEngine::Sumo);
+            selectEngine(SimulationEngine::Native);
             workspace_ = 9;
         }
         int controller = static_cast<int>(testConfig_.controller);
         const char *controllers[]{"Fixed time", "RL controlled", "Paired: fixed time + RL"};
         if (ImGui::Combo("Controller", &controller, controllers, 3))
             testConfig_.controller = static_cast<TestController>(controller);
-        ImGui::TextWrapped("Fixed tests use the configured lights and group rotations. RL tests use the policy loaded in RL controller, including its Tg/yellow/Tr interlocks.");
+        ui::help("Fixed tests use your light schedules and group rotations. RL tests use the loaded weights and the full Tg, yellow and Tr pipeline. Paired tests reuse the same seed and demand settings.");
         if (testConfig_.controller != TestController::Fixed)
         {
             ImGui::TextWrapped("Policy: %s", policyRuntime_.loaded() ? policyAlgorithm_.c_str() : "Load weights in RL controller first");
@@ -347,14 +348,18 @@ namespace traffic
         input("Minimum random peak (vehicles/s)", testConfig_.peakMinimum, 0, 100);
         input("Maximum random peak (vehicles/s)", testConfig_.peakMaximum, 0, 100);
         input("Draw a new peak every (seconds)", testConfig_.rateInterval, .1, 3600);
-        ImGui::TextWrapped("Each node rate = random peak x its original rate / highest original spawn-node rate. Zero-rate nodes stay at zero. Arrivals are Poisson.");
+        if (ImGui::TreeNode("How demand is distributed"))
+        {
+            ImGui::TextWrapped("Each node receives a share of the random peak proportional to its original spawn rate. Zero-rate nodes stay at zero. Arrivals are Poisson.");
+            ImGui::TreePop();
+        }
         ImGui::EndDisabled();
         ImGui::TextWrapped("%s", testStatus_.c_str());
         if (!testActive_)
         {
-            const bool ready = engineReady_ && !trainingRecorder_.active() && !trainingDataset_.active() && (testConfig_.controller == TestController::Fixed || (policyRuntime_.loaded() && !policyRuntime_.busy()));
+            const bool ready = engine_ == SimulationEngine::Native && engineReady_ && !trainingRecorder_.active() && !trainingDataset_.active() && (testConfig_.controller == TestController::Fixed || (policyRuntime_.loaded() && !policyRuntime_.busy()));
             ImGui::BeginDisabled(!ready);
-            if (ImGui::Button("Start test batch", ImVec2(-1, 0)))
+            if (ui::primaryButton("Start test batch", ImVec2(-1, 0)))
             {
                 try
                 {
@@ -394,6 +399,25 @@ namespace traffic
     }
     void SimulationView::testingResults(bool compact)
     {
+        if (!compact)
+        {
+            ImGui::SeparatorText("Current simulation snapshot");
+            const auto stops = simulation_.stopStatistics(true);
+            if (ImGui::BeginTable("Snapshot cards", 3, ImGuiTableFlags_SizingStretchSame))
+            {
+                char value[96];
+                ImGui::TableNextColumn();
+                std::snprintf(value, sizeof(value), "%llu trips", static_cast<unsigned long long>(simulation_.completed()));
+                ui::metric("Completed", value);
+                ImGui::TableNextColumn();
+                std::snprintf(value, sizeof(value), "%.1f trips/h", simulation_.seconds() > 0 ? simulation_.completed() * 3600. / simulation_.seconds() : 0.);
+                ui::metric("Throughput", value);
+                ImGui::TableNextColumn();
+                std::snprintf(value, sizeof(value), "%.2f s", stops.meanSeconds);
+                ui::metric("Mean stopped time", value);
+                ImGui::EndTable();
+            }
+        }
         ImGui::SeparatorText("Session test results");
         if (testActive_ && !testNextTrial_)
         {
@@ -401,8 +425,48 @@ namespace traffic
         }
         if (testResults_.empty())
         {
-            ImGui::TextWrapped("No finished tests yet. Open Testing to start a fixed-time, RL or paired batch.");
+            if (compact)
+                ImGui::TextWrapped("Finished trials will appear here and in Results.");
+            else
+            {
+                ImGui::Spacing();
+                ImGui::TextUnformatted("Compare traffic controllers");
+                ImGui::TextWrapped("Run a repeatable Native baseline or compare it with loaded RL weights. Completed runs will show throughput, stopped-time charts and a detailed comparison table here.");
+                ImGui::BeginDisabled(testActive_);
+                if (ui::primaryButton("Run first comparison", ImVec2(240, 0)))
+                {
+                    testConfig_.controller = policyRuntime_.loaded() ? TestController::Paired : TestController::Fixed;
+                    workspace_ = 9;
+                }
+                ImGui::EndDisabled();
+                ImGui::TextDisabled("Choose the duration and demand in Testing, then start the batch.");
+            }
             return;
+        }
+        if (!compact)
+        {
+            const auto &selected = testResults_[testSelectedRow_ >= 0 && testSelectedRow_ < static_cast<int>(testResults_.size()) ? testSelectedRow_ : testResults_.size() - 1];
+            ImGui::TextWrapped("%zu runs retained | Selected: %s | seed %d | %.1f s", testResults_.size(), selected.controller.c_str(), selected.seed, selected.seconds);
+            ImGui::TextWrapped("Completed: %llu | Mean stop: %.2f s | Maximum stop: %.2f s", static_cast<unsigned long long>(selected.completed), selected.meanStop, selected.maxStop);
+            if (ImGui::BeginTable("Result charts", 2, ImGuiTableFlags_SizingStretchSame))
+            {
+                std::vector<float> throughput, stopped;
+                for (const auto &row : testResults_)
+                {
+                    throughput.push_back(static_cast<float>(row.throughput));
+                    stopped.push_back(static_cast<float>(row.meanStop));
+                }
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted("Throughput (trips/hour)");
+                ImGui::PlotHistogram("##throughput", throughput.data(), static_cast<int>(throughput.size()), 0, "Higher is better", 0,
+                                     std::max(1.f, *std::max_element(throughput.begin(), throughput.end()) * 1.15f), ImVec2(-1, 110));
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted("Mean stopped time (s)");
+                ImGui::PlotHistogram("##stopped", stopped.data(), static_cast<int>(stopped.size()), 0, "Lower is better", 0,
+                                     std::max(1.f, *std::max_element(stopped.begin(), stopped.end()) * 1.15f), ImVec2(-1, 110));
+                ImGui::EndTable();
+                ImGui::TextDisabled("Bars follow run order in the table. Hover for values; click a row for details.");
+            }
         }
         const ImGuiTableFlags flags = ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingFixedFit;
         if (ImGui::BeginTable("Test comparison", 14, flags, ImVec2(0, compact ? 200 : std::max(170.f, ImGui::GetContentRegionAvail().y - 130))))

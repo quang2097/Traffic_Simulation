@@ -1,5 +1,6 @@
 #include "traffic/SimulationView.hpp"
 #include "imgui.h"
+#include "traffic/UiWidgets.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -265,8 +266,8 @@ namespace traffic
     void SimulationView::trainingPanel()
     {
         ImGui::SeparatorText("Training data");
-        ImGui::TextWrapped("Design a map, assign its lane exits and lights, then collect observations and transitions for up to 64 groups. Start resets traffic to the chosen seed.");
-        greenCountdownControl();
+        ImGui::TextWrapped("Record Native observations and decisions. Starting resets traffic to the chosen seed.");
+        setupChecklist();
         bool recording = trainingRecorder_.active();
         ImGui::BeginDisabled(recording);
         ImGui::TextUnformatted("Output folder");
@@ -276,11 +277,11 @@ namespace traffic
         ImGui::BeginDisabled(recording || trainingDataset_.active());
         ImGui::Checkbox("Append to existing dataset", &trainingAppend_);
         ImGui::EndDisabled();
-        ImGui::TextWrapped("Finished runs are added to this folder's combined transitions.jsonl. Each run keeps its own CSVs and scenario snapshot. New dataset mode requires an empty folder.");
+        ui::help("Append preserves previous runs and adds transitions, CSVs and scenario snapshots. Turn this off to require an empty dataset folder.");
         bool assigned = !policyRegions_.empty() && policyRegions_.size() == lights_.size();
         for (const auto &region : policyRegions_)
             assigned = assigned && region.group >= 0 && region.group < maximumSignalGroups;
-        bool ready = engineReady_ && !lights_.empty() && assigned && std::all_of(lights_.begin(), lights_.end(), [](auto &light)
+        bool ready = engine_ == SimulationEngine::Native && engineReady_ && laneExitsReady_ && !lights_.empty() && assigned && std::all_of(lights_.begin(), lights_.end(), [](auto &light)
                                                                                  { return light.enabled; });
         if (!recording && trainingDataset_.active())
         {
@@ -299,7 +300,7 @@ namespace traffic
         else if (!recording)
         {
             ImGui::BeginDisabled(!ready);
-            if (ImGui::Button("Start recording and run", ImVec2(-1, 0)))
+            if (ui::primaryButton("Start recording and run", ImVec2(-1, 0)))
             {
                 try
                 {
@@ -311,8 +312,6 @@ namespace traffic
                 }
             }
             ImGui::EndDisabled();
-            if (!ready)
-                ImGui::TextWrapped("Enable all traffic lights and assign each to a group (1-64) before recording.");
         }
         else if (ImGui::Button("Stop and finish dataset", ImVec2(-1, 0)))
         {
@@ -337,8 +336,8 @@ namespace traffic
             if (ImGui::Button("Reset training episode now", ImVec2(-1, 0)))
                 restartTrainingEpisode();
         }
-        auto input = [&](const char *label, double &value, double low, double high)
-        {float edit=static_cast<float>(value);ImGui::TextUnformatted(label);ImGui::SetNextItemWidth(-1);if(ImGui::InputFloat((std::string("##train_")+label).c_str(),&edit) && std::isfinite(edit))value=std::clamp(static_cast<double>(edit),low,high); };
+        auto input = [&](const char *label, double &value, double low, double high, const char *description = nullptr)
+        {float edit=static_cast<float>(value);ImGui::TextUnformatted(label);if(description)ui::help(description);ImGui::SetNextItemWidth(-1);if(ImGui::InputFloat((std::string("##train_")+label).c_str(),&edit) && std::isfinite(edit))value=std::clamp(static_cast<double>(edit),low,high); };
         ImGui::BeginDisabled(recording || holdTiming_.active() || policyTiming_.active());
         if (ImGui::CollapsingHeader("Training episodes and vehicle limits", ImGuiTreeNodeFlags_DefaultOpen))
         {
@@ -361,9 +360,13 @@ namespace traffic
             int seed = static_cast<int>(demandConfig_.seed);
             if (ImGui::InputInt("Starting seed", &seed))
                 demandConfig_.seed = static_cast<std::uint32_t>(std::max(0, seed));
-            ImGui::TextWrapped("The starting seed reproduces the episode sequence. Every reset saves a complete episode, clears vehicles and clocks, samples the enabled variables and starts a new recording in this dataset. Maximum vehicles limits vehicles present at once. Stop ends automatic resets.");
+            if (ImGui::TreeNode("How episode resets work"))
+            {
+                ImGui::TextWrapped("The starting seed reproduces the sequence. Each reset saves the episode, clears traffic and clocks, then samples the enabled settings. The vehicle limit caps the population present at once. Stop ends automatic resets.");
+                ImGui::TreePop();
+            }
         }
-        if (ImGui::CollapsingHeader("Vehicle speed sampling", ImGuiTreeNodeFlags_DefaultOpen))
+        if (ImGui::CollapsingHeader("Vehicle speed sampling"))
         {
             ImGui::TextWrapped("Desired speeds are sampled per new vehicle from its type's Gaussian distribution, clipped to 0.05-50 m/s. Zero standard deviation gives a constant desired speed. 1 m/s = 3.6 km/h. Road limits, traffic and signals still govern actual speed.");
             for (int kind = 0; kind < vehicleKindCount; ++kind)
@@ -398,14 +401,16 @@ namespace traffic
                 ImGui::TextWrapped("Edit road speeds in the network when a posted limit would cap your target speeds.");
             }
         }
-        ImGui::TextWrapped("New classification data includes built-in excessive-wait costs above 60 s and time since each group last started green. Use a new dataset folder for schema 8.");
         ImGui::Checkbox("Classification-only observations", &trainingPractical_);
         ImGui::BeginDisabled(!trainingPractical_);
         ImGui::Checkbox("Separate queue class for each camera", &trainingSeparateCameras_);
         ImGui::EndDisabled();
-        ImGui::TextWrapped("Separate-camera recording keeps each camera class and seconds since its last class change, followed by five controller state/timer values per group, including time since green started. Group-summary recording retains six features per group. One upstream signal region is one camera.");
-        ImGui::TextWrapped("Classification data records queue_code (0 none, 1 short, 2 moderate, 3 long) and five controller clocks/states, with legal-action masks and duration-aware transitions. Legacy mode retains the previous 14-feature input order.");
-        if (ImGui::CollapsingHeader("Camera and queue categories", ImGuiTreeNodeFlags_DefaultOpen))
+        if (ImGui::TreeNode("Observation format help"))
+        {
+            ImGui::TextWrapped("Each camera records a queue class (none, short, moderate, long) and its age. Group state, safety timers, green history, legal actions and transition durations accompany it. Group summaries and older model layouts remain supported. Use a new folder when changing formats.");
+            ImGui::TreePop();
+        }
+        if (ImGui::CollapsingHeader("Camera and queue categories"))
         {
             if (ImGui::Button("50 m camera: short 15 m / moderate 35 m", ImVec2(-1, 0)))
                 queueConfig_ = {15, 35, 50, .05, false};
@@ -448,6 +453,7 @@ namespace traffic
             }
         }
         ImGui::Checkbox("Choose green after clearance", &trainingLateSelection_);
+        ui::help("Select the next green from fresh queues after full Tg, yellow and Tr. Fixed order and maximum-red service retain their restrictions. Older policies keep their saved decision contract.");
         if (ImGui::CollapsingHeader("Hold / switch and final Tr", ImGuiTreeNodeFlags_DefaultOpen))
         {
             ImGui::PushID("Hold switch Tg");
@@ -459,17 +465,22 @@ namespace traffic
             ImGui::EndDisabled();
             if (!trainingMaxRedEnabled_)
                 ImGui::TextWrapped("Maximum-red switching is off. Hold continues until an accepted request; minimum green, Tg, yellow and full Tr still apply.");
-            input("Tr: final all-red clearance (s)", trainingTr_, .1, 120);
-            input("Yellow before Tr (s)", trainingYellow_, .1, 30);
-            input("Minimum green (s)", trainingMinGreen_, 0, 120);
-            input("Decision interval (s)", trainingDecisionInterval_, .1, 60);
+            input("All-red clearance / Tr (s)", trainingTr_, .1, 120, "All groups stay red for this full interval after yellow. The next green cannot start before clearance finishes.");
+            input("Yellow before clearance (s)", trainingYellow_, .1, 30, "The full yellow interval follows Tg and precedes all-red clearance.");
+            input("Minimum green (s)", trainingMinGreen_, 0, 120, "Minimum service from actual green activation before a voluntary switch can be accepted.");
+            input("Decision interval (s)", trainingDecisionInterval_, .1, 60, "Simulated time between controller decisions when the safety pipeline permits them.");
             input("Penalty per actual switch", trainingSwitchPenalty_, 0, 100);
             int order = static_cast<int>(trainingGroupOrder_);
             if (ImGui::Combo("Group selection order", &order, "Free order\0Fixed cyclic order\0"))
                 trainingGroupOrder_ = static_cast<GroupOrder>(order);
-            ImGui::TextWrapped("Use a separate output folder for each order. Free order: request any queued red group. Fixed order: request only the next assigned group in numeric order, wrapping to the first. Hold remains available. An empty next group cannot be requested voluntarily; enabled maximum-red relief advances to it even when empty.");
+            ui::help("Free order permits any queued red group. Fixed order permits the next assigned group cyclically. Hold remains available; maximum-red relief can serve an empty group. Use a separate dataset for each order.");
             ImGui::Checkbox("Random hold / switch exploration", &trainingRandomActions_);
-            ImGui::TextWrapped("After minimum green, an accepted switch commits to Tg while still green, then yellow, then the full all-red Tr. Requests cannot cancel or restart these timers. Practical recording waits until control is available again; voluntary requests require a red group with queue_code > 0. Hold stays available; when enabled, maximum-red relief can still serve empty groups.");
+            ImGui::TextWrapped("Every switch completes: green countdown (Tg), yellow, then all-red clearance (Tr).");
+            if (ImGui::TreeNode("Switching and safety help"))
+            {
+                ImGui::TextWrapped("After minimum green, an accepted request commits the full pipeline. Requests cannot cancel or restart it. Voluntary switching requires a queued red group. Hold stays available; enabled maximum-red relief may serve empty groups.");
+                ImGui::TreePop();
+            }
         }
         if (ImGui::CollapsingHeader("Random spawn rates"))
         {
@@ -482,6 +493,11 @@ namespace traffic
             ImGui::TextWrapped("Rates are log-uniform with optional zero-demand periods. Arrivals are Poisson. Equal seeds reproduce the same scenario.");
         }
         ImGui::EndDisabled();
+        if (!assigned)
+        {
+            ImGui::TextDisabled("Assign light groups to see live camera observations.");
+            return;
+        }
         if (holdTiming_.active())
         {
             ImGui::BeginDisabled(trainingRandomActions_ || policyHoldEnabled_ || !holdTiming_.decisionReady(simulation_.seconds()));

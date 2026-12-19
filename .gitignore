@@ -4,3 +4,4 @@ __pycache__/
 /.venv-rl313/
 /build2/
 /build3/
+/build*/

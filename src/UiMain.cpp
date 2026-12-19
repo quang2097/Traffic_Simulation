@@ -45,7 +45,7 @@ int main(int argc, char **argv)
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     if (!RegisterClassW(&wc))
         return 1;
-    HWND window = CreateWindowW(wc.lpszClassName, L"Traffic Lab | Native + SUMO", WS_OVERLAPPEDWINDOW,
+    HWND window = CreateWindowW(wc.lpszClassName, L"Traffic Lab | Native simulation", WS_OVERLAPPEDWINDOW,
                                 CW_USEDEFAULT, CW_USEDEFAULT, 1400, 950, nullptr, nullptr, wc.hInstance, nullptr);
     if (!window)
     {
@@ -78,13 +78,31 @@ int main(int argc, char **argv)
     ImGui::CreateContext();
     ImGui::GetIO().IniFilename = nullptr;
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    wchar_t windowsDirectory[MAX_PATH]{};
+    if (GetWindowsDirectoryW(windowsDirectory, MAX_PATH))
+    {
+        auto font = std::filesystem::path(windowsDirectory) / "Fonts/segoeui.ttf";
+        if (std::filesystem::exists(font))
+            ImGui::GetIO().Fonts->AddFontFromFileTTF(font.string().c_str(), 18);
+    }
     ImGui::StyleColorsDark();
     auto &style = ImGui::GetStyle();
     style.FrameRounding = 5;
+    style.ChildRounding = 7;
     style.WindowRounding = 0;
-    style.FontSizeBase = 17;
-    style.FramePadding = ImVec2(8, 5);
-    style.ItemSpacing = ImVec2(9, 7);
+    style.FontSizeBase = 18;
+    style.WindowPadding = ImVec2(14, 12);
+    style.FramePadding = ImVec2(10, 7);
+    style.ItemSpacing = ImVec2(10, 9);
+    style.Colors[ImGuiCol_WindowBg] = ImVec4(.055f, .075f, .10f, 1);
+    style.Colors[ImGuiCol_ChildBg] = ImVec4(.075f, .095f, .12f, 1);
+    style.Colors[ImGuiCol_Button] = ImVec4(.17f, .21f, .26f, 1);
+    style.Colors[ImGuiCol_ButtonHovered] = ImVec4(.24f, .29f, .35f, 1);
+    style.Colors[ImGuiCol_ButtonActive] = ImVec4(.29f, .34f, .40f, 1);
+    style.Colors[ImGuiCol_Header] = ImVec4(.16f, .20f, .25f, 1);
+    style.Colors[ImGuiCol_HeaderHovered] = ImVec4(.23f, .28f, .34f, 1);
+    style.Colors[ImGuiCol_HeaderActive] = ImVec4(.27f, .32f, .38f, 1);
+    style.Colors[ImGuiCol_CheckMark] = ImVec4(.32f, .77f, .66f, 1);
     ImGui_ImplWin32_InitForOpenGL(window);
     if (!ImGui_ImplOpenGL3_Init("#version 130"))
     {
@@ -142,7 +160,8 @@ int main(int argc, char **argv)
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
             SwapBuffers(dc);
             auto milliseconds = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - frameStart).count();
-            auto frameBudget = view.isAdvancing() ? 8 : 66; // Idle/step mode redraws at ~15 Hz.
+            const bool interacting = ImGui::IsAnyItemActive() || ImGui::IsMouseDown(0) || ImGui::IsMouseDown(2);
+            auto frameBudget = view.isAdvancing() || interacting ? 8 : 66; // Keep paused forms and dragging responsive.
             if (milliseconds < frameBudget)
                 Sleep(static_cast<DWORD>(frameBudget - milliseconds));
         }

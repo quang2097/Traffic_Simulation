@@ -1,0 +1,3 @@
+cmake --build build/ui-workflows --config Release --target traffic_ui traffic_training --parallel 4
+
+cmake -S . -B build/ui-workflows -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRAFFIC_BUILD_UI=ON -DTRAFFIC_UI_OUTPUT_NAME=traffic_lab -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/g++.exe -DCMAKE_MAKE_PROGRAM=C:/msys64/ucrt64/bin/ninja.exe

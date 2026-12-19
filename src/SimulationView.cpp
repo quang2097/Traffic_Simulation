@@ -1,6 +1,7 @@
 #include "traffic/SimulationView.hpp"
 #include "traffic/Demo.hpp"
 #include "traffic/SpawnClock.hpp"
+#include "traffic/UiWidgets.hpp"
 #include "imgui.h"
 #include <algorithm>
 #include <cmath>
@@ -47,10 +48,12 @@ namespace traffic
             *value = std::isfinite(*value) ? std::clamp(*value, low, high) : low;
             return true;
         }
-        bool typedDouble(const char *label, double *value, double low, double high, const char *format = "%.6f")
+        bool typedDouble(const char *label, double *value, double low, double high, const char *format = "%.6f", const char *hint = nullptr)
         {
             if (label[0] != '#' || label[1] != '#')
                 ImGui::TextUnformatted(label);
+            if (hint)
+                ui::help(hint);
             ImGui::SetNextItemWidth(-1);
             if (!ImGui::InputDouble((std::string("##") + label).c_str(), value, 0, 0, format, ImGuiInputTextFlags_EnterReturnsTrue))
                 return false;
@@ -84,9 +87,10 @@ namespace traffic
     {
         const bool locked = trainingRecorder_.active() || holdTiming_.active() || policyTiming_.active();
         ImGui::BeginDisabled(locked);
-        typedDouble("Tg countdown (s)", &trainingTg_, 0, 120, "%.3f");
+        ImGui::TextUnformatted("Green countdown / Tg countdown (s)");
+        ui::help("After a switch is accepted, this full countdown runs while the light is still green. Yellow and the full all-red clearance (Tr) follow. New requests cannot interrupt these stages.");
+        typedDouble("##Tg countdown (s)", &trainingTg_, 0, 120, "%.3f");
         ImGui::EndDisabled();
-        ImGui::TextWrapped("Green countdown before yellow. Shared by RL control and training for all groups.");
         if (locked)
             ImGui::TextWrapped("Stop RL control or recording to edit this countdown.");
     }
@@ -578,6 +582,110 @@ namespace traffic
         }
         return false;
     }
+    void SimulationView::workflowNavigation()
+    {
+        auto workflow = [](int page)
+        {
+            if (page == 1 || page == 2)
+                return 0;
+            if (page == 0 || page == 3)
+                return 1;
+            if (page == 6 || page == 7)
+                return 2;
+            if (page == 8 || page == 9)
+                return 3;
+            return 4;
+        };
+        int active = workflow(workspace_);
+        workflowPages_[active] = workspace_;
+        const char *names[]{"Design", "Simulate", "Train", "Evaluate", "Project"};
+        if (ImGui::BeginTable("Workflows", 5, ImGuiTableFlags_SizingStretchSame))
+        {
+            for (int i = 0; i < 5; ++i)
+            {
+                ImGui::TableNextColumn();
+                ImGui::BeginDisabled(testActive_ && i != 3);
+                if (ImGui::Selectable(names[i], active == i, 0, ImVec2(0, 30)))
+                {
+                    workspace_ = workflowPages_[i];
+                    active = i;
+                }
+                ImGui::EndDisabled();
+            }
+            ImGui::EndTable();
+        }
+        const char *labels[][3]{{"Roads and nodes", "Traffic lights", nullptr}, {"Native simulation", "Vehicles", nullptr}, {"Training data", "RL controller", nullptr}, {"Results", "Testing", nullptr}, {"Configuration", "Files and map scale", "Legacy SUMO"}};
+        const int pages[][3]{{1, 2, -1}, {0, 3, -1}, {7, 6, -1}, {8, 9, -1}, {10, 4, 5}};
+        if (ImGui::BeginTable("Workflow pages", active == 4 ? 3 : 2, ImGuiTableFlags_SizingStretchSame))
+        {
+            for (int i = 0; i < (active == 4 ? 3 : 2); ++i)
+            {
+                ImGui::TableNextColumn();
+                if (ImGui::Selectable(labels[active][i], workspace_ == pages[active][i], 0, ImVec2(0, 26)))
+                    workspace_ = pages[active][i];
+            }
+            ImGui::EndTable();
+        }
+    }
+
+    void SimulationView::setupChecklist(bool forPolicy)
+    {
+        ImGui::PushID(forPolicy ? "Policy setup" : "Recording setup");
+        const auto disabled = std::count_if(lights_.begin(), lights_.end(), [](const auto &light)
+                                            { return !light.enabled; });
+        const auto unassigned = std::count_if(lights_.begin(), lights_.end(), [&](const auto &light)
+                                              { return std::none_of(policyRegions_.begin(), policyRegions_.end(), [&](const auto &region)
+                                                                    { return region.lightId == light.id && region.group >= 0 && region.group < maximumSignalGroups; }); });
+        const bool nativeReady = engine_ == SimulationEngine::Native && engineReady_;
+        const bool groupsMatch = !forPolicy || !policyRuntime_.loaded() || !policyRuntime_.groupedSchema() ||
+                                 (!unassigned && signalGroupCount(policyRegions_) == policyRuntime_.groupCount());
+        const bool cameraReady = !forPolicy || !policyRuntime_.classificationSchema() ||
+                                 (std::isfinite(queueConfig_.horizon) && std::isfinite(queueConfig_.shortLimit) && std::isfinite(queueConfig_.moderateLimit) &&
+                                  0 < queueConfig_.shortLimit && queueConfig_.shortLimit < queueConfig_.moderateLimit && queueConfig_.moderateLimit < queueConfig_.horizon);
+        const bool ready = nativeReady && laneExitsReady_ && !lights_.empty() && !disabled && !unassigned && groupsMatch && cameraReady && (!forPolicy || policyRuntime_.loaded());
+        ImGui::SeparatorText(ready ? "Setup ready" : "Setup checklist");
+        ImGui::BeginDisabled(testActive_ || trainingRecorder_.active() || holdTiming_.active() || policyTiming_.active());
+        if (!nativeReady && ImGui::Button("Activate Native simulation ->", ImVec2(-1, 0)))
+        {
+            const int page = workspace_;
+            selectEngine(SimulationEngine::Native);
+            workspace_ = page;
+        }
+        if (!laneExitsReady_ && ImGui::Button("Assign missing lane exits ->", ImVec2(-1, 0)))
+        {
+            workspace_ = 1;
+            validateRun();
+        }
+        if (lights_.empty() && ImGui::Button("Add traffic lights ->", ImVec2(-1, 0)))
+        {
+            workspace_ = 2;
+            setupFocus_ = 1;
+        }
+        if (disabled && ImGui::Button(("Enable " + std::to_string(disabled) + " disabled lights ->").c_str(), ImVec2(-1, 0)))
+        {
+            selectedLight_ = static_cast<int>(std::find_if(lights_.begin(), lights_.end(), [](const auto &light)
+                                                           { return !light.enabled; }) -
+                                              lights_.begin());
+            workspace_ = 2;
+            setupFocus_ = 3;
+        }
+        if (unassigned && ImGui::Button(("Assign " + std::to_string(unassigned) + " ungrouped lights ->").c_str(), ImVec2(-1, 0)))
+        {
+            workspace_ = 6;
+            setupFocus_ = 2;
+        }
+        if (!groupsMatch && !unassigned && ImGui::Button(("Match " + std::to_string(policyRuntime_.groupCount()) + " policy groups ->").c_str(), ImVec2(-1, 0)))
+            setupFocus_ = 2;
+        if (!cameraReady && ImGui::Button("Correct camera calibration ->", ImVec2(-1, 0)))
+            setupFocus_ = 4;
+        if (forPolicy && !policyRuntime_.loaded())
+            ImGui::TextDisabled("%s", policyRuntime_.busy() ? "Loading weights..." : "Choose and load policy weights below.");
+        if (ready)
+            ImGui::TextWrapped("Native, lane exits, lights and groups are ready.");
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+
     void SimulationView::frame(double realSeconds)
     {
         if (testActive_ && testNextTrial_)
@@ -647,20 +755,17 @@ namespace traffic
         if (ImGui::IsKeyPressed(ImGuiKey_Delete, false) && !ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
             !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel) && !editorActionActive())
             deleteSelectedVehicle();
-        const char *workspaces[]{"Native simulation", "SUMO simulation", "Map design", "Traffic lights", "RL controller", "Training data", "Testing", "Results", "Vehicles", "Configuration", "Files"};
-        const int pages[]{0, 5, 1, 2, 6, 7, 9, 8, 3, 10, 4};
-        for (int i = 0; i < 11; ++i)
-        {
-            if (i && ImGui::GetItemRectMax().x + ImGui::CalcTextSize(workspaces[i]).x + 32 < ImGui::GetWindowPos().x + ImGui::GetWindowSize().x)
-                ImGui::SameLine();
-            ImGui::BeginDisabled(testActive_ && pages[i] != 9 && pages[i] != 8);
-            if (ImGui::Selectable(workspaces[i], workspace_ == pages[i], 0, ImVec2(ImGui::CalcTextSize(workspaces[i]).x + 24, 24)))
-                workspace_ = pages[i];
-            ImGui::EndDisabled();
-        }
+        workflowNavigation();
         ImGui::Separator();
+        ImGui::TextColored(ImVec4(.65f, .87f, .81f, 1), "%s \xC2\xB7 %s \xC2\xB7 %.1f s",
+                           engine_ == SimulationEngine::Native ? "Native" : "Legacy SUMO",
+                           !engineReady_ ? "Unavailable" : stepBatch_.active() ? "Stepping"
+                                                       : running_              ? "Running"
+                                                                               : "Paused",
+                           elapsed_);
+        ImGui::SameLine(0, 22);
         ImGui::BeginDisabled(clockMode_ == 1 || stepBatch_.active() || !engineReady_ || configurationPolicyPending_);
-        if (ImGui::Button(running_ ? "Pause" : "Play"))
+        if (ui::primaryButton(running_ ? "Pause" : "Start"))
         {
             bool start = !running_;
             if (start)
@@ -695,25 +800,45 @@ namespace traffic
                 reset();
         }
         ImGui::EndDisabled();
-        ImGui::SameLine();
-        if (ImGui::Button("Fit view"))
-        {
-            mapZoom_ = 1;
-            mapPan_ = {};
-        }
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s | %.1f s", engine_ == SimulationEngine::Native ? "Native" : "SUMO", elapsed_);
-        ImGui::SameLine();
-        if (ImGui::Button("User manual (F1)"))
-            manualOpen_ = true;
-        ImGui::SameLine();
-        ImGui::Checkbox("Simulation display", &simulationDisplay_);
         ImGui::Separator();
         const float panelHeight = std::max(100.f, ImGui::GetContentRegionAvail().y - 28);
-        ImGui::BeginChild("Controls", ImVec2(350, panelHeight), ImGuiChildFlags_Borders);
+        const float availableWidth = ImGui::GetContentRegionAvail().x;
+        const float maxSidebar = std::max(250.f, availableWidth - 300.f);
+        const float desiredWidth = !sidebarResized_ && (workspace_ == 6 || workspace_ == 7 || workspace_ == 9) ? 510.f : sidebarWidth_;
+        const float panelWidth = std::clamp(desiredWidth, 250.f, maxSidebar);
+        ImGui::BeginChild("Controls", ImVec2(panelWidth, panelHeight), ImGuiChildFlags_Borders);
         controls();
         ImGui::EndChild();
-        ImGui::SameLine();
+        ImGui::SameLine(0, 0);
+        ImGui::InvisibleButton("Resize settings", ImVec2(10, panelHeight));
+        const bool resizing = ImGui::IsItemActive();
+        if (ImGui::IsItemActivated())
+        {
+            sidebarDragStartX_ = ImGui::GetItemRectMin().x + 5;
+            sidebarDragStartWidth_ = panelWidth;
+        }
+        if (resizing || ImGui::IsItemHovered())
+        {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+            if (!resizing)
+                ImGui::SetTooltip("Drag to resize settings. Double-click to restore the default width.");
+        }
+        if (resizing)
+        {
+            sidebarWidth_ = std::clamp(sidebarDragStartWidth_ + ImGui::GetIO().MousePos.x - sidebarDragStartX_, 250.f, maxSidebar);
+            sidebarResized_ = true;
+        }
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+        {
+            sidebarWidth_ = 440;
+            sidebarResized_ = false;
+            sidebarDragStartX_ = ImGui::GetIO().MousePos.x;
+            sidebarDragStartWidth_ = workspace_ == 6 || workspace_ == 7 || workspace_ == 9 ? 510.f : 440.f;
+        }
+        const auto divider = ImGui::GetItemRectMin();
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(divider.x + 5, divider.y + 8), ImVec2(divider.x + 5, divider.y + panelHeight - 8),
+                                            resizing ? IM_COL32(80, 190, 165, 255) : IM_COL32(80, 95, 110, 180), resizing ? 3.f : 1.f);
+        ImGui::SameLine(0, 0);
         // SUMO lane decisions advance at a fixed 10 Hz; free motion uses 100 Hz substeps.
         const double dt = engine_ == SimulationEngine::Sumo ? .1 : 1.0 / 120;
         if (running_ && clockMode_ == 0)
@@ -775,7 +900,40 @@ namespace traffic
             if (workspace_ == 9)
                 testingResults(true);
             if (simulationDisplay_)
+            {
+                if (ImGui::Button("Fit view"))
+                {
+                    mapZoom_ = 1;
+                    mapPan_ = {};
+                }
+                ImGui::SameLine();
+                if (ImGui::Button("Map options"))
+                    ImGui::OpenPopup("Map display options");
+                if (ImGui::BeginPopup("Map display options"))
+                {
+                    ImGui::Checkbox("Show legend", &showMapLegend_);
+                    ImGui::Checkbox("Editing overlays", &showEditingOverlays_);
+                    ImGui::Checkbox("Selected route", &routes_);
+                    ImGui::Checkbox("Vehicle clearance", &showClearance_);
+                    ImGui::Checkbox("Vehicle inspector", &showInspector_);
+                    ImGui::Checkbox("Simulation display", &simulationDisplay_);
+                    ImGui::EndPopup();
+                }
+                ImGui::SameLine();
+                ImGui::TextDisabled("Scroll to zoom | Middle-drag to pan");
+                if (showMapLegend_ && ImGui::BeginTable("Map legend", 3, ImGuiTableFlags_SizingStretchSame))
+                {
+                    const char *labels[]{"Spawn / start", "Destination / finish", "Road / lane direction", "Red / stop", "Yellow / changing", "Green / permitted"};
+                    const ImVec4 colors[]{{.35f, 1, .55f, 1}, {1, .63f, .43f, 1}, {.70f, .88f, .96f, 1}, {1, .4f, .4f, 1}, {1, .8f, .3f, 1}, {.4f, 1, .6f, 1}};
+                    for (int i = 0; i < 6; ++i)
+                    {
+                        ImGui::TableNextColumn();
+                        ImGui::TextColored(colors[i], "%s", labels[i]);
+                    }
+                    ImGui::EndTable();
+                }
                 canvas();
+            }
             else
             {
                 ImGui::TextWrapped("Simulation display is off. Physics, signal control, statistics and recording continue. Turn Simulation display on to resume drawing.");
@@ -855,13 +1013,16 @@ namespace traffic
                 ImGui::MenuItem("Selected route", nullptr, &routes_);
                 ImGui::MenuItem("Vehicle clearance", nullptr, &showClearance_);
                 ImGui::MenuItem("Vehicle inspector", nullptr, &showInspector_);
+                ImGui::MenuItem("Map legend", nullptr, &showMapLegend_);
+                ImGui::MenuItem("Editing overlays", nullptr, &showEditingOverlays_);
+                ImGui::MenuItem("Simulation display", nullptr, &simulationDisplay_);
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Simulation"))
             {
                 if (ImGui::MenuItem("Native simulation", nullptr, engine_ == SimulationEngine::Native))
                     workspace_ = 0;
-                if (ImGui::MenuItem("SUMO simulation", nullptr, engine_ == SimulationEngine::Sumo))
+                if (ImGui::MenuItem("Legacy SUMO", nullptr, engine_ == SimulationEngine::Sumo))
                     workspace_ = 5;
                 ImGui::EndMenu();
             }
@@ -975,6 +1136,8 @@ namespace traffic
         }
         else
             ImGui::TextColored(ImVec4(.4f, .9f, .65f, 1), "Active engine");
+        if (target == SimulationEngine::Sumo)
+            ImGui::TextWrapped("Legacy integration. Native is used for current simulation, training and evaluation. Open Simulate to return to Native.");
         ImGui::BeginDisabled(engine_ != target || !engineReady_);
         if (target == SimulationEngine::Native)
         {
@@ -1155,7 +1318,7 @@ namespace traffic
     void SimulationView::resultsPanel()
     {
         ImGui::SeparatorText("Results comparison");
-        if (ImGui::Button("Open simulation testing", ImVec2(-1, 0)))
+        if (ui::primaryButton("Configure comparison", ImVec2(-1, 0)))
             workspace_ = 9;
         ImGui::Text("%zu test runs retained this session", testResults_.size());
         ImGui::TextUnformatted("Run label");
@@ -1187,15 +1350,18 @@ namespace traffic
         ImGui::TextWrapped("Each save appends a row. Use the same CSV for every run, then open it in Excel to compare. Reset traffic starts a new run.");
         if (!resultsStatus_.empty())
             ImGui::TextWrapped("%s", resultsStatus_.c_str());
-        ImGui::SeparatorText("Current snapshot");
-        const auto stops = simulation_.stopStatistics(true);
-        ImGui::Text("%s | seed %d | %.2f simulated seconds", engine_ == SimulationEngine::Native ? "Native" : "SUMO", runSeed_, simulation_.seconds());
-        ImGui::Text("Completed: %llu | active: %zu", static_cast<unsigned long long>(simulation_.completed()), simulation_.entities().size());
-        ImGui::Text("Completed on green: %llu", static_cast<unsigned long long>(simulation_.completedOnGreen()));
-        ImGui::Text("Completed by manual deletion: %llu", static_cast<unsigned long long>(simulation_.manuallyCompleted()));
-        ImGui::Text("Throughput: %.2f completed trips/hour", simulation_.seconds() > 0 ? simulation_.completed() * 3600. / simulation_.seconds() : 0.);
-        ImGui::Text("Stopped time: mean %.2f s | max %.2f s", stops.meanSeconds, stops.maxSeconds);
-        ImGui::TextWrapped("Stopped-time averages include active, completed and removed trips, including trips that never stopped. Compare runs at the same simulated duration and demand. Settings in the CSV describe the moment saved; map/network paths identify source files and do not save edits to the design.");
+        if (ImGui::TreeNode("Snapshot details and metric definitions"))
+        {
+            const auto stops = simulation_.stopStatistics(true);
+            ImGui::Text("%s | seed %d | %.2f simulated seconds", engine_ == SimulationEngine::Native ? "Native" : "SUMO", runSeed_, simulation_.seconds());
+            ImGui::Text("Completed: %llu | active: %zu", static_cast<unsigned long long>(simulation_.completed()), simulation_.entities().size());
+            ImGui::Text("Completed on green: %llu", static_cast<unsigned long long>(simulation_.completedOnGreen()));
+            ImGui::Text("Completed by manual deletion: %llu", static_cast<unsigned long long>(simulation_.manuallyCompleted()));
+            ImGui::Text("Throughput: %.2f completed trips/hour", simulation_.seconds() > 0 ? simulation_.completed() * 3600. / simulation_.seconds() : 0.);
+            ImGui::Text("Stopped time: mean %.2f s | max %.2f s", stops.meanSeconds, stops.maxSeconds);
+            ImGui::TextWrapped("Stopped-time averages include active, completed and removed trips, including trips that never stopped. Compare runs at the same simulated duration and demand. Settings in the CSV describe the moment saved; map/network paths identify source files and do not save edits to the design.");
+            ImGui::TreePop();
+        }
     }
     void SimulationView::setGreenCompletionTarget(TrafficLight &light, int node)
     {
@@ -1232,7 +1398,7 @@ namespace traffic
         running_ = false;
         accumulator_ = 0;
         stepBatch_.cancel();
-        status_ = "Shared normal-light Tr updated; traffic paused. Press Play to continue.";
+        status_ = "Shared normal-light Tr updated; traffic paused. Press Start to continue.";
     }
     void SimulationView::applyFixedNormalCycle(int junction, double green, double yellow, double clearance, double tg)
     {
@@ -1253,7 +1419,7 @@ namespace traffic
         running_ = false;
         accumulator_ = 0;
         stepBatch_.cancel();
-        status_ = "Fixed-time rotation applied: green, full Tg countdown, yellow, full all-red Tr, then the next group. Press Play to continue.";
+        status_ = "Fixed-time rotation applied: green, full Tg countdown, yellow, full all-red Tr, then the next group. Press Start to continue.";
     }
     void SimulationView::setNormalLightGroup(int index, int junction, int group)
     {
@@ -1515,9 +1681,9 @@ namespace traffic
             }
             ImGui::SeparatorText("Fixed-time group rotation");
             typedDouble("Green for every group (s)", &normalFixedGreen_, .1, 3600, "%.3f");
-            typedDouble("Tg: green countdown before yellow (s)", &normalTgDraft_, 0, 120, "%.3f");
+            typedDouble("Tg: green countdown before yellow (s)", &normalTgDraft_, 0, 120, "%.3f", "The group stays green for the full Tg after base green service, then completes yellow and all-red clearance.");
             typedDouble("Yellow for every group (s)", &normalFixedYellow_, 0, 3600, "%.3f");
-            typedDouble("Tr: all-red between groups (s)", &normalTrDraft_, .1, 3600, "%.3f");
+            typedDouble("Tr: all-red between groups (s)", &normalTrDraft_, .1, 3600, "%.3f", "Every group remains red for this full interval after yellow, before the next occupied group turns green.");
             if (ImGui::Button("Apply fixed-time rotation"))
             {
                 try
@@ -1651,7 +1817,7 @@ namespace traffic
             }
         }
         ImGui::PushItemWidth(170);
-        const char *titles[]{"Native simulation", "Map design", "Traffic lights", "Vehicle settings", "Files and map scale", "SUMO simulation"};
+        const char *titles[]{"Native simulation", "Map design", "Traffic lights", "Vehicle settings", "Files and map scale", "Legacy SUMO"};
         ImGui::SeparatorText(titles[workspace_]);
         if (workspace_ == 1 || workspace_ == 4)
         {
@@ -1874,7 +2040,7 @@ namespace traffic
             }
             if (workspace_ == 1 && ImGui::CollapsingHeader("3. Configure nodes and trips", ImGuiTreeNodeFlags_DefaultOpen))
             {
-                ImGui::TextWrapped("Click a node: General sets Spawn point and Trip destination. Lane exits sets where each incoming lane can go (required before Play).");
+                ImGui::TextWrapped("Click a node: General sets Spawn point and Trip destination. Lane exits sets where each incoming lane can go (required before Start).");
                 if (ImGui::Button("Select / inspect"))
                     cancelEditorAction();
                 if (ImGui::Button("Place signal node on road"))
@@ -2231,8 +2397,15 @@ namespace traffic
                     stopPolicy();
             }
             ImGui::BeginDisabled(testActive_ || policyTiming_.active() || holdTiming_.active());
+            if (setupFocus_ == 1)
+                ImGui::SetNextItemOpen(true);
             if (ImGui::CollapsingHeader("Add a light"))
             {
+                if (setupFocus_ == 1)
+                {
+                    ImGui::SetScrollHereY(0);
+                    setupFocus_ = 0;
+                }
                 if (ImGui::Button("Place on road guide", ImVec2(-1, 0)))
                 {
                     cancelEditorAction();
@@ -2277,6 +2450,11 @@ namespace traffic
                     ImGui::EndCombo();
                 }
                 auto &light = lights_[selectedLight_];
+                if (setupFocus_ == 3)
+                {
+                    ImGui::SetScrollHereY(.2f);
+                    setupFocus_ = 0;
+                }
                 ImGui::BeginDisabled(light.trSeconds > 0);
                 bool edit = ImGui::Checkbox("Enabled", &light.enabled);
                 ImGui::EndDisabled();
@@ -2980,6 +3158,7 @@ namespace traffic
     void SimulationView::canvas()
     {
         const auto &map = source_;
+        const bool editing = showEditingOverlays_ || workspace_ == 1 || editorActionActive() || laneExitEditorOpen_;
         ImVec2 size = ImGui::GetContentRegionAvail();
         size.y = std::max(100.f, size.y - (showInspector_ ? inspectorHeight + 30 : 24));
         ImGui::InvisibleButton("map", size);
@@ -3016,11 +3195,11 @@ namespace traffic
                 int end = x + 1;
                 while (end < map.width && map.tiles[map.index({end, y})] == tile)
                     ++end;
-                ImU32 color = tile == Tile::Wall ? IM_COL32(29, 38, 49, 255) : tile == Tile::Spawn     ? IM_COL32(114, 43, 50, 255)
-                                                                           : tile == Tile::Destination ? IM_COL32(45, 199, 115, 255)
+                ImU32 color = tile == Tile::Wall ? IM_COL32(29, 38, 49, 255) : tile == Tile::Spawn     ? IM_COL32(48, 102, 77, 255)
+                                                                           : tile == Tile::Destination ? IM_COL32(151, 100, 70, 255)
                                                                            : tile == Tile::Signal      ? IM_COL32(65, 121, 250, 255)
                                                                            : tile == Tile::Divider     ? IM_COL32(244, 80, 191, 255)
-                                                                                                       : IM_COL32(114, 43, 50, 255);
+                                                                                                       : IM_COL32(57, 65, 76, 255);
                 draw->AddRectFilled(ImVec2(std::floor(origin.x + x * scale), std::floor(origin.y + y * scale)), ImVec2(std::ceil(origin.x + end * scale), std::ceil(origin.y + (y + 1) * scale)), color);
                 x = end;
             }
@@ -3062,7 +3241,7 @@ namespace traffic
             }
         };
         for (const auto &node : graph_.nodes)
-            if (node.openRadius > 0)
+            if (editing && node.openRadius > 0)
             {
                 draw->AddCircle(screen(node.position), static_cast<float>(node.openRadius / map.metersPerPixel * scale), IM_COL32(255, 190, 90, 150), 100, 2);
                 if (workspace_ == 1)
@@ -3081,18 +3260,19 @@ namespace traffic
                     ribbon(lane.points, lane.pointWidths, lane.width, IM_COL32(255, 210, 70, 100), IM_COL32(255, 225, 100, 255));
                     drawLane(lane.points, IM_COL32(255, 230, 100, 255));
                 }
-                for (const auto &rule : lane.changeSections)
-                {
-                    double at = 0;
-                    for (std::size_t i = 1; i < lane.points.size(); ++i)
+                if (editing)
+                    for (const auto &rule : lane.changeSections)
                     {
-                        auto d = lane.points[i] - lane.points[i - 1];
-                        double span = length(d), a = std::max(at, rule.begin), b = std::min(at + span, rule.end);
-                        if (b > a && span > 1e-8 && (!rule.allowEnter || !rule.allowExit))
-                            draw->AddLine(screen(lane.points[i - 1] + d * ((a - at) / span)), screen(lane.points[i - 1] + d * ((b - at) / span)), IM_COL32(255, 120, 80, 210), 4);
-                        at += span;
+                        double at = 0;
+                        for (std::size_t i = 1; i < lane.points.size(); ++i)
+                        {
+                            auto d = lane.points[i] - lane.points[i - 1];
+                            double span = length(d), a = std::max(at, rule.begin), b = std::min(at + span, rule.end);
+                            if (b > a && span > 1e-8 && (!rule.allowEnter || !rule.allowExit))
+                                draw->AddLine(screen(lane.points[i - 1] + d * ((a - at) / span)), screen(lane.points[i - 1] + d * ((b - at) / span)), IM_COL32(255, 120, 80, 210), 4);
+                            at += span;
+                        }
                     }
-                }
             }
         for (const auto &edge : graph_.connections)
         {
@@ -3115,7 +3295,7 @@ namespace traffic
             draw->AddCircleFilled(pos, selectedNode_ == static_cast<int>(n) ? 6.f : 3.f, color);
             if (laneExitEditorOpen_ && workspace_ == 1 && selectedNode_ >= 0 && turnDraftNode_ == selectedNode_ && std::find(highlightedExitNodes_.begin(), highlightedExitNodes_.end(), static_cast<int>(n)) != highlightedExitNodes_.end())
                 draw->AddCircle(pos, 11, IM_COL32(80, 235, 205, 255), 0, 3);
-            if (node.roadStation)
+            if (editing && node.roadStation)
                 draw->AddCircle(pos, 7, IM_COL32(120, 230, 255, 230), 0, 2);
             {
                 // Node ID badges are drawn after signals and vehicles so they stay legible.
@@ -3652,7 +3832,13 @@ namespace traffic
                 continue;
             bool signal = std::any_of(lights_.begin(), lights_.end(), [&](const auto &light)
                                       {if(light.anchorNode==static_cast<int>(n))return true;auto mid=(light.a+light.b)*.5;return length(mid-node.position)<2*map.metersPerPixel; });
-            auto text = "N" + std::to_string(n);
+            if (!editing && !node.spawn && !node.destination && node.roadStation)
+                continue;
+            const char *role = node.spawn && node.destination ? "Start / finish" : node.spawn     ? "Start"
+                                                                               : node.destination ? "Finish"
+                                                                               : node.roadStation ? "Signal"
+                                                                                                  : "Junction";
+            auto text = std::string(role) + " N" + std::to_string(n);
             float font = ImGui::GetFontSize() + 2;
             auto extent = ImGui::CalcTextSize(text.c_str());
             float width = extent.x * font / ImGui::GetFontSize() + 16, height = font + 10;

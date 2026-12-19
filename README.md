@@ -81,7 +81,7 @@ cmake --build build --target traffic_ui traffic_training --parallel 4
 
 The target name stays `traffic_ui` even when you change the executable's name.
 Run the application from the checkout so its scripts and examples remain available.
-Choose **Native simulation → Use Native** to use the built-in engine. Switching
+The application starts paused on **Native**; click **Start** to run. Switching
 engines and loading a saved configuration pause traffic. After updating or editing source files, repeat the configure
 and build commands above. Close the running executable before rebuilding it.
 
@@ -109,7 +109,7 @@ py -3.13 -m pip install --target build/sumo-runtime -r requirements-sumo.txt
 .\build\sumo-runtime\sumo\bin\sumo.exe --version
 ```
 
-Then open the app and choose **SUMO simulation → Use SUMO**. The app finds the
+Then open the app and choose **Project → Legacy SUMO → Use SUMO**. The app finds the
 runtime in `build/sumo-runtime/sumo`; you can also point `SUMO_HOME` to an existing
 SUMO installation. Installing SUMO does not require rebuilding the app.
 `scripts/install-sumo.ps1` performs the same installation when `python` is on `PATH`.
@@ -169,6 +169,17 @@ If you use a different Python environment, add
 
 ## Features
 
+**Workflow navigation:** The desktop groups its pages under **Design** (roads,
+nodes, lights), **Simulate** (Native, vehicles), **Train** (data, RL controller),
+**Evaluate** (results, testing), and **Project** (configuration, files, legacy SUMO).
+Drag the divider beside settings to resize the form; training and policy forms
+open wider by default. Double-click the divider to restore its default width.
+Setup checklists link to missing lane exits, lights and groups. Detailed guidance
+is expandable, and timer tooltips explain the full Tg → yellow → Tr pipeline.
+Map options include a legend and editing overlays. Results shows current metric
+cards, a first-comparison action and charts for completed test runs. Current
+recording, policy and evaluation controls use Native.
+
 **Complete setup files:** Open **Configuration**, choose a `.traffic` filename and click **Save current configuration** (or **Save configuration as...**). Next time, **Load configuration...** restores the embedded map, node/lane network, lights and groups, vehicle percentages/distributions, demand rates/seeds, engine options, camera/timers, training/testing preferences and view settings. **Include policy weights** packs the selected model and its matching metadata/companions; previously loaded policy control is restored with the saved overrides. Loading prepares a fresh paused run. You can also use **File → Load simulation configuration...** or pass the file to the executable. [Save/load guide](docs/SIMULATION_CONFIGURATION.md).
 
 **Randomized training episodes:** In **Training data → Training episodes and vehicle limits**, set a vehicle-limit range and simulated reset interval, with optional seed randomization. Each reset saves a complete episode, clears traffic and starts the next episode in the same dataset. Starting seed reproduces the sequence, and settings are included in saved configurations. [Details](docs/TRAINING_DATA.md#randomized-vehicle-limits-and-episode-resets).
@@ -191,7 +202,7 @@ If you use a different Python environment, add
 
 **train (3).ipynb weights:** `build/traffic_lab.exe` auto-loads the current 20-input classifier export and the saved 56-input four-group dueling export, in TorchScript or ONNX. Existing normalization stays embedded; known metadata restores settings, while missing timers/camera settings stay configurable. [Loading and corrected export helper](docs/RL_CONTROLLER.md#train-3ipynb-exports).
 
-**Simulation testing:** Run `build/traffic_lab.exe` and open **Testing** for fixed-time, RL or paired comparisons in Native or SUMO. Set simulated duration and/or completed-vehicle limits, seed, repetitions, vehicle cap and proportional random spawn rates. Every run is retained in **Results**, with CSV export. [Testing guide](docs/SIMULATION_TESTING.md).
+**Simulation testing:** Run `build/traffic_lab.exe` and open **Testing** for fixed-time, RL or paired comparisons in Native. Set simulated duration and/or completed-vehicle limits, seed, repetitions, vehicle cap and proportional random spawn rates. Every run is retained in **Results**, with CSV export. [Testing guide](docs/SIMULATION_TESTING.md).
 
 **Dataset preparation:** Use `build/traffic_lab.exe`. Voluntary requests require a red group with `queue_code > 0`, enforced in recording and model masks; all-empty groups yield hold-only. Maximum-red relief can still serve empty groups. Stage 1 CQL excludes forced-switch outcomes and reports excluded counts. Camera presets support 25 m (10/20 m cutoffs) and 50 m (15/35 m), with consistent named settings in exported files. Maximum-red and Tg/yellow/Tr safety remain enforced. [Details](docs/PRACTICAL_RL.md#stage-1-and-forced-safety-interventions).
 
