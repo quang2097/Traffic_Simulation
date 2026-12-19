@@ -935,7 +935,7 @@ def train_live_ddqn(model, data, split, cfg, reward_scale,offline_history=None):
                     max_red=meta['max_red_s'],decision_interval=meta['decision_interval_s'],camera_range=meta['camera_range_m'],
                     short_limit=meta['short_limit_m'],moderate_limit=meta['moderate_limit_m'],switch_penalty=cfg.online_switch_penalty,
                     group_order=meta['group_order'])
-    dataset_reward=data.setdefault('dataset_reward',dict(reward_version=meta.get('reward_version','legacy'),switch_penalty=meta['switch_penalty'],controller_mode=meta.get('controller_mode','committed_v1')))
+    dataset_reward=data.setdefault('dataset_reward',dict(reward_version=meta.get('reward_version','legacy'),switch_penalty=meta['switch_penalty'],controller_mode=meta.get('controller_mode','committed_v1'),reward_profile=training_reward_profile(meta)))
     dataset_reward.setdefault('controller_mode',meta.get('controller_mode','committed_v1'))
     target_reward=dataset_reward['reward_version'] if cfg.online_reward_profile=='dataset' else cfg.online_reward_profile
     settings['reward_profile']=target_reward
@@ -1016,9 +1016,20 @@ def train_live_ddqn(model, data, split, cfg, reward_scale,offline_history=None):
                 print(f"Training episode {episode['index']}: mean stop={episode.get('mean_stopped_s',0):.2f} s, max stop={episode.get('max_stopped_s',0):.2f} s, arrivals={episode.get('arrivals',0)}, cap={episode['max_vehicles']}, seed={episode['seed']} ({event}).",flush=True)
                 refresh_graphs()
         def reset_episode():
-            nonlocal episode_queued,episode_served
+            nonlocal episode_queued,episode_served,matching_reward
             episode_queued=set();episode_served=set()
             choice=sampler.next();obs,info=env.reset(**choice)
+            actual=json.loads((Path(info['directory'])/'metadata.json').read_text(encoding='utf-8-sig'))
+            actual_profile=training_reward_profile(actual)
+            # A reward-version label alone cannot detect changed physical scales.
+            # Keep the original dataset profile across repeated fine-tuning calls.
+            matching_reward=(target_reward==dataset_reward['reward_version'] and
+                math.isclose(cfg.online_switch_penalty,dataset_reward['switch_penalty']) and
+                dataset_reward['controller_mode']==actual.get('controller_mode','committed_v1') and
+                dataset_reward.get('reward_profile')==actual_profile)
+            history['offline_replay_enabled']=matching_reward
+            history['validation_reward_matches_live']=matching_reward
+            history['live_reward_profile']=actual_profile
             episode=dict(engine=info['engine'],index=len(history['episodes'])+1,**choice,directory=info['directory'],initial_spawn_rates=info['spawn_rates'],vehicle_speed_profiles=info['vehicle_speed_profiles'],
                          steps=0,return_sum=0.,simulated_seconds=0.,completed=False,removed_open_junction_vehicles=info['removed_open_junction_vehicles'],
                          training_step_start=history['steps'],training_step_end=history['steps'],epsilon_start=live_epsilon(cfg,history['steps']),

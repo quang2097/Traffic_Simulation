@@ -112,5 +112,24 @@ class LiveValidationTests(unittest.TestCase):
         self.assertIn('if RUN_LIVE_TRAINING:',sources['training'])
         self.assertNotIn('# ddqn_hist = train_live_ddqn',sources['training'])
 
+    def test_live_replay_excludes_same_reward_version_with_a_different_scale(self):
+        from LateDecisionTests import record
+        with tempfile.TemporaryDirectory() as temporary,contextlib.redirect_stdout(io.StringIO()):
+            root=Path(temporary);data=record(root/'data');split=split_dataset(data)
+            cfg=self.cfg(root);cfg.online_steps=1;cfg.online_validation_interval=0
+            cfg.online_reward_profile='dataset'
+            cfg.live_map=str(ROOT/'Map/hallo.png');cfg.live_nodes=str(ROOT/'Map/hallo.nodes')
+            cfg.live_signals=str(ROOT/'Map/hallo.nodes.signals');cfg.live_groups='0,1,0,1,2,3,2,3'
+            # The version/controller match, while historical data used another
+            # physical wait scale. Such replay cannot share a Bellman objective.
+            data['meta']['max_wait_scale_s']*=2
+            model=TrafficQNetwork(4,(16,),data['meta']['min_green_s'],'free',data['meta']['camera_layout'],True,True,True)
+            history=train_live_ddqn(model,data,split,cfg,1.)
+            self.assertFalse(history['offline_replay_enabled'])
+            self.assertFalse(history['validation_reward_matches_live'])
+            self.assertNotEqual(history['dataset_reward']['reward_profile']['max_wait_scale_s'],
+                                history['live_reward_profile']['max_wait_scale_s'])
+            self.assertEqual(len(history['ddqn_loss']),1)
+
 
 if __name__=='__main__':unittest.main()

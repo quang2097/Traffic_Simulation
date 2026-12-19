@@ -1,0 +1,3433 @@
+=== PAGE 1 ===
+1
+BAN CƠ YẾU CHÍNH PHỦ
+HỌC VIỆN KỸ THUẬT MẬT MÃ
+KHOA CÔNG NGHỆ THÔNG TIN
+================
+BÁO CÁO THỰC TẬP CƠ SỞ
+MÔN HỌC: CHUYÊN ĐỀ CƠ SỞ
+Đề tài:
+Người hướng dẫn: TS. Lê Anh Tiến
+Khoa Công nghệ thông tin – Học viện Kỹ thuật mật mã
+Sinh viên thực hiện:
+Trần Hồng Quang - CT080245
+Bùi Quốc Trung - CT080257
+Đỗ Anh Hoàng - CT080226
+Hà Nội - 2026
+HỆ THỐNG MÔ PHỎNG GIAO THÔNG
+VÀ ĐIỀU KHIỂN ĐÈN BẰNG HỌC TĂNG CƯỜNG
+
+=== PAGE 2 ===
+2
+LỜI MỞ ĐẦU
+Traffic Lab hỗ trợ thiết kế mạng đường, mô phỏng chuyển động phương tiện, tổ chức  
+nhóm đèn tín hiệu và nghiên cứu chính sách điều khiển bằng học tăng cường. Thay vì chỉ  
+xem hình ảnh xe chạy, người sử dụng có thể lưu cấu hình, ghi dữ liệu quyết định, thực hiện 
+những lượt thử có điều kiện xác định và đối chiếu chi phí chờ với số xe được phục vụ. Các 
+chức năng này tạo thành một quy trình từ thiết kế kịch bản đến đánh giá bộ điều  
+khiển. [1, 3]
+Đề tài có hai yêu cầu gắn chặt với nhau. Mô phỏng phải bảo toàn các ràng buộc về hình 
+học, tín hiệu và thời gian; đồng thời dữ liệu học phải mô tả đúng quá trình vật lý đã xảy ra. 
+Một yêu cầu đổi nhóm không làm đèn xanh ngay mà khởi động chuỗi Tg, vàng và Tr. Một 
+hành động kéo dài nhiều giây không thể được đánh giá giống một lần giữ xanh ngắn nếu  
+bỏ qua thời lượng và chi phí phát sinh trong lúc chuyển pha. Chính những mối liên hệ đó  
+là trọng tâm của báo cáo.
+Báo cáo được mở rộng theo cấu trúc học thuật của tài liệu KMA: khảo sát bài toán và  
+yêu cầu; phân tích ca sử dụng và hành vi; thiết kế, hiện thực hóa và đánh giá; sau cùng là  
+các phụ lục về mã nguồn, dữ liệu, giao diện, cài đặt và kiểm chứng. Trang bìa giữ mẫu  
+KMA  đã  được  lựa  chọn.  Nội  dung  nghiệp  vụ  bên  trong  được  xây  dựng  từ 
+Traffic_Simulation, không chuyển các chức năng siêu thị hoặc công nghệ web của đề tài  
+mẫu sang mô tả hệ thống giao thông.
+Native là động cơ duy nhất được nhắm tới trong phát triển, tối ưu hóa, huấn luyện trực 
+tiếp và đánh giá hiện hành. Phần mã tích hợp SUMO còn trong kho được xem là tài sản  
+tương thích lịch sử. Mọi hướng dẫn chạy mô phỏng, thu thập dữ liệu và thực nghiệm trong 
+báo cáo này đều sử dụng Native. [2]
+Phạm vi kết luận được giới hạn theo bằng chứng. Các sơ đồ biểu diễn kiến trúc hoặc  
+mô hình phân tích từ mã; ví dụ số học được ghi rõ là minh họa. Những phép đo hiệu năng 
+lưu trữ được phân biệt với kiểm tra vừa thực hiện. Báo cáo không coi loss giảm, số lần  
+Hold giảm hoặc một vài fixture vượt qua là bằng chứng đủ về hiệu quả tại giao lộ thực.  
+Nhận dạng ảnh camera thật, kết nối tủ đèn và chứng nhận vận hành ngoài đường chưa nằm 
+trong phạm vi hiện thực hóa của dự án.
+=== PAGE 3 ===
+3
+TÓM TẮT VÀ PHẠM VI KHẢO SÁT
+Traffic Lab là ứng dụng desktop C++17 trên Windows, sử dụng Dear ImGui, Win32  
+và OpenGL để biên tập và quan sát. Thư viện mô phỏng dùng chung cung cấp mạng đường 
+có hướng, làn có bề rộng, phương tiện nhiều loại, điều phối giao lộ, bộ định thời tín hiệu  
+và thống kê. Chương trình traffic_training khai thác Native ở chế độ không giao diện;  
+Python thực hiện huấn luyện và suy luận mô hình. [1, 3]
+Luồng  học  mới  đi  qua  training  script/train  12102026.ipynb  và  
+scripts/native_training_20261210.py, phiên bản native-20261210-v2. Quan sát hiện hành  
+dùng schema 9, traffic_queue_cameras_v4, late_green_v1 và sum_max_wait_v3. Với C  
+camera và G nhóm, mạng nhận 2C + 5G giá trị; ví dụ tám camera, bốn nhóm sử dụng 36  
+đầu vào và năm hành động. Đầu vào gồm lớp hàng chờ, tuổi lớp và trạng thái/đồng hồ  
+nhóm, còn thống kê chờ chi tiết dùng cho reward và đánh giá. [4]
+Chính sách mới kết hợp mã hóa camera dùng chung, tổng hợp camera theo nhóm,  
+attention giữa các nhóm và đầu dueling có mặt nạ hành động. Việc học dùng DDQN, return 
+nhiều quyết định theo thời gian và replay phân tầng để giữ độ phủ giao thông thưa/đông và 
+các loại quyết định. Validation greedy trên các seed riêng chọn checkpoint; final test tách  
+biệt cung cấp đánh giá sau lựa chọn. Trạng thái khôi phục chứa cả optimizer, replay, RNG 
+và tiến độ, khác với trọng số triển khai. [4, 11]
+Bảng 1. TÓM TẮT VÀ PHẠM VI KHẢO SÁT
+Nội dung Bản khảo sát của báo cáo
+Mã nền 97c3791acc594bb99ecbdca603379b58f3a8a58d, ngày 19/12/2026
+Phạm vi mã Working tree tại lúc mở rộng báo cáo; gồm các sửa đổi đang có về 
+hợp đồng reward, camera age và runner
+Động cơ chính Native; không khởi chạy SUMO hoặc kết nối TraCI
+Tài liệu đầu vào README, hướng dẫn huấn luyện, tài liệu chuyên đề, header/API 
+và mã thực thi
+Kiểm tra trực tiếp Tám kiểm tra C++ Native, cấu hình Release; kết quả tại mục 3.17
+Dữ liệu thực địa Chưa thu thập trong nhiệm vụ lập báo cáo
+Trọng số mới Không huấn luyện một mô hình dài hạn để tạo báo cáo
+Một cập nhật quan trọng so với bản báo cáo ngắn là metadata reward hiện được lấy từ 
+hồ sơ dữ liệu đã kiểm tra. Hệ số Native hiện tại là 6 giây; dữ liệu lịch sử dùng 10 giây có  
+thể  được giữ  theo đúng hợp  đồng  riêng.  Không  trộn  hai  mục  tiêu  chỉ vì  cùng  tên 
+reward_version. Tuổi lớp camera được đặt lại ở mọi lần đổi lớp, kể cả giữa các lớp có xe  
+và khi chuyển về None. [4, 11, 12]
+=== PAGE 4 ===
+4
+MỤC LỤC
+Nội dung Trang
+LỜI MỞ ĐẦU 2
+TÓM TẮT VÀ PHẠM VI KHẢO SÁT 3
+DANH MỤC KÝ HIỆU VÀ CHỮ VIẾT TẮT 7
+CHƯƠNG 1. BÀI TOÁN MÔ PHỎNG GIAO THÔNG VÀ YÊU CẦU HỆ THỐNG 11
+1.1. Tổng quan và lý do lựa chọn đề tài 11
+1.2. Mục tiêu tổng quát và mục tiêu cụ thể 11
+1.3. Đối tượng, phạm vi và ranh giới hệ thống 12
+1.4. Phương pháp khảo sát và tổ chức bằng chứng 13
+1.5. Phân tích các tác nhân hệ thống 13
+1.6. Yêu cầu chức năng 14
+1.7. Yêu cầu phi chức năng và các bất biến 15
+1.8. Lựa chọn công cụ và kiến trúc thực thi 16
+1.9. Yêu cầu đối với mạng đường và hành trình 16
+1.10. Yêu cầu điều khiển nhóm và các khoảng thời gian 17
+1.11. Ranh giới dữ liệu quan sát, reward và đánh giá 18
+1.12. Phân tích tình huống gián đoạn 18
+1.13. Thiết kế phép đo và tiêu chí đánh giá 19
+1.14. Lựa chọn kịch bản và tiêu chí nghiệm thu 19
+CHƯƠNG 2. PHÂN TÍCH CA SỬ DỤNG VÀ HÀNH VI HỆ THỐNG 21
+2.1. Ca sử dụng tổng quát và quy ước đặc tả 21
+2.2. UC01 — Mở dự án và bản đồ có tỷ lệ 22
+2.3. UC02 — Thiết kế node, đường và làn 23
+2.4. UC03 — Gán kết nối làn, đích và ưu tiên 24
+2.5. UC04 — Đặt tín hiệu, nhóm và lịch cố định 25
+2.6. UC05 — Cấu hình phương tiện và nhu cầu 27
+2.7. UC06 — Chạy, tạm dừng và Step Native 28
+2.8. UC07 — Hiệu chuẩn camera và ghi dữ liệu 29
+2.9. UC08 — Chốt, nối dataset và reset episode 30
+2.10. UC09 — Huấn luyện mới bằng Native v2 31
+2.11. UC10 — Nhập dữ liệu đúng hợp đồng 32
+2.12. UC11 — Khôi phục quá trình học 33
+2.13. UC12 — Xuất và kiểm tra mô hình 34
+2.14. UC13 — Nạp policy và điều khiển an toàn 35
+2.15. UC14 — Thực hiện so sánh theo cặp 36
+=== PAGE 5 ===
+5
+Nội dung Trang
+2.16. UC15 — Đọc, lưu và xuất kết quả 37
+2.17. UC16 — Đóng gói và chia sẻ cấu hình 38
+2.18. Biểu đồ hoạt động của các quy trình trọng tâm 39
+2.19. Biểu đồ tuần tự và các ranh giới trao đổi 42
+CHƯƠNG 3. THIẾT KẾ, HIỆN THỰC HÓA VÀ ĐÁNH GIÁ HỆ THỐNG 45
+3.1. Kiến trúc tổng thể và ranh giới trách nhiệm 45
+3.2. Mô hình miền và các nhóm lớp 46
+3.3. Biên dịch mạng đường và kiểm tra hình học 48
+3.4. Bước thời gian Native và quan sát đồng bộ 49
+3.5. Bám xe, đổi làn và an toàn thân xe 50
+3.6. Tín hiệu, nhóm và máy trạng thái an toàn 51
+3.7. Mặt nạ hành động, free/fixed và late selection 52
+3.8. Quan sát camera, đồng hồ và vector đặc trưng 53
+3.9. Reward vật lý và chiết khấu theo thời gian 54
+3.10. Mạng camera/nhóm và tính đối xứng 55
+3.11. Decision returns, replay và cập nhật DDQN 56
+3.12. Pipeline học, nhập dữ liệu và checkpoint 58
+3.13. Tổ chức dataset, metadata và kiểu lưu trữ 58
+3.14. Lưu cấu hình và suy luận triển khai 60
+3.15. Thiết kế đánh giá và đọc kết quả 61
+3.16. Phân tích bằng chứng hiệu năng đã lưu 61
+3.17. Kiểm tra Native và ma trận kiểm chứng 62
+3.18. Hạn chế hiện tại và hướng hoàn thiện kỹ thuật 63
+KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN 65
+1. Các kết quả đã đạt được 65
+2. Những điểm còn hạn chế 65
+3. Định hướng phát triển được đề xuất 65
+TÀI LIỆU THAM KHẢO 66
+PHỤ LỤC A. TỔ CHỨC MÃ NGUỒN VÀ CÁC GIAO DIỆN NỘI BỘ 68
+A.1. Bản đồ mô-đun theo trách nhiệm 68
+A.2. Giao diện C++ trọng tâm 69
+A.3. Quy trình bảo trì một thay đổi xuyên hệ thống 70
+PHỤ LỤC B. TỪ ĐIỂN DỮ LIỆU, CONTRACT VÀ CẤU HÌNH 71
+B.1. Quy ước đọc từ điển 71
+B.2. Dữ liệu hình học và phương tiện nội bộ 71
+B.3. Camera, nhóm và snapshot 73
+=== PAGE 6 ===
+6
+Nội dung Trang
+B.4. Metadata phiên và hợp đồng dữ liệu học 74
+B.5. Bản ghi transition 75
+B.6. Tệp CSV và các sản phẩm của một phiên 76
+B.7. Kết quả mô phỏng và công thức chỉ số 77
+B.8. Giao thức runner Native 78
+B.9. Cấu hình notebook Native mới 79
+B.10. Checkpoint và contract triển khai 83
+B.11. Định dạng kịch bản và bundle 84
+PHỤ LỤC C. GIAO DIỆN VÀ HƯỚNG DẪN VẬN HÀNH 85
+C.1. Bố trí workspace và trình tự công việc 85
+C.2. Thiết kế mạng mẫu bốn hướng 86
+C.3. Tín hiệu, camera và đọc lớp hàng chờ 87
+C.4. Thu dữ liệu và theo dõi episode 87
+C.5. Dùng notebook và nạp chính sách 88
+C.6. Testing, Results và bộ bàn giao một phép thử 88
+PHỤ LỤC D. CÀI ĐẶT, KHỞI CHẠY VÀ XỬ LÝ SỰ CỐ 89
+D.1. Chuẩn bị build Native trên Windows 89
+D.2. Python và notebook 89
+D.3. Thu thử một episode ngắn bằng runner 89
+D.4. Kiểm tra Native và xác nhận suite 90
+D.5. Bảng chẩn đoán vận hành 90
+PHỤ LỤC E. MA TRẬN TRUY VẾT VÀ KẾ HOẠCH KIỂM CHỨNG 92
+E.1. Truy vết yêu cầu tới mã và ca kiểm tra 92
+E.2. Bộ tình huống chấp nhận đề xuất 92
+E.3. Phân biệt kết quả kiểm tra và kế hoạch thí nghiệm 93
+E.4. Bộ hồ sơ nên giữ khi nghiệm thu 94
+=== PAGE 7 ===
+7
+DANH MỤC KÝ HIỆU VÀ CHỮ VIẾT TẮT
+Bảng 2. DANH MỤC KÝ HIỆU VÀ CHỮ VIẾT TẮT
+Ký hiệu Giải thích
+Native Động cơ mô phỏng C++ hiện hành của Traffic Lab
+RL Reinforcement Learning, học tăng cường từ tương tác và phần thưởng
+DQN Deep Q-Network, mạng xấp xỉ giá trị hành động
+DDQN Double-DQN, tách mạng chọn hành động và mạng ước lượng mục tiêu
+CQL Conservative Q-Learning, bước học ngoại tuyến có phạt bảo thủ
+SMDP Mô hình quyết định bán Markov; hành động có thể khác thời lượng
+ROI Vùng quan sát được hiệu chuẩn về khoảng cách vật lý
+Tg Khoảng đếm ngược an toàn khi nhóm hiện tại vẫn xanh
+Tr Khoảng tất cả nhóm được điều khiển đều đỏ để giải phóng giao lộ
+Hold Yêu cầu giữ phục vụ; không hợp lệ ở ranh giới select_green
+Mask Mặt nạ xác định tập hành động hợp lệ tại một trạng thái
+C, G Số camera được ánh xạ, số nhóm tín hiệu
+Seed Hạt giống sinh ngẫu nhiên; phải đi kèm cấu hình để tái lập
+Episode Một lượt mô phỏng có thời điểm bắt đầu và ranh giới kết thúc
+Transition Chuyển tiếp trạng thái, hành động, reward và thời lượng
+Replay Bộ nhớ chuyển tiếp dùng để cập nhật mạng
+RNG Trạng thái của bộ sinh số ngẫu nhiên
+Checkpoint Trạng thái phục hồi đầy đủ của một lượt học
+TorchScript Định dạng mô hình PyTorch dùng cho suy luận đã xuất
+ONNX Định dạng trao đổi đồ thị mô hình dùng với runtime tương ứng
+JSONL Mỗi dòng là một đối tượng JSON, dùng cho chuyển tiếp
+CSV Định dạng bảng văn bản dùng cho chẩn đoán và kết quả
+Contract Hợp đồng về thứ tự, kích thước và ý nghĩa dữ liệu/mô hình
+Schema Phiên bản cấu trúc ghi dữ liệu, không thay thế toàn bộ contract
+Throughput Lượng chuyến hoàn thành trên một đơn vị thời gian
+Cleanup Quy tắc loại bỏ xe bị dừng theo cấu hình, phải đếm riêng
+Preflight Kiểm tra điều kiện chạy trước khi thu dữ liệu hoặc học
+Greedy Chọn hành động có giá trị cao nhất trong tập hợp lệ, không khám phá 
+ngẫu nhiên
+UI Giao diện người dùng của ứng dụng desktop
+Khoảng cách và kích thước dùng mét; vận tốc dùng m/s; gia tốc, giảm tốc dùng m/s².  
+Đồng hồ pha, thời lượng episode và duration_s là giây mô phỏng. Thời gian suy luận và  
+thời gian chạy phép đo trên máy tính là thời gian thực. Nhãn nhóm trên giao diện bắt đầu  
+từ 1, trong khi chỉ số nhóm và hành động dữ liệu bắt đầu từ 0. [3, 5]
+=== PAGE 8 ===
+8
+DANH MỤC HÌNH VÀ BẢNG
+Danh mục hình
+Hình Trang
+Hình 2.1. Vai trò và nhóm ca sử dụng của Traffic Lab 21
+Hình 2.2. Thiết kế, kiểm tra kết nối và lưu một kịch bản 39
+Hình 2.3. Ghi, chốt và bắt đầu episode tiếp theo 40
+Hình 2.4. Huấn luyện và lựa chọn mô hình trên Native 41
+Hình 2.5. Kế hoạch thử theo cặp và lưu kết quả 42
+Hình 2.6. RESET, STEP và phản hồi giữa Python với runner Native 42
+Hình 2.7. Suy luận policy và thực thi qua bộ điều khiển tín hiệu 43
+Hình 2.8. Nhập nhiều phiên như một giao dịch của replay 44
+Hình 2.9. Lưu và mở gói cấu hình 44
+Hình 3.1. Các khối thực thi và đường dữ liệu chính của Native 45
+Hình 3.2. Mô hình miền giao thông, quan sát và học 46
+Hình 3.3. Các lớp cốt lõi của thu thập dữ liệu và controller 47
+Hình 3.4. Từ thiết kế đường đến hành lang chuyển động được phép 48
+Hình 3.5. Các lớp thời gian và xử lý trong một lượt Native 49
+Hình 3.6. Máy trạng thái đổi nhóm của controller hiện hành 51
+Hình 3.7. Thứ tự các khối đầu vào của camera model 53
+Hình 3.8. Ví dụ tuổi lớp độc lập giữa hai camera 54
+Hình 3.9. Mã hóa camera, attention nhóm và đầu dueling có mask 55
+Hình 3.10. Gộp thời gian và tích lũy return qua các quyết định 57
+Hình 3.11. Các tài sản khác nhau của học, khôi phục và triển khai 58
+Hình 3.12. Nội dung và ranh giới của gói cấu hình 60
+Hình 3.13. Phân tách seed học, validation và final test 61
+Hình C.1. Điều hướng các workspace theo công việc 85
+Hình C.2. Bản đồ PNG đầu vào Map/4_Lanes của dự án 86
+Danh mục bảng
+Bảng Trang
+Bảng 1. TÓM TẮT VÀ PHẠM VI KHẢO SÁT 3
+Bảng 2. DANH MỤC KÝ HIỆU VÀ CHỮ VIẾT TẮT 7
+Bảng 1.1. Mục tiêu tổng quát và mục tiêu cụ thể 11
+Bảng 1.2. Đối tượng, phạm vi và ranh giới hệ thống 12
+Bảng 1.3. Phân tích các tác nhân hệ thống 13
+Bảng 1.4. Yêu cầu chức năng 14
+=== PAGE 9 ===
+9
+Bảng Trang
+Bảng 1.5. Yêu cầu phi chức năng và các bất biến 15
+Bảng 1.6. Lựa chọn công cụ và kiến trúc thực thi 16
+Bảng 1.7. Yêu cầu điều khiển nhóm và các khoảng thời gian 17
+Bảng 1.8. Phân tích tình huống gián đoạn 18
+Bảng 1.9. Thiết kế phép đo và tiêu chí đánh giá 19
+Bảng 2.1. Ca sử dụng tổng quát và quy ước đặc tả 21
+Bảng 2.2. UC01 — Mở dự án và bản đồ có tỷ lệ 22
+Bảng 2.3. UC01: Luồng thay thế và lỗi 23
+Bảng 2.4. UC02 — Thiết kế node, đường và làn 23
+Bảng 2.5. UC03 — Gán kết nối làn, đích và ưu tiên 24
+Bảng 2.6. UC03: Luồng thay thế và lỗi 25
+Bảng 2.7. UC04 — Đặt tín hiệu, nhóm và lịch cố định 25
+Bảng 2.8. UC05 — Cấu hình phương tiện và nhu cầu 27
+Bảng 2.9. UC06 — Chạy, tạm dừng và Step Native 28
+Bảng 2.10. UC07 — Hiệu chuẩn camera và ghi dữ liệu 29
+Bảng 2.11. UC08 — Chốt, nối dataset và reset episode 30
+Bảng 2.12. UC09 — Huấn luyện mới bằng Native v2 31
+Bảng 2.13. UC10 — Nhập dữ liệu đúng hợp đồng 32
+Bảng 2.14. UC11 — Khôi phục quá trình học 33
+Bảng 2.15. UC12 — Xuất và kiểm tra mô hình 34
+Bảng 2.16. UC13 — Nạp policy và điều khiển an toàn 35
+Bảng 2.17. UC14 — Thực hiện so sánh theo cặp 36
+Bảng 2.18. UC15 — Đọc, lưu và xuất kết quả 37
+Bảng 2.19. UC16 — Đóng gói và chia sẻ cấu hình 38
+Bảng 3.1. Kiến trúc tổng thể và ranh giới trách nhiệm 45
+Bảng 3.2. Biên dịch mạng đường và kiểm tra hình học 48
+Bảng 3.3. Tín hiệu, nhóm và máy trạng thái an toàn 51
+Bảng 3.4. Mặt nạ hành động, free/fixed và late selection 52
+Bảng 3.5. Quan sát camera, đồng hồ và vector đặc trưng 53
+Bảng 3.6. Mạng camera/nhóm và tính đối xứng 56
+Bảng 3.7. Tổ chức dataset, metadata và kiểu lưu trữ 59
+Bảng 3.8. Thiết kế đánh giá và đọc kết quả 61
+Bảng 3.9. Phân tích bằng chứng hiệu năng đã lưu 62
+Bảng 3.10. Kiểm tra Native và ma trận kiểm chứng 62
+Bảng 3.11. Kiểm tra Native và ma trận kiểm chứng 63
+Bảng A.1. Bản đồ mô-đun theo trách nhiệm 68
+=== PAGE 10 ===
+10
+Bảng Trang
+Bảng A.2. Giao diện C++ trọng tâm 69
+Bảng B.1. Dữ liệu hình học và phương tiện nội bộ 71
+Bảng B.2. Dữ liệu hình học và phương tiện nội bộ 72
+Bảng B.3. Camera, nhóm và snapshot 73
+Bảng B.4. Metadata phiên và hợp đồng dữ liệu học 74
+Bảng B.5. Bản ghi transition 75
+Bảng B.6. Tệp CSV và các sản phẩm của một phiên 76
+Bảng B.7. Kết quả mô phỏng và công thức chỉ số 77
+Bảng B.8. Giao thức runner Native 78
+Bảng B.9. Đường dẫn và tài sản 79
+Bảng B.10. Tín hiệu và camera 80
+Bảng B.11. Điều kiện giao thông 80
+Bảng B.12. Thuật toán học 81
+Bảng B.13. Đánh giá 82
+Bảng B.14. Checkpoint và contract triển khai 83
+Bảng B.15. Định dạng kịch bản và bundle 84
+Bảng C.1. Bố trí workspace và trình tự công việc 85
+Bảng C.2. Tín hiệu, camera và đọc lớp hàng chờ 87
+Bảng D.1. Bảng chẩn đoán vận hành 90
+Bảng E.1. Truy vết yêu cầu tới mã và ca kiểm tra 92
+Bảng E.2. Bộ tình huống chấp nhận đề xuất 92
+=== PAGE 11 ===
+11
+CHƯƠNG 1. BÀI TOÁN MÔ PHỎNG GIAO THÔNG VÀ YÊU CẦU HỆ THỐNG
+1.1. Tổng quan và lý do lựa chọn đề tài
+Điều khiển tín hiệu tác động tới nhiều dòng phương tiện đồng thời. Giữ xanh lâu có thể 
+giải phóng một hướng đông xe nhưng khiến hướng ít xe chờ rất lâu. Chuyển quá thường  
+xuyên lại làm tăng phần thời gian dành cho vàng và tất cả đỏ. Mô phỏng cho phép quan sát 
+sự đánh đổi này trong điều kiện kiểm soát được hình học, nhu cầu và loại phương tiện,  
+trước khi đưa ra một kết luận về bộ điều khiển.
+Vấn đề không chỉ nằm ở lựa chọn thuật toán học. Một đường rẽ thiếu khả thi, một điểm 
+đích bị gán sai, một dòng phát sinh bị giới hạn khác nhau hoặc một quy tắc xóa xe không  
+được báo cáo có thể làm thay đổi kết quả nhiều hơn bản thân chính sách. Vì vậy, hệ thống 
+cần quản lý toàn bộ chuỗi thiết kế, thực thi, ghi dữ liệu và đánh giá. Traffic Lab đã tổ chức 
+những khâu này trong cùng ứng dụng và các runner liên quan. [1, 3]
+Trong môi trường nhiều loại xe, kích thước thân xe, tham số bám xe và cách đi qua  
+giao lộ cũng ảnh hưởng đến thời gian phục vụ hiệu quả. Hai nhóm có cùng lớp hàng chờ  
+chưa chắc có số xe hoặc khả năng giải phóng giống nhau. Việc mô hình chỉ dùng lớp  
+camera là một lựa chọn về khả năng quan sát; reward và đánh giá vẫn cần các phép đo vật 
+lý để biết điều gì đã xảy ra.
+Ý nghĩa của đề tài nằm ở khả năng nghiên cứu và kiểm chứng. Người dùng có thể dựng 
+kịch bản có chủ đích, giữ seed và cấu hình để chạy lại, so sánh bộ điều khiển trên cùng nhu 
+cầu cung cấp và lưu cả trường hợp không cải thiện. Phạm vi này phù hợp với học tập, phân 
+tích thuật toán và phát triển mô phỏng. Nó không đồng nghĩa với hệ thống đã được triển  
+khai điều khiển giao lộ thật.
+1.2. Mục tiêu tổng quát và mục tiêu cụ thể
+Mục tiêu tổng quát là mô tả và sử dụng một môi trường Native thống nhất để thiết kế  
+giao thông, điều khiển đèn và đánh giá chính sách theo dữ liệu có thể truy xuất. Tính đúng 
+của chuyển động và an toàn pha là điều kiện nền, không phải phần thưởng mà mô hình có 
+thể tùy ý đánh đổi.
+Bảng 1.1. Mục tiêu tổng quát và mục tiêu cụ thể
+Mã Mục tiêu Dấu hiệu kiểm chứng trong hệ thống
+M01 Biểu diễn mạng đường có hướng và lối ra 
+làn rõ ràng
+NodeGraph, LaneTurnRule, kiểm tra làn thiếu 
+lối ra
+M02 Mô phỏng nhiều loại phương tiện trong 
+hành lang vật lý
+VehicleProfile, bám xe, kiểm tra hình học và 
+telemetry
+M03 Điều khiển nhóm đèn giữ đủ thời gian an 
+toàn
+HoldSignalController, minimum green, Tg, 
+vàng, Tr
+M04 Tạo dữ liệu học có hợp đồng và thời gian 
+rõ ràng
+Metadata, observation, mask, duration_s, 
+reward_trace
+=== PAGE 12 ===
+12
+Mã Mục tiêu Dấu hiệu kiểm chứng trong hệ thống
+M05 Học và chọn mô hình trên tương tác 
+Native
+Notebook mới, DDQN, validation và final test 
+tách seed
+M06 Tái sử dụng thiết lập và trọng số đúng 
+ngữ nghĩa
+.traffic, model contract, camera mapping và 
+checkpoint
+M07 So sánh công bằng và lưu bằng chứng Testing, Results, offered/inserted/completed và 
+CSV
+Trong nghiên cứu chính sách, mục tiêu giảm chi phí chờ phải được đọc cùng các chỉ  
+số phụ. Một chính sách có chi phí trung bình nhỏ nhưng thường xuyên dùng maximum-red 
+để cứu một hướng chưa thể được coi là học phục vụ công bằng. Tương tự, throughput cao 
+hơn nhờ xóa xe hoặc hoàn thành theo quy tắc đặc biệt cần được tách khỏi tăng số xe đến  
+đích. [3, 4, 6]
+1.3. Đối tượng, phạm vi và ranh giới hệ thống
+Đối tượng khảo sát gồm trình biên tập mạng, động cơ Native, bộ điều khiển tín hiệu,  
+lớp quan sát camera, bộ ghi dữ liệu, pipeline Python, runtime suy luận và cơ chế lưu kết  
+quả/cấu hình. Mã nguồn được đọc theo trạng thái working tree tại ngày 19/12/2026, trên  
+commit nền được ghi ở phần tóm tắt. Các thay đổi đang có được phản ánh bằng manifest  
+nguồn đi kèm bản dựng tài liệu.
+Định hướng dự án xác định Native là mục tiêu hiện hành cho huấn luyện, validation và 
+phát triển. Báo cáo không bổ sung đường lui SUMO khi Native lỗi. Nếu thiếu runner, sai  
+hợp đồng hoặc không khớp mask thì luồng phải dừng với thông tin lỗi đủ kiểm tra. Việc  
+đổi engine để tiếp tục sẽ làm thay đổi môi trường nghiên cứu và không đáp ứng định hướng 
+này. [2]
+Bảng 1.2. Đối tượng, phạm vi và ranh giới hệ thống
+Trong phạm vi đã hiện thực 
+hóa
+Ngoài phạm vi hiện tại
+Thiết kế PNG, node, đường, 
+làn, đích và tín hiệu
+Thu thập video camera giao thông thật
+Tổng hợp lớp hàng chờ từ 
+trạng thái mô phỏng
+Mô hình thị giác phân loại ảnh triển khai ngoài đường
+Giữ pha và mặt nạ hành động 
+bằng controller C++
+Kết nối tủ đèn, mạng truyền thông và thiết bị hiện trường
+Huấn luyện trực tiếp bằng 
+Native và xuất mô hình
+Chứng nhận vận hành an toàn cho một giao lộ thực
+Lưu cấu hình, dữ liệu và thử 
+nghiệm có seed
+Khẳng định hiệu quả trên mọi mạng đường hoặc mọi nhu cầu
+Các giới hạn này giúp lựa chọn bằng chứng phù hợp. Một kiểm tra export chỉ cho biết 
+các đồ thị cho kết quả tương đương trên các trạng thái thử, không xác nhận camera thật đã 
+=== PAGE 13 ===
+13
+được hiệu chuẩn. Một kiểm tra một nhóm xanh không xác nhận mọi hướng rẽ gộp trong  
+nhóm đều tương thích về xung đột ngoài thực địa.
+1.4. Phương pháp khảo sát và tổ chức bằng chứng
+Khảo sát bắt đầu từ README và tài liệu bàn giao để xác định các điểm vào thực thi.  
+Tiếp theo, báo cáo lần theo đường dữ liệu: trạng thái C++ → quan sát/metadata → chuyển 
+tiếp → loader và replay → mạng/loss → export → worker → controller. Các header được 
+dùng để lập từ điển kiểu dữ liệu; mã triển khai được dùng để xác nhận các quy tắc về thời  
+gian, mask và lưu tệp. [3]
+Thứ tự ưu tiên khi nguồn khác nhau là mã hiện hành và các kiểm tra liên quan, sau đó  
+đến hướng dẫn mới, cuối cùng là ghi chú lịch sử. Ví dụ, một số tài liệu vẫn nêu tên  
+executable từ bản cũ hoặc mô tả schema 5/6. Báo cáo dùng traffic_ui/traffic_training và  
+hợp đồng camera schema 9 cho luồng mới, đồng thời giải thích các nhánh tương thích  
+trong phần riêng.
+Tám kiểm tra C++ Native nhỏ được chạy để ghi nhận tình trạng của nhóm hành vi cơ  
+sở. Không sửa mã ứng dụng để đạt kết quả kiểm tra, không tạo một job huấn luyện dài và  
+không chạy backend legacy. Bằng chứng hiệu năng đã lưu trong kho được nêu kèm thời  
+điểm, workload và compiler, thay vì gán thành phép đo mới. [8, 12]
+Các con số minh họa về tỷ lệ nhu cầu, thời gian pha và reward được chọn để có thể tính 
+tay. Chúng không đại diện cho lưu lượng của một thành phố. Khi cần kết luận về chất  
+lượng chính sách, phải chạy bộ trường hợp đánh giá được thiết kế riêng và lưu đầy đủ cấu 
+hình, dữ liệu thô, trọng số và kết quả từng seed.
+1.5. Phân tích các tác nhân hệ thống
+Các tác nhân dưới đây là vai trò sử dụng phần mềm. Ứng dụng desktop hiện không  
+triển khai tài khoản ADMIN/MANAGER/STAFF hay dịch vụ web nghiệp vụ tương tự tài 
+liệu mẫu.
+Bảng 1.3. Phân tích các tác nhân hệ thống
+Tác nhân Mục tiêu Thao tác tiêu biểu
+Người thiết kế Dựng kịch bản hợp lệ về mạng 
+và tín hiệu
+Tạo node, đường, bề rộng, lối ra, 
+hướng rẽ, nhóm đèn và ROI
+Người vận hành Chạy và quan sát diễn tiến Start, Pause, Step, thay cấu hình xe, 
+theo dõi hàng chờ và sự kiện
+Người thu thập dữ liệu Tạo episode có thể diễn giải Đặt thư mục, nhóm, camera, timer, 
+randomization và kết thúc ghi
+Người huấn luyện Xây dựng chính sách và giữ trạng 
+thái học
+Preflight, nhập dữ liệu đúng hợp đồng, 
+CQL, DDQN, validation, resume
+Người đánh giá So sánh bộ điều khiển Chọn seed, offered demand, cap, điều 
+kiện dừng và xuất kết quả
+=== PAGE 14 ===
+14
+Tác nhân Mục tiêu Thao tác tiêu biểu
+Lập trình viên Bảo trì hành vi và tương thích Build đúng runner, kiểm tra mã, mask 
+parity, export và hồi quy
+Một người có thể đảm nhiệm nhiều vai trò nhưng cần giữ ranh giới quy trình. Người  
+vừa huấn luyện vừa đánh giá vẫn không được dùng seed final test để điều chỉnh checkpoint. 
+Người sửa kịch bản giữa hai lượt so sánh cần xem đó là một thí nghiệm khác và lưu lại cấu 
+hình mới.
+Các tác nhân kỹ thuật gồm tiến trình Native runner, worker Python và hệ thống tệp.  
+Runner nhận lệnh RESET/STEP/QUIT và trả phản hồi JSON. Worker nhận observation  
+theo contract suy luận; nó không trực tiếp thao tác các đèn mà trả kết quả cho bộ điều khiển 
+C++. Hệ thống tệp giữ dataset, cấu hình và checkpoint, đồng thời có thể phát sinh lỗi quyền 
+truy cập, tệp đang mở hoặc thiếu dung lượng. [3, 7, 10]
+1.6. Yêu cầu chức năng
+Bảng 1.4. Yêu cầu chức năng
+Mã Yêu cầu Kết quả người dùng nhận được
+F01 Tạo/mở bản đồ và xác định tỷ lệ 
+mét/pixel
+Một nền có đơn vị vật lý xác định
+F02 Tạo node, đường một chiều/hai chiều và 
+hình học biến thiên
+Mạng đường có thể biên dịch thành làn có 
+hướng
+F03 Gán đích, điểm sinh và lối ra từng làn Tập hành trình được phép và có thể tới đích
+F04 Chia dải làn theo tín hiệu, xác định 
+hướng và nhóm
+Tín hiệu điều khiển đúng luồng và tập nhóm
+F05 Cấu hình loại xe, phân bố vận tốc và 
+tham số bám
+Hồ sơ phương tiện có thể lưu cùng kịch bản
+F06 Chạy Native, tạm dừng và bước thời gian Quan sát có kiểm soát ở các thời điểm cần thiết
+F07 Áp dụng lịch cố định hoặc Hold/chuyển 
+nhóm
+Pha đi qua controller và đầy đủ timer
+F08 Tạo camera, lớp hàng chờ và đồng hồ 
+trạng thái
+Observation và chẩn đoán có nguồn gốc rõ ràng
+F09 Ghi/chốt episode và nối thêm dataset Phiên ghi, metadata, CSV và JSONL gộp
+F10 Randomize điều kiện và reset theo 
+episode
+Chuỗi episode có seed và biến đã thực sự dùng
+F11 Huấn luyện mới bằng Native v2 Mạng, replay, lịch sử và mô hình được 
+validation
+F12 Nhập dữ liệu và khôi phục trạng thái học Kiểm tra hợp đồng, không nhập dở hoặc nhân 
+đôi lô lỗi
+F13 Xuất và kiểm tra TorchScript/ONNX Trọng số triển khai cùng hợp đồng nhúng
+=== PAGE 15 ===
+15
+Mã Yêu cầu Kết quả người dùng nhận được
+F14 Nạp mô hình, kiểm tra calibration và suy 
+luận
+Hành động theo quan sát thực tế hiện hành
+F15 Chạy thử cố định, RL và theo cặp Kết quả theo từng lượt, seed và điều kiện dừng
+F16 Lưu snapshot và CSV kết quả Bản ghi bền vững sau phiên ứng dụng
+F17 Lưu/mở gói .traffic có thể mang trọng số Thiết lập đóng gói mở lại ở trạng thái tạm dừng
+F18 Cung cấp kiểm tra và chẩn đoán vận 
+hành
+Vị trí lỗi, PID/độ trễ worker, chỉ số an toàn và 
+dữ liệu
+Các ca sử dụng ở Chương 2 diễn giải thao tác đầu-cuối cho từng nhóm yêu cầu. Ma  
+trận tại Phụ lục E nối yêu cầu với thành phần mã, dữ liệu và ca kiểm tra. Không yêu cầu  
+nào được coi là đáp ứng chỉ vì xuất hiện một nhãn trên giao diện; đường thực thi và dữ liệu 
+đi qua nó phải có ý nghĩa tương ứng. [1, 3]
+1.7. Yêu cầu phi chức năng và các bất biến
+Bảng 1.5. Yêu cầu phi chức năng và các bất biến
+Mã Yêu cầu Ràng buộc quan sát được
+N01 An toàn tín hiệu Tối đa một nhóm của controller xanh; timer 
+không bị hủy bởi yêu cầu mới
+N02 An toàn hình học Quyền rẽ hoặc ưu tiên không bỏ qua thân xe, 
+mặt đường và vạch chia
+N03 Nhất quán thời gian duration_s khớp next_time − time; phân biệt thời 
+gian thực/mô phỏng
+N04 Tái lập thí nghiệm Lưu kịch bản, seed, nhu cầu, hồ sơ xe và phiên 
+bản runner
+N05 Toàn vẹn phiên ghi Không nối qua reset; giữ bản gốc phiên khi công 
+bố chỉ mục lỗi
+N06 Nhập dữ liệu an toàn Kiểm tra cả lô trước khi cam kết replay và used 
+seeds
+N07 Đúng hợp đồng mô hình Kiểm tra camera/nhóm thực, timer, mask, 
+reward và preprocessing
+N08 Khả năng phục hồi Checkpoint chứa đầy đủ trạng thái học; không 
+đoán lại STEP bị mất phản hồi
+N09 Khả năng quan sát Tách chờ, hoàn thành, xóa xe, va chạm và can 
+thiệp bắt buộc
+N10 Tương thích có kiểm soát Giữ ngữ nghĩa schema cũ, không đổi nhãn để ép 
+dữ liệu vào luồng mới
+N11 Hiệu năng không làm đổi hành vi So sánh quỹ đạo/digest và timer khi tối ưu vật lý
+N12 Đọc và chia sẻ được Tệp có phiên bản, kiểm tra đầu vào và hướng 
+dẫn môi trường cần thiết
+=== PAGE 16 ===
+16
+Các yêu cầu này có thể xung đột với mong muốn nhìn mô phỏng trôi chảy ở tốc độ  
+phát cao. Khi suy luận chưa trả lời, controller cần chờ ở ranh giới quyết định; cho xe chạy 
+tiếp sẽ làm độ trễ tính toán thay đổi tình huống mà mô hình điều khiển. Giữ thời gian mô  
+phỏng tại ranh giới là lựa chọn bảo toàn ý nghĩa thí nghiệm. [10]
+Tái lập cũng có phạm vi. Một seed giống nhau nhưng hình học, compiler, runner hoặc 
+quy tắc cleanup khác nhau không đủ tạo cùng phép thử. Khi so sánh hiệu năng tới mức  
+digest bit, nguồn yêu cầu giữ cả compiler và tùy chọn build. Với so sánh chính sách giao  
+thông, ít nhất cần giữ cùng quy tắc phát sinh và ghi rõ các khác biệt đầu vào. [6, 8]
+1.8. Lựa chọn công cụ và kiến trúc thực thi
+Lõi C++17 giữ trạng thái mô phỏng và những kiểm tra được gọi nhiều lần trong bước  
+vật lý. Thư  viện traffic được dùng chung bởi ứng dụng giao diện và chương trình  
+traffic_training. Nhờ đó, live learning tương tác với động cơ Native thật, thay vì một mô  
+hình hàng đợi xấp xỉ được viết lại riêng trong Python. [1, 3]
+Giao diện Dear ImGui phù hợp với trình biên tập có nhiều biểu mẫu, bảng và tương tác 
+bản đồ. Win32/OpenGL cung cấp khung thực thi desktop của bản Windows. Python,  
+PyTorch và ONNX Runtime đảm nhiệm học và suy luận; một tiến trình worker tồn tại qua 
+nhiều yêu cầu giúp tránh nạp lại trọng số ở mỗi quyết định. Native vật lý vẫn chạy trên  
+CPU dù lựa chọn CUDA có thể được dùng cho mạng trong lúc học.
+Bảng 1.6. Lựa chọn công cụ và kiến trúc thực thi
+Lớp chức năng Thành phần Sản phẩm trao đổi
+Trình bày và biên tập UiMain, SimulationView, các 
+view chuyên đề
+Thao tác, cấu hình và trạng thái hiển 
+thị
+Mô phỏng và điều khiển Simulation, mạng làn, tracker, 
+controller
+Trạng thái vật lý, pha, observation và 
+chi phí
+Học và suy luận Trainer Python, worker, 
+PolicyRuntime
+Lệnh môi trường, chuyển tiếp, mô hình 
+và hành động
+Lưu trữ và đánh giá Recorder, Dataset, Bundle, 
+Results
+Tệp kịch bản, metadata, JSONL, CSV, 
+checkpoint
+Đây là cách phân chia trách nhiệm để phân tích, không phải mô hình dịch vụ web ba  
+tầng với cơ sở dữ liệu quan hệ. Dự án không cần PostgreSQL, REST API hoặc tài khoản  
+máy chủ để chạy Native. Các giao tiếp trọng tâm là lời gọi C++, pipe tiến trình và hợp  
+đồng tệp. Vì thế, Phụ lục B dùng từ điển dữ liệu và cấu trúc lưu trữ thay cho việc gán một 
+ERD cơ sở dữ liệu không có trong mã.
+1.9. Yêu cầu đối với mạng đường và hành trình
+PNG cung cấp nền/mặt nạ đường và các vùng vật lý. Đồ thị .nodes bổ sung ngữ nghĩa: 
+node nào sinh xe, node nào là đích, đường nào có chiều và tập làn nào có thể nối với nhau. 
+Một đường nhìn như liên tục trên ảnh chưa chắc đã có liên kết có hướng đúng; ngược lại,  
+một liên kết được khai báo chưa bảo đảm xe có thể quay mà không chạm vùng cấm. [3, 9]
+=== PAGE 17 ===
+17
+Mỗi làn tiếp tục cần lối ra hợp lệ hoặc kết thúc tại một đích được đánh dấu. Điểm trung 
+gian, đầu nối và đường cho phép ra của tín hiệu không tự động là đích chuyến đi. Kiểm tra 
+missingLaneExits giúp phát hiện những làn chưa được gán. Khi có đường đi về mặt đồ thị, 
+phần biên dịch và chuyển động vẫn kiểm tra bề rộng, hướng, các vùng giao và khả thi của 
+quỹ đạo.
+Ví dụ, làn rẽ phải được gán sang một làn ra ở đúng đường nhưng nhầm chiều có thể  
+làm hành trình không hợp lệ. Số làn giống nhau không giúp phát hiện lỗi đó; định danh  
+đường đích và direction phải được ghi cùng nhau. Hệ thống hiện hỗ trợ tối đa 32 làn mỗi  
+chiều trong mô hình đường. Chỉ số làn nội bộ bắt đầu từ 0; giao diện có thể trình bày thứ  
+tự cho người dùng bắt đầu từ 1. [9, 13]
+Thay hình học thường dừng và đặt lại giao thông để tránh ép các thân xe đang có vào  
+một hành lang mới. Đây là hành vi phải tính đến khi sử dụng trình biên tập trong thử  
+nghiệm: nếu muốn so trước/sau một thiết kế, hãy lưu hai cấu hình độc lập và bắt đầu hai  
+lượt mới, không xem việc sửa đường giữa lượt là cùng một điều kiện ban đầu.
+1.10. Yêu cầu điều khiển nhóm và các khoảng thời gian
+Một  nhóm  có  thể  gồm  nhiều  đầu  đèn  cùng  phục  vụ.  Bộ  điều  khiển  
+HoldSignalController duy trì tối đa một nhóm xanh; những tín hiệu trong cùng nhóm nhận 
+trạng thái phối hợp. Việc xác định các chuyển động nào được gộp vẫn thuộc người thiết kế 
+kịch bản. Controller không tự chứng minh rằng mọi hướng trong một nhóm là không xung 
+đột đối với giao lộ ngoài đời. [3, 12]
+Xanh tối thiểu tính từ lúc nhóm thực sự vào xanh. Khi nhận yêu cầu chuyển hợp lệ,  
+nhóm hiện tại tiếp tục xanh trong Tg, rồi vàng, rồi tất cả đỏ trong Tr. Tr chỉ bắt đầu từ khi 
+thực sự bước vào all-red. Nếu cập nhật điều khiển muộn, khoảng thời gian có thể dài hơn  
+danh định; không được lùi mốc thời gian để làm Tr ngắn đi.
+Bảng 1.7. Yêu cầu điều khiển nhóm và các khoảng thời gian
+Đại lượng Vai trò Nhầm lẫn cần tránh
+Minimum green Bảo đảm phục vụ ban đầu trước 
+yêu cầu tự nguyện
+Không cộng gộp tùy tiện với Tg để bỏ 
+một bước
+Tg Xanh đếm ngược sau khi cam kết 
+chuyển
+Không phải Tr và không phải trạng 
+thái all-red
+Yellow Giai đoạn vàng đủ thời lượng cấu 
+hình
+Không bỏ qua khi mô hình muốn đổi 
+nhanh
+Tr Giải phóng giữa hai nhóm xanh Không tính từ thời điểm yêu cầu ban 
+đầu
+Maximum red Bảo vệ phục vụ khi quá hạn đỏ Không bảo đảm xanh tức thì ngay tại 
+ngưỡng
+Trong free order và late_green_v1, lựa chọn cuối cùng được thực hiện lại sau Tr theo  
+hàng chờ mới. Fixed order và can thiệp maximum-red giữ đích theo quy tắc. Quyền Hold  
+=== PAGE 18 ===
+18
+thay đổi theo trạng thái: hợp lệ khi giữ phục vụ hoặc bị khóa timer, nhưng bị cấm tại ranh  
+giới select_green. [4, 5]
+1.11. Ranh giới dữ liệu quan sát, reward và đánh giá
+Mạng mới được giới hạn đầu vào ở những đại lượng có thể duy trì từ lớp camera và  
+controller: lớp hàng chờ, tuổi lớp, pha, tuổi pha, timer và lịch sử vào xanh. Seed, số lượng 
+xe chi tiết, tốc độ phát sinh hoặc thời gian tuyệt đối của episode không đi trực tiếp vào  
+mạng. Cách giới hạn này giảm phụ thuộc vào thông tin chỉ có trong mô phỏng. [4]
+Mô phỏng vẫn biết nhiều hơn mô hình. Thời gian dừng của từng xe được dùng để tích 
+lũy chi phí và tạo chỉ số đánh giá. camera-visible stopped-vehicle seconds đếm tổng thời  
+gian các xe dừng quan sát được, còn current_max_stop_s lấy mức chờ tích lũy từ lần vượt 
+đèn gần nhất của xe đang có mặt. Hai đại lượng khác nhau về tập quan sát, nên reward  
+không thể được suy ngược hoàn toàn chỉ từ một lớp hàng chờ.
+Việc đưa chẩn đoán lên giao diện không biến nó thành đầu vào học. Thanh mật độ  
+nhóm, số xe và biểu đồ waiting có thể được hiển thị bên cạnh mô hình camera; hợp đồng  
+feature_names mới là nơi xác định thứ tự mạng thực nhận. Đây là lý do cần đọc metadata  
+thay vì chép các cột CSV hoặc các nhãn UI vào một vector tự tạo. [3, 5]
+Một số chỉ tiêu đánh giá tích lũy theo chuyến, một số phản ánh hiện tại. Khi xe chờ lâu 
+vừa qua vạch, current_max_stop_s có thể giảm; maximum stopped time của lịch sử chuyến 
+vẫn còn. Nếu trộn hai ý nghĩa, người đọc có thể tưởng chính sách đã xóa được một chi phí 
+quá khứ. Hệ thống không hoàn lại chi phí đã tích lũy khi đặt lại đồng hồ cục bộ.
+1.12. Phân tích tình huống gián đoạn
+Bảng 1.8. Phân tích tình huống gián đoạn
+Tình huống Dấu vết cần đọc Cách xử lý phù hợp
+Không nhận được phản 
+hồi STEP
+Timeout, stderr, thư mục 
+recording và checkpoint
+Không gửi lại STEP không rõ đã thực 
+thi; kết thúc phiên có kiểm soát
+Lô nhập có phiên lỗi ở 
+cuối
+Thông báo contract và trạng thái 
+replay trước nhập
+Sửa nguồn rồi thử lại; cả lô không 
+được cam kết dở
+Hết dung lượng khi chốt 
+dataset
+Bản ghi phiên, lỗi 
+flush/copy/publish
+Bảo toàn phiên gốc, giải quyết lỗi tệp 
+trước khi công bố lại
+Nạp .traffic hỏng Kiểm tra phiên bản, checksum và 
+nội dung
+Từ chối trước khi thay thế thiết lập 
+đang mở
+Người dùng sửa camera Calibration hiện tại và contract 
+trọng số
+Xác định rõ dùng cấu hình nào; không 
+coi số chiều đủ chứng minh phù hợp
+Python worker trả lời 
+chậm
+PID, số suy luận và milliseconds Đợi ở ranh giới thời gian mô phỏng; 
+timer vật lý vẫn giữ đúng nghĩa
+Mất tiến trình học training_state.pt gần nhất Khôi phục trạng thái; episode vật lý 
+đang dở reset mới
+Dùng nhầm runner cũ CMakeCache, đường dẫn đã in 
+và fingerprint
+Chọn output đúng build/Release hoặc 
+build đơn cấu hình
+=== PAGE 19 ===
+19
+Mất phản hồi và không thực thi là hai sự kiện khác nhau. Nếu lệnh STEP đã tới Native 
+nhưng Python hết thời gian chờ, gửi lại sẽ tiến môi trường thêm một lần. Bộ học khi đó  
+gắn observation và reward vào hành động không đúng với chuỗi vật lý. Tương tự, một bản 
+export thất bại không làm trạng thái học mất giá trị; hệ thống vẫn cần lưu checkpoint để có 
+thể sửa đường xuất và thử lại. [4, 7]
+1.13. Thiết kế phép đo và tiêu chí đánh giá
+Bảng 1.9. Thiết kế phép đo và tiêu chí đánh giá
+Chỉ tiêu Mốc hoặc tập đo Cách diễn giải
+Offered arrivals Nhu cầu được cung cấp theo lịch 
+sinh
+Tách khỏi xe chèn thành công khi cap 
+hoặc hình học cản trở
+Inserted vehicles Yêu cầu được nhận vào môi 
+trường
+Dùng làm mẫu số phù hợp khi phân 
+tích hành vi xe đã tham gia
+Destination completion Xe hoàn thành tại đích chuyến đi Phân biệt green-completion và hoàn 
+thành thủ công
+Camera delay Tích phân số xe dừng nhìn thấy Chỉ tiêu cộng, không bị pha loãng bởi 
+xe mới có thời gian dừng 0
+Current maximum stop Cực đại hiện tại từ lần qua đèn 
+gần nhất
+Có thể giảm khi xe qua vạch hoặc rời 
+môi trường
+Trip mean/max stopped 
+time
+Thống kê dừng của các chuyến 
+được tính
+Cần đọc tập gồm 
+active/completed/removed theo 
+snapshot
+Forced switches Sự kiện can thiệp an toàn thực Không đồng nhất với số return có chứa 
+can thiệp trong replay
+Physical 
+collisions/removals
+Sự kiện vật lý và loại bỏ Luôn báo riêng với throughput
+Ví dụ minh họa, hai node có tốc độ gốc 2 và 4 xe/giây. Khi Testing rút đỉnh R = 3, tốc 
+độ cung cấp tương ứng là 1,5 và 3. Nếu hai bộ điều khiển chèn được số xe khác nhau do  
+ùn tắc, phép thử vẫn có cùng offered demand. Dùng số xe đã chèn làm nguồn sinh lại cho  
+lượt thứ hai sẽ làm bộ điều khiển thay đổi chính môi trường đối chứng. [6]
+Trong một ví dụ khác, 50 chuyến có tổng thời gian dừng 500 giây, rồi thêm 50 xe mới 
+chưa dừng. Trung bình tức thời trên 100 xe giảm dù 500 giây chờ đã xảy ra không biến  
+mất. Reward V3 dùng tổng trễ và thành phần khẩn cấp cực đại để không thưởng cho chính 
+sự thay đổi mẫu số đó. Con số minh họa không phải kết quả của một mô hình đã huấn  
+luyện.
+1.14. Lựa chọn kịch bản và tiêu chí nghiệm thu
+Kịch bản đánh giá nên bao phủ giao thông thưa, vừa, đông và bất đối xứng giữa các  
+hướng. Trường hợp chỉ có một xe ở nhóm đỏ rất cần thiết: nó kiểm tra việc phục vụ trong  
+điều kiện tín hiệu hàng chờ yếu, không bị những trường hợp đông xe lấn át. Kịch bản nhiều 
+=== PAGE 20 ===
+20
+camera cùng nhóm kiểm tra ánh xạ, khử trùng và khả năng lớp hàng chờ ở từng camera  
+thay đổi độc lập. [4]
+Để thử ranh giới, có thể chọn thời điểm ngay trước và sau khi đủ xanh tối thiểu, Tg kết 
+thúc,  vàng  kết  thúc  và  Tr  hoàn  tất.  Camera  cần  các  trường  hợp  None  ổn  định, 
+short→moderate, moderate→long và trở về None. Dữ liệu cần một episode hoàn tất, một  
+truncation do time limit, một phiên sai thời gian và một lô có lỗi ở phiên cuối. Các tập này 
+kiểm tra những quan hệ mà một lượt chạy dài ngẫu nhiên có thể không đi qua.
+Tiêu  chí  nghiệm  thu  về  chức  năng  là  kịch  bản  hợp  lệ  chạy  được,  
+observation/action/reward diễn giải đúng, controller giữ đủ timer, tệp có thể mở lại và các 
+trường hợp sai bị từ chối tại ranh giới phù hợp. Tiêu chí về chất lượng chính sách cần  
+một thí nghiệm riêng: seed dành riêng, baseline được định nghĩa rõ, điều kiện giao thông  
+cố định và kết quả từng trường hợp. Báo cáo không đặt trước một tỷ lệ cải thiện bắt buộc  
+khi chưa chạy phép đo.
+Khi hoàn tất, bộ bằng chứng tối thiểu gồm .traffic hoặc tài sản tương đương, phiên bản 
+runner, contract trọng số, seed và điều kiện thử, CSV/snapshot, cùng kết quả kiểm tra liên 
+quan. Đó là nền tảng để người khác xem lại một kết luận mà không phải suy đoán từ ảnh  
+giao diện hoặc từ tên tệp mô hình.
+=== PAGE 21 ===
+21
+CHƯƠNG 2. PHÂN TÍCH CA SỬ DỤNG VÀ HÀNH VI HỆ THỐNG
+2.1. Ca sử dụng tổng quát và quy ước đặc tả
+Hình 2.1. Vai trò và nhóm ca sử dụng của Traffic Lab
+Mỗi đặc tả xác định tác nhân, mục tiêu, điều kiện ban đầu, luồng thành công, ngoại lệ, 
+dữ liệu và điều kiện hoàn tất. Trình bày theo cùng cấu trúc giúp nối thao tác người dùng  
+với ràng buộc của mã. Các bước thể hiện hành vi đã có trong dự án; tiêu chí thử được nêu  
+như cách kiểm chứng, không tự động được tính là kết quả vừa chạy. [1, 3]
+Bảng 2.1. Ca sử dụng tổng quát và quy ước đặc tả
+Ca sử dụng Nội dung Nhóm yêu cầu
+UC01 Mở dự án và bản đồ có tỷ lệ F01, F17
+UC02 Thiết kế node, đường và làn F02, F03
+UC03 Gán kết nối làn, đích và ưu tiên F03, F18
+UC04 Đặt tín hiệu, nhóm và lịch cố 
+định
+F04, F07
+UC05 Cấu hình phương tiện và nhu cầu F05, F10
+UC06 Chạy, tạm dừng và Step Native F06, F18
+UC07 Hiệu chuẩn camera và ghi dữ liệu F08, F09
+UC08 Chốt, nối và reset các episode F09, F10
+UC09 Huấn luyện mới Native v2 F11
+=== PAGE 22 ===
+22
+Ca sử dụng Nội dung Nhóm yêu cầu
+UC10 Nhập dữ liệu đúng hợp đồng F12
+UC11 Khôi phục quá trình học F12
+UC12 Xuất và kiểm tra mô hình F13
+UC13 Nạp policy và điều khiển an toàn F14, F07
+UC14 Thử nghiệm theo cặp F15
+UC15 Đọc, lưu và xuất kết quả F16
+UC16 Đóng gói và chia sẻ cấu hình F17
+Các quan hệ giữa ca sử dụng là quan hệ công việc, không nhất thiết là lời gọi trực tiếp. 
+Chẳng hạn, nạp policy cần một kịch bản có nhóm/camera hợp lệ nhưng không bắt buộc  
+người nạp là người đã vẽ bản đồ. Người đánh giá có thể dùng một .traffic và bundle đã  
+chuẩn bị, miễn là kiểm tra đúng hợp đồng và giữ nguyên điều kiện cần so sánh.
+2.2. UC01 — Mở dự án và bản đồ có tỷ lệ
+Bảng 2.2. UC01 — Mở dự án và bản đồ có tỷ lệ
+Thuộc tính Đặc tả
+Tác nhân chính Người thiết kế hoặc người vận hành
+Mục tiêu Chuẩn bị một không gian thiết kế có đơn vị vật lý đúng
+Tiền điều kiện Ứng dụng mở; có PNG/mạng thành phần hoặc gói .traffic
+Kích hoạt Tạo thiết lập mới, chọn tệp hoặc mở cấu hình đã lưu
+Đầu vào Tệp bản đồ, tỷ lệ mét/pixel, mạng và tín hiệu đi kèm
+Hậu điều kiện Bản đồ và mạng hợp lệ được mở; một lượt mới sẵn sàng ở trạng thái tạm 
+dừng
+Luồng thành công
+1. Người dùng xác định sẽ mở một gói .traffic hay các tệp thành phần. Với bộ thành phần, 
+kiểm tra tên PNG, .nodes và .signals để tránh ghép những bản khác nhau.
+2. Ứng dụng đọc nội dung, kiểm tra định dạng và những giới hạn hợp lệ trước khi áp dụng.
+3. Với bản đồ, người dùng kiểm tra meters_per_pixel. Một khoảng dài 100 pixel ở tỷ lệ 0,5 
+m/pixel phải tương ứng 50 m, không phải 100 m.
+4. Hệ thống chuẩn bị mạng và tín hiệu theo ngữ nghĩa lưu trong tệp. Các node sinh/đích,  
+camera và nhóm cần được kiểm tra lại trước khi chạy.
+5. Người dùng quan sát tổng thể bằng Fit map view, phóng to các làn và vùng giao để phát 
+hiện ghép sai tỷ lệ hoặc hướng.
+6. Thiết lập được lưu dưới tên kịch bản riêng nếu sẽ chỉnh sửa, tránh ghi đè bản dùng làm  
+đối chứng khi chưa chủ định.
+=== PAGE 23 ===
+23
+Luồng thay thế và lỗi
+Bảng 2.3. UC01: Luồng thay thế và lỗi
+Điều kiện Hành vi và việc cần làm
+Tệp .traffic bị cắt hoặc hỏng Từ chối nạp; thiết lập đang mở không được thay bằng dữ liệu dở
+Đường dẫn nguồn cũ không 
+còn
+Gói có tài sản nhúng vẫn dùng được; interpreter và output cần chỉnh 
+theo máy nhận
+Tỷ lệ PNG không phù hợp Dừng thiết lập và sửa đơn vị trước khi đánh giá hình học hoặc 
+camera
+Đang ghi hoặc Testing Kết thúc quy trình đang hoạt động trước khi nạp một thiết lập khác
+Ràng buộc dữ liệu và kiểm chứng
+Mở .traffic không khôi phục vị trí từng xe hoặc một action đang dở. Nó tạo lượt mới  
+tại thời gian 0 với seed lưu và chuẩn bị điều khiển trong trạng thái tạm dừng. Dùng cùng  
+gói để tái tạo thiết lập không có nghĩa là phát lại một snapshot vật lý đã chụp giữa lượt. [7]
+Kiểm chứng gồm mở một gói hợp lệ từ vị trí mới, so sánh tỷ lệ và mạng, rồi thử một  
+bản sao bị hỏng để xác nhận từ chối trước khi thay thế. Không đánh giá thành công chỉ  
+bằng việc tên tệp xuất hiện trên giao diện; cần đối chiếu các thành phần đã thực sự nạp. Mã 
+liên quan: ConfigurationBundle, ConfigurationView, PngMap và NodeGraph. [7, 13]
+2.3. UC02 — Thiết kế node, đường và làn
+Bảng 2.4. UC02 — Thiết kế node, đường và làn
+Thuộc tính Đặc tả
+Tác nhân chính Người thiết kế kịch bản
+Mục tiêu Biểu diễn hình học và hướng chuyển động của mạng
+Tiền điều kiện Bản đồ và tỷ lệ đã đúng; chưa có lượt thử cần giữ nguyên
+Đầu vào Điểm hình học, số làn theo chiều, bề rộng, tốc độ và các thuộc tính node
+Đầu ra NodeGraph có thể biên dịch thành các DirectedLane
+Hậu điều kiện Hình học được áp dụng; giao thông được dừng/đặt lại khi thay đổi cần thiết
+Luồng thành công
+1. Tạo các node có vai trò rõ: điểm sinh, đích, điểm điều khiển hoặc vùng giao. Không coi 
+mọi điểm đổi hình dạng đường là một nút rẽ cần giảm tốc.
+2. Chọn vẽ từng làn khi các đường đi có hình học riêng, hoặc sketch road khi cần một trục 
+chung với nhiều làn kề nhau.
+3. Đặt chiều đường và số làn thuận/ngược riêng biệt. Làn 1 được hiểu theo phía trái khi  
+nhìn cùng chiều đi trên giao diện; mã lưu chỉ số từ 0.
+=== PAGE 24 ===
+24
+4. Thiết lập bề rộng tại các điểm hình dạng. Với đường hẹp dần, kiểm tra các dải hành lang 
+nội suy không cắt vùng cấm hoặc vạch chia.
+5. Đặt tốc độ đường và đánh dấu turn ở nơi cần điều khiển giảm tốc rẽ; điều chỉnh bán kính 
+ảnh hưởng theo kịch bản.
+6. Áp dụng thay đổi, kiểm tra preview và biên dịch làn. Chuyển tiếp sang UC03 để xác  
+định kết nối và đích.
+Luồng thay thế và lỗi
+Đường có hình dạng trùng lặp, quá hẹp hoặc đi qua mặt nạ không lái được có thể thất  
+bại ở bước biên dịch/kiểm tra hình học. Cần sửa bản thiết kế, không dùng một quyền kết  
+nối logic để cho phép xuyên qua vật cản. Nếu sửa đường khi còn xe, việc đặt lại mô phỏng 
+bảo vệ  ý  nghĩa hình  học  thay  vì  cố giữ  các  thân xe  trong  một  hành lang đã thay 
+đổi. [8, 9, 13]
+Quy tắc và tiêu chí hoàn tất
+RoadConnection giữ shape, shapeWidths và các tập chiều rộng làn theo hướng; chúng 
+không phải một bề rộng duy nhất chung cho mọi điểm. Một node có thể có openRadius  
+hoặc internalRadius cho các dạng giao khác nhau. Các trường này cần được đọc theo kiểu 
+mô phỏng đang sử dụng, không suy ra từ một vòng tròn vẽ trang trí trên PNG.
+Một mạng đạt bước này khi nhìn rõ hướng, số làn và bề rộng vật lý đúng với mục tiêu 
+thiết kế. Chưa có lối ra và đích thì chưa đủ điều kiện chạy. Các ca về variable lanes, turn  
+controls và road sections trong tests là nguồn kiểm tra chuyên đề cho những thao tác  
+này. [13]
+2.4. UC03 — Gán kết nối làn, đích và ưu tiên
+Bảng 2.5. UC03 — Gán kết nối làn, đích và ưu tiên
+Thuộc tính Đặc tả
+Tác nhân chính Người thiết kế kịch bản
+Mục tiêu Xác định mỗi làn có thể đi tiếp vào làn nào và kết thúc ở đâu
+Tiền điều kiện Các đường, chiều và chỉ số làn đã tồn tại
+Kích hoạt Lane exits và Edit lane connections on map
+Đầu ra LaneTurnRule/LaneExit và các cờ đích hợp lệ
+Hậu điều kiện Không còn làn tiếp tục thiếu lối ra; các điểm sinh có hành trình khả thi
+Luồng thành công
+1. Chọn node cuối của đường nguồn, vào công cụ nối làn và chọn đúng chiều tiếp cận.
+2. Chọn một làn nguồn. Giao diện tập trung tô sáng làn này và những kết nối của nó để  
+giảm nhầm lẫn giữa nhiều luồng.
+=== PAGE 25 ===
+25
+3. Chọn các làn đích được phép trên một hoặc nhiều đường ra. Hướng của đường hai chiều 
+là một phần của địa chỉ đích.
+4. Khi cần, đặt priority cho từng chuyển động; số nhỏ hơn có mức ưu tiên cao hơn theo quy 
+tắc hiện hành.
+5. Apply lane exits hoặc bỏ các chỉnh sửa chưa áp dụng. Không rời một làn đang sửa rồi  
+coi các nét preview là dữ liệu đã lưu.
+6. Đánh dấu các node thực sự kết thúc chuyến là destination; chạy kiểm tra thiếu lối ra và  
+thử tuyến từ điểm sinh tới đích.
+Luồng thay thế và lỗi
+Bảng 2.6. UC03: Luồng thay thế và lỗi
+Tình huống Hậu quả và xử lý
+Danh sách lối ra rỗng ở làn 
+tiếp tục
+Không được coi là tự nối; bổ sung lối ra hoặc sửa vai trò đích
+Đích tồn tại nhưng không tới 
+được
+Yêu cầu sinh có thể bị từ chối; kiểm tra chiều và đồ thị cho phép
+Đường đích đúng nhưng 
+làn/chiều sai
+Chọn lại địa chỉ gồm road, direction và lane
+Chuyển động có quyền nhưng 
+thiếu chỗ quay
+Sửa hình học hoặc lựa chọn đích; quyền không bỏ qua kiểm tra vật 
+lý
+Ý nghĩa thiết kế và kiểm chứng
+Semantic connection có thể nối các làn không chung một node hoặc vùng giao đơn  
+giản. Quyền này giúp mô tả ý định tuyến nhưng vẫn cần chuyển động Native khả thi qua  
+khoảng giao. Không phải đường nối logic nào cũng tạo một connector hình học mà mọi xe 
+đều vừa. Xe dài, xe rộng hoặc các hướng rẽ gắt là những trường hợp cần kiểm tra  
+thêm. [9, 13]
+Nghiệm thu gồm thử một làn có lối ra đúng, một làn thiếu lối ra, một đích không tới  
+được  và  trường  hợp  đảo  chiều  đường  đích.  Kiểm  tra  cần  đọc  thông  báo  chi  tiết 
+node/road/direction/lane. Việc xe biến mất ở một đầu nối không được xem là đã tới  
+destination nếu bộ đếm hoàn thành hoặc quy tắc kịch bản không xác nhận điều đó.
+2.5. UC04 — Đặt tín hiệu, nhóm và lịch cố định
+Bảng 2.7. UC04 — Đặt tín hiệu, nhóm và lịch cố định
+Thuộc tính Đặc tả
+Tác nhân chính Người thiết kế hoặc vận hành
+Mục tiêu Tạo tín hiệu điều khiển đúng tiếp cận và chu kỳ nhóm an toàn
+Tiền điều kiện Có đường, chiều, dải làn và điểm điều khiển hợp lệ
+=== PAGE 26 ===
+26
+Thuộc tính Đặc tả
+Đầu vào signal_id, dải làn, nhóm, xanh cơ sở, Tg, vàng và Tr
+Hậu điều kiện Tín hiệu được gán, lịch nhóm được áp dụng và lưu cùng kịch bản
+Luồng thành công
+1. Đặt signal station trên đường, chọn tiếp cận OUT cần được điều khiển và kiểm tra hướng 
+mũi tên.
+2. Chọn số timer/dải làn theo công cụ. Mỗi dải liên tiếp, không rỗng và cùng nhau phủ tiếp 
+cận đã chọn.
+3. Kiểm tra stop line chỉ cắt phần đường vào cần kiểm soát, không áp nhầm cho luồng ra  
+hoặc làn ngược hướng.
+4. Trong Linked light groups, chọn cùng nút liên kết và gán các tín hiệu phục vụ đồng thời 
+vào một nhóm.
+5. Đặt xanh cơ sở, Tg, vàng và Tr rồi áp dụng fixed-time rotation. Quan sát ít nhất một lần 
+chuyển qua đủ các giai đoạn.
+6. Lưu .signals đúng cặp với map/network hoặc lưu .traffic. Nếu số làn/bề rộng đổi, kiểm  
+tra lại phạm vi tín hiệu và áp dụng lại khi cần.
+Ngoại lệ và khác biệt điều khiển
+Một nhóm trống theo nghĩa không có đầu đèn được gán khác với một nhóm đã có đèn 
+nhưng hiện không có hàng chờ. Bộ lập lịch cố định bỏ qua nhóm chưa được cấu hình theo 
+quy tắc của nó; baseline cyclic của trainer kiểm tra nhu cầu đủ điều kiện. Hai trường hợp  
+không nên được gộp thành một câu “bỏ mọi nhóm rỗng”. [3, 4, 9]
+Trong lịch xoay nhóm, offsets độc lập không được tạo thêm một khoảng xanh chồng  
+lấn với điều phối chung. Minimum green của controller RL và xanh cơ sở của lịch cố định 
+cũng là hai trường cấu hình phục vụ các luồng khác nhau. Khi đổi chế độ, cần kiểm tra giá 
+trị thực được áp dụng, không suy từ số giây đã nhìn ở một panel khác.
+Dữ liệu và tiêu chí hoàn tất
+signal_id là định danh bền vững dùng cho camera và dữ liệu; chỉ số chọn L trên giao  
+diện không thay thế nó. Cấu hình nhóm phải giữ ổn định qua ghi, học và nạp mô hình.  
+Kiểm chứng gồm hướng tiếp cận, dải làn, một nhóm xanh tại một thời điểm và toàn bộ  
+Tg/vàng/Tr trước nhóm kế tiếp. Các kiểm tra Tg, normal signal Tr và directional signals  
+cung cấp fixture cho từng phần. [12, 13]
+=== PAGE 27 ===
+27
+2.6. UC05 — Cấu hình phương tiện và nhu cầu
+Bảng 2.8. UC05 — Cấu hình phương tiện và nhu cầu
+Thuộc tính Đặc tả
+Tác nhân chính Người thiết kế, thu thập dữ liệu hoặc đánh giá
+Mục tiêu Xác định điều kiện giao thông thay vì để mặc định không được ghi nhận
+Tiền điều kiện Mạng có điểm sinh và đích tới được
+Đầu vào Tỷ lệ loại xe, phân bố kích thước/chuyển động, cap, tốc độ sinh và seed
+Hậu điều kiện Các thông số đã áp dụng, lưu được và được ghi khi thu thập/thử nghiệm
+Luồng thành công
+1. Chọn các tỷ lệ loại Bike, Motorbike, Car, Truck, Bus và phân bố chuyển động phù hợp  
+kịch bản nghiên cứu.
+2. Kiểm tra đơn vị m/s của vận tốc. Nếu mong muốn dùng km/h, quy đổi trước khi nhập  
+thay vì nhập trực tiếp con số theo đơn vị khác.
+3. Đặt minGap, tau, giảm tốc thoải mái/khẩn cấp và khoảng hở ngang trong phạm vi được 
+hỗ trợ.
+4. Đặt giới hạn xe đang hoạt động và tốc độ phát sinh tại các node. Giới hạn đồng thời  
+không phải tổng số xe được cung cấp trong cả episode.
+5. Với training, chọn khoảng randomize và các giá trị được rút ở ranh giới reset. Với  
+Testing, dùng nhu cầu tỷ lệ theo các tốc độ gốc.
+6. Lưu thiết lập và khi chạy kiểm tra log/environment để xác nhận các giá trị thực dùng,  
+bao gồm speed factor và cap đã rút.
+Quy tắc quan trọng
+Mặc định của notebook mới không phải mặc định của mọi struct C++ hoặc mọi panel. 
+Chẳng hạn TrainingEpisodeSettings cấp thấp có một khoảng xe riêng, còn trainer mới đặt  
+cap 1–130 và xác suất lấy trường hợp thưa. Báo cáo ghi rõ điểm vào khi nêu một giá  
+trị. [4, 14]
+Random demand của training rút tốc độ node theo cấu hình độc lập; proportional  
+demand của Testing dùng cùng một đỉnh và các trọng số gốc. Vì thế một seed ở hai chế độ 
+không đủ bảo đảm cùng lịch cung cấp. Khi so sánh policy với baseline cần giữ cùng cơ chế 
+demand của phép thử đã chọn. [5, 6]
+Lỗi và nghiệm thu
+Một yêu cầu sinh có thể không chèn được do cap hoặc thiếu khoảng hở. Hệ thống cần  
+ghi offered/requested và inserted riêng, không tự suy tổng xe sinh từ số đang có mặt. Kiểm 
+tra cấu hình gồm tệp hợp lệ, nhu cầu có node dương, tham số hữu hạn và log reset khớp  
+=== PAGE 28 ===
+28
+thiết lập. Để cô lập ảnh hưởng tốc độ, giữ bề rộng, loại xe, seed và điều khiển không đổi  
+trong cặp cần so sánh.
+2.7. UC06 — Chạy, tạm dừng và Step Native
+Bảng 2.9. UC06 — Chạy, tạm dừng và Step Native
+Thuộc tính Đặc tả
+Tác nhân chính Người vận hành
+Mục tiêu Quan sát hệ thống tiến thời gian trong điều kiện đã cấu hình
+Tiền điều kiện Mạng hợp lệ; Native sẵn sàng; nếu chạy RL thì policy đã nạp
+Kích hoạt Start/Play, Pause hoặc Step
+Hậu điều kiện Chỉ thời gian mô phỏng được chấp nhận mới được tiêu thụ bởi lượt 
+chạy/bước thủ công
+Luồng thành công
+1. Xác nhận động cơ Native và trạng thái paused của lượt mới; kiểm tra checklist chưa  
+thiếu lối ra, đèn hoặc nhóm cần dùng.
+2. Start để chạy liên tục; quan sát thời gian mô phỏng, số xe và những overlay cần cho mục 
+đích kiểm tra.
+3. Pause tại ranh giới muốn quan sát. Đọc pha, hàng chờ và trạng thái xe trước khi thay đổi 
+thiết lập.
+4. Step một khoảng ngắn để đi qua một sự kiện như đủ xanh tối thiểu hoặc vượt vạch.  
+Native tự chia phần chuyển động thành substep không quá 0,01 giây.
+5. Nếu policy cần suy luận, giao diện chờ phản hồi trước khi tiếp tục nhận thời gian mô  
+phỏng. Thời lượng Step còn lại được giữ trong lúc chờ.
+6. Kết thúc lượt theo mục tiêu, lưu kết quả/cấu hình cần thiết và bắt đầu lượt mới khi thay  
+đổi điều kiện ban đầu.
+Ngoại lệ và quan sát
+Mô phỏng không chạy khi mạng thiếu khai báo làn cần tiếp tục. Policy không trả lời  
+không được xử lý bằng cách cho xe tiến mãi với hành động cũ, vì như vậy độ trễ máy tính 
+sẽ trở thành biến của giao thông. Một worker chậm có thể làm phát lại chậm theo thời gian 
+thực nhưng không cộng thêm chờ giao thông tại ranh giới quyết định. [10]
+Một xe dừng không tự chứng minh lỗi engine. Nó có thể bị đèn đỏ, thiếu khoảng ra,  
+xung đột quỹ đạo hoặc vật cản kín. Cần đọc loại sự kiện và điều kiện vật lý trước khi bật  
+một tùy chọn phục hồi. Các bộ đếm emergency brake, contact limit và physical collisions  
+có ý nghĩa riêng; xóa xe không phải một phương pháp chứng minh không va chạm. [8]
+=== PAGE 29 ===
+29
+Nghiệm thu
+So sánh thời gian trước/sau Step với khoảng đã được chấp nhận, kiểm tra Pause không 
+làm thời gian mô phỏng trôi ngoài ý muốn, và xác nhận các timer an toàn qua đủ pha. Việc 
+đổi playback speed phải được ghi khi đo tốc độ chạy máy, nhưng không được dùng để đổi 
+nghĩa một giây trong bộ định thời vật lý.
+2.8. UC07 — Hiệu chuẩn camera và ghi dữ liệu
+Bảng 2.10. UC07 — Hiệu chuẩn camera và ghi dữ liệu
+Thuộc tính Đặc tả
+Tác nhân chính Người thu thập dữ liệu
+Mục tiêu Tạo chuyển tiếp có thể diễn giải đúng bằng camera/controller contract
+Tiền điều kiện Kịch bản Native hợp lệ; signal_id, nhóm và ROI đã được xác định
+Đầu vào Thư mục dataset, calibration, timer, group_order, schema và lựa chọn khám 
+phá
+Đầu ra Metadata, chuyển tiếp, reward trace và các CSV chẩn đoán
+Luồng thành công
+1. Kiểm  tra  thứ  tự  signal_id  tăng  dần  và  chuỗi  nhóm  gắn  với  từng  camera.  Với 
+Map/4_Lanes, chuỗi ví dụ là 0,1,0,1,2,3,2,3.
+2. Đặt  camera_range_m,  short_limit_m  và  moderate_limit_m;  bảo  đảm  0  <  short  < 
+moderate < range.
+3. Chọn observation theo camera riêng có tuổi lớp/lịch sử xanh và hợp đồng chọn xanh  
+muộn. Nếu dùng runner, truyền cấu hình cameras-timed rõ ràng thay vì giả định API mặc  
+định.
+4. Đặt Tg, vàng, Tr, minimum green, maximum-red và free/fixed order. Chọn chế độ ghi  
+mới hoặc nối vào thư mục hợp lệ.
+5. Bắt đầu thu. Tracker cập nhật lớp và tuổi từng camera; controller cung cấp mask;  
+recorder tích lũy chi phí và ghi thời lượng thực.
+6. Kết thúc đúng luồng để đánh dấu ranh giới, đóng các stream và công bố chỉ mục. Đọc  
+một phiên đầu tiên để xác nhận metadata và kích thước đầu vào.
+Ví dụ kiểm tra camera
+Giả sử camera A giữ lớp short từ t = 10 đến t = 14 rồi chuyển moderate. Tuổi lớp trước 
+đổi là khoảng 4 giây; ngay sau đổi là 0. Camera B không đổi lớp trong khoảng đó tiếp tục  
+có tuổi riêng. Nếu A về None thì đồng hồ của A cũng reset, và nếu None ổn định thì tuổi  
+vẫn tăng. Đây là tuổi lớp, không phải thời gian đã có hàng chờ liên tục. [4, 12]
+=== PAGE 30 ===
+30
+Ngoại lệ và ràng buộc
+Không sửa metadata để “chữa” dữ liệu đã ghi sai đồng hồ. Cần thu lại các episode bị  
+ảnh hưởng bởi một hợp đồng quan sát khác. Camera thật, nếu tích hợp sau này, phải cung  
+cấp lớp và đơn vị hiệu chuẩn tương ứng; dự án hiện tổng hợp lớp từ mô phỏng chứ chưa  
+làm phân loại ảnh. [3, 4]
+Một  phiên  thành  công  phải  có  trạng  thái  trước/sau,  hai  mask,  hành  động  gốc, 
+duration_s, reward và dấu forced/boundary nhất quán. Các cột thống kê chờ được giữ để  
+kiểm toán reward; không đưa tất cả cột của lights.csv thành input của camera model.
+2.9. UC08 — Chốt, nối dataset và reset episode
+Bảng 2.11. UC08 — Chốt, nối dataset và reset episode
+Thuộc tính Đặc tả
+Tác nhân chính Người thu thập dữ liệu
+Mục tiêu Thu nhiều episode mà vẫn giữ phiên và ranh giới rõ ràng
+Tiền điều kiện Thư mục đầu ra có thể ghi; cấu hình reset và append hợp lệ
+Đầu vào Base seed, khoảng cap, speed factor, thời lượng và mode nối
+Hậu điều kiện Phiên cũ hoàn tất, phiên mới bắt đầu sạch; chỉ mục không nhân đôi dữ liệu
+Luồng thành công
+1. Chọn append nếu muốn bảo toàn những phiên đã ghi; chọn thư mục trống khi yêu cầu  
+dataset mới.
+2. Đặt khoảng thời gian reset theo giây mô phỏng và các biến được randomize ở mỗi  
+episode.
+3. Khi  đạt  ranh  giới,  recorder  ghi  phần  kết  thúc  của  episode,  đóng  dữ  liệu  và 
+TrainingDataset hoàn tất phiên.
+4. Chỉ mục gộp được công bố sau khi các tệp cần thiết đã sẵn sàng. Phiên con giữ định  
+danh session riêng và metadata của chính nó.
+5. Đội xe, thời gian và các đồng hồ được reset; lượt kế tiếp nhận seed/cap/speed factor đã  
+lựa chọn theo chuỗi.
+6. Theo dõi log và số phiên; xác nhận không nối observation cuối của episode cũ với đầu  
+episode mới thành một transition học liên tục.
+Ngoại lệ và phục hồi
+Khi lỗi công bố chỉ mục xảy ra, bản ghi phiên còn lại là bằng chứng phục hồi. Trước  
+khi thử hoàn tất lại, cần biết lỗi nằm ở ghi stream, sao chép hay thay thế tệp cuối. Hệ thống 
+có thử lại một số lỗi I/O ngắn hạn; điều đó không đồng nghĩa với được chạy lại hành động 
+môi trường. [3, 5]
+=== PAGE 31 ===
+31
+Thành công của append là bảo đảm lưu trữ cơ bản, không chứng minh mọi phiên có  
+cùng contract để học chung. Hai bộ dữ liệu free/fixed, camera khác hiệu chuẩn hoặc reward 
+khác hệ số cần được kiểm tra ở loader. Không đọc cả transitions.jsonl gộp và mọi bản sao 
+phiên con để tăng số mẫu, vì cách đó nhân đôi cùng một quá trình vật lý.
+Kiểm chứng
+Thử hai episode nối liên tiếp, xác nhận session_id khác nhau, time bắt đầu lại từ 0 và  
+số dòng gộp bằng tổng dữ liệu đúng một lần. Thử chặn một đường dẫn công bố trong  
+fixture để kiểm tra bảo toàn phiên gốc, rồi bỏ chặn và hoàn tất. Những ca tương ứng có  
+trong TrainingDatasetTests và TrainingEpisodeTests. [12, 14]
+2.10. UC09 — Huấn luyện mới bằng Native v2
+Bảng 2.12. UC09 — Huấn luyện mới bằng Native v2
+Thuộc tính Đặc tả
+Tác nhân chính Người huấn luyện
+Mục tiêu Tạo chính sách theo hợp đồng hiện hành và chọn bằng giao thông validation
+Điểm vào training script/train 12102026.ipynb
+Tiền điều kiện Runner Native đúng build; Python có phụ thuộc; cấu hình và tài sản hợp lệ
+Đầu ra Trạng thái học, lịch sử, validation và trọng số triển khai đã kiểm tra
+Luồng thành công
+1. Chạy các ô định nghĩa rồi cấu hình 3A–3E; dùng thư mục output mới và ghi rõ  
+dataset/resume có được sử dụng hay không.
+2. Chạy preflight. Bộ tìm runner đọc kiểu build; huấn luyện in và fingerprint đúng binary  
+được chọn.
+3. Tạo baseline trên những trường hợp cố định, sau đó thu demonstrations mới hoặc nhập  
+dữ liệu thô hiện hành đã được chấp nhận.
+4. Chạy warm start CQL theo ngân sách nhỏ được cấu hình. Validation thực đo giúp theo  
+dõi chọn mô hình từ giai đoạn này.
+5. Chạy live DDQN trên Native với seed học mới và điều kiện episode đã rút. Replay lưu  
+quyết định có khả năng điều khiển cùng hậu quả đầy đủ theo thời gian.
+6. Sau các mốc validation tại ranh giới episode, lưu mô hình tốt nhất theo tỷ lệ chi phí đã  
+định nghĩa. Giữ checkpoint gần nhất riêng với best model.
+7. Chạy final test trên các seed chưa dùng để chọn và xuất bundle/báo cáo. Đọc cả trường  
+hợp kém baseline thay vì loại khỏi tổng hợp.
+=== PAGE 32 ===
+32
+Ràng buộc và ngoại lệ
+Luồng mới không dùng trọng số cũ làm bước chuyển đổi ngầm và không chạy backend 
+khác khi Native thiếu. Sai mask giữa model và C++ dừng lượt. Loss không hữu hạn,  
+contract sai hoặc timeout cần bảo toàn trạng thái học khi có thể và báo nguyên nhân. Ngân 
+sách mặc định 60.000 quyết định không phải một cam kết thời gian chạy hoặc chất  
+lượng. [4]
+Kiểm chứng và điều kiện hoàn tất
+Một buổi học hoàn tất về mặt quy trình khi có manifest về các rollout, các trường hợp  
+validation, best selection và kết quả cuối/exports tương ứng. Để kết luận cải thiện giao  
+thông, phải đọc greedy trên các điều kiện cố định, không dùng trực tiếp đường cong các  
+episode đang khám phá với cap và nhu cầu khác nhau. Các bước học ngắn trong test không 
+thay thế thí nghiệm chính sách dài hạn.
+2.11. UC10 — Nhập dữ liệu đúng hợp đồng
+Bảng 2.13. UC10 — Nhập dữ liệu đúng hợp đồng
+Thuộc tính Đặc tả
+Tác nhân chính Người huấn luyện
+Mục tiêu Dùng lại quá trình Native thô mà không làm sai replay hoặc trộn tập đánh giá
+Tiền điều kiện Dataset/manifest có metadata từng phiên, episode hoàn tất và contract phù 
+hợp
+Kích hoạt Đặt dataset_dir cho một lượt mới rồi chạy bước bootstrap/import
+Hậu điều kiện Toàn lô được thêm đúng một lần hoặc không thay đổi replay/used seeds khi 
+lỗi
+Luồng thành công
+1. Xác định nguồn là dataset phiên hiện hành hay training_report.json. Với report, chỉ lấy  
+các episode demonstration/training đã hoàn tất.
+2. Loại các role validation/test và kiểm tra seed dành riêng không xuất hiện trong nguồn  
+học.
+3. Đọc metadata: schema, controller, camera layout, timer, order, reward đầy đủ, tỷ lệ map 
+và cleanup phải phù hợp cấu hình hiện tại.
+4. Kiểm tra từng episode bắt đầu ở time 0, thời gian hữu hạn, duration khớp độ tăng, quan 
+sát liên tục và ranh giới done hợp lệ.
+5. Xác nhận action là số nguyên trong khoảng, hai decision_kind tương ứng hai mask và  
+vết chi phí hợp lệ, kể cả đoạn startup/locked không tạo nhãn replay.
+6. Dựng lại decision returns trên dữ liệu thô vào vùng chứa tạm. Chỉ khi tất cả phiên được 
+chấp nhận mới cam kết replay, priorities, vị trí vòng và used seeds.
+=== PAGE 33 ===
+33
+Luồng lỗi và tính giao dịch
+Nếu phiên cuối sai nhưng các phiên trước hợp lệ, toàn lô vẫn phải bị từ chối mà không 
+để những dòng đầu ở replay. Nếu không có tính chất này, sửa nguồn rồi chạy lại sẽ nhân  
+đôi phần đã nhập trước đó. Bảo vệ này áp dụng cho các container và seed, không chỉ danh 
+sách rows. [4, 11]
+Không đổi số schema, thay tên reward hoặc chép calibration từ một phiên khác để vượt 
+kiểm tra. Hai reward cùng tên nhưng khác scale làm thay đổi mục tiêu học; dữ liệu 6 giây  
+và 10 giây cần được giữ theo hồ sơ đúng, không trộn thành một tập. Raw traffic từ v1 có  
+thể được tái dựng return khi hợp đồng vật lý vẫn phù hợp, nhưng replay v1 bị thiếu hậu  
+quả không trở thành replay v2 hợp lệ chỉ nhờ đổi VERSION.
+Nghiệm thu
+Chuẩn bị một lô hợp lệ, một lô có hành động -1/boolean và một lô lỗi ở phiên sau. So  
+sánh toàn bộ replay và used seeds trước/sau từ chối; sau khi sửa, nhập lại không được tạo  
+bản sao của những phiên đầu. Đây là các điều kiện hồi quy đã được thể hiện trong bộ kiểm 
+tra trainer mới. [11, 12]
+2.12. UC11 — Khôi phục quá trình học
+Bảng 2.14. UC11 — Khôi phục quá trình học
+Thuộc tính Đặc tả
+Tác nhân chính Người huấn luyện
+Mục tiêu Tiếp tục đúng trạng thái thuật toán thay vì khởi động lại từ trọng số đơn thuần
+Tiền điều kiện Có training_state.pt của trainer v2 và cùng hợp đồng
+Đầu vào Resume checkpoint, cấu hình, map/network/signals và runner
+Hậu điều kiện Online/target, optimizer, replay, RNG và tiến độ được phục hồi; episode vật 
+lý mới bắt đầu
+Luồng thành công
+1. Chọn checkpoint trước lần gián đoạn hoặc trước một thao tác nhập lỗi cần loại bỏ. Phân 
+biệt nó với export/traffic_policy.pt.
+2. Khởi tạo notebook đúng phiên bản và đặt resume_checkpoint; giữ các trường mang ý  
+nghĩa học/giao thông không đổi.
+3. Kiểm tra fingerprint tài sản và runner, cấu trúc mạng, camera và lịch đánh giá.
+4. Nạp model/target, optimizer, replay/priorities, RNG, seed đã dùng, history và best model 
+theo checkpoint.
+5. Khởi tạo episode Native mới. Không tái dựng vị trí từng xe hoặc lặp lại STEP cuối cùng 
+khi không có bằng chứng chắc chắn về trạng thái môi trường.
+=== PAGE 34 ===
+34
+6. Tiếp tục tiến độ và lịch khám phá từ trạng thái đã lưu. Tổng ngân sách có thể được tăng 
+theo quy tắc cho phép, không được hiểu thành số bước bổ sung vô điều kiện.
+Thay đổi được và không được phép
+Đường dẫn dự án/output có thể chuyển khi tài sản tương ứng vẫn đúng; CPU/GPU và  
+lựa chọn hiển thị có thể thay đổi theo khả năng hỗ trợ. Camera, timer, mục tiêu reward,  
+điều kiện đánh giá hoặc fingerprint runner khác là thay đổi hợp đồng có ý nghĩa. Mã từ  
+chối nhằm ngăn một lượt học được gắn cùng tên nhưng thực chất đã thay môi trường. [4]
+Checkpoint lưu mới nhất và best validated model có thể khác nhau. Việc tiếp tục từ  
+online model mới nhất giữ đúng quá trình học; việc triển khai best model giữ đúng lựa  
+chọn trên validation. Thay online model bằng best rồi giữ nguyên optimizer/replay mà  
+không theo quy trình hỗ trợ có thể làm sai trạng thái thuật toán.
+Kiểm chứng
+Một kiểm tra resume phù hợp so sánh những thành phần trạng thái sau nạp, số bước,  
+lịch epsilon và khả năng từ chối một calibration bị đổi. Không yêu cầu quỹ đạo của episode 
+vật lý đang dở xuất hiện lại, vì ranh giới phục hồi được thiết kế là reset. Chưa có một mô  
+hình học dài mới nào được tạo chỉ để viết báo cáo này.
+2.13. UC12 — Xuất và kiểm tra mô hình
+Bảng 2.15. UC12 — Xuất và kiểm tra mô hình
+Thuộc tính Đặc tả
+Tác nhân chính Người huấn luyện
+Mục tiêu Tạo trọng số suy luận tương đương mô hình đã chọn và mang đúng contract
+Tiền điều kiện Có model theo kiến trúc hỗ trợ, metadata và cấu hình thống nhất
+Đầu ra TorchScript, ONNX, metadata nhúng/đi kèm và báo cáo sai khác số
+Hậu điều kiện Tên tệp cuối được công bố sau kiểm tra; lỗi không được coi là export thành 
+công
+Luồng thành công
+1. Chọn best validated model theo quy trình, không mặc định xuất online model mới nhất  
+nếu nó chưa được chọn.
+2. So số nhóm/camera, minimum green, fixed/free và camera_layout với membership  
+buffer thật trong mạng.
+3. Tạo  contract  gồm  feature_names,  signed_timers_v1,  late_green_v1,  calibration, 
+controller, cleanup và reward lấy từ metadata đã kiểm tra.
+4. Xuất tệp tạm TorchScript và ONNX; nhúng JSON contract, đồng thời chuẩn bị metadata 
+đi kèm.
+=== PAGE 35 ===
+35
+5. So dự đoán Python với hai dạng xuất trên các trạng thái xanh, chưa đủ min-green, Tg,  
+vàng, Tr, select_green và hết hàng chờ. Kiểm tra batch động theo các probe được triển  
+khai.
+6. Nếu đạt các ngưỡng kiểm tra, thay tên tệp cuối theo thao tác công bố; ghi maximum  
+output difference và vị trí sản phẩm.
+Ngoại lệ và ràng buộc
+Cùng số chiều và cùng tổng số camera chưa đủ phát hiện metadata gán nhầm nhóm.  
+Membership của mạng phải khớp layout được xuất. Các timer không hoạt động -1 và  
+marker 0 cần giữ nguyên ý nghĩa qua preprocessing và đồ thị. Kiểm tra sai mask không  
+được che bằng cách dùng một mask rộng hơn để export “chạy được”. [4, 11]
+Hệ số reward vật lý không được viết cứng thêm một bản sao Python rồi coi luôn đúng  
+với Native. Mã hiện hành lấy hồ sơ đã xác thực; điều này bảo toàn cả recording lịch sử 10 
+giây và recording Native 6 giây đúng theo nguồn riêng. Kiểm tra tương đương số xác nhận 
+tính toán của đồ thị, còn hiệu quả phục vụ xe phải được đo bằng rollout riêng.
+Nghiệm thu
+Mở lại từng sản phẩm bằng runtime tương ứng, đọc contract và chạy probe. Cần giữ cả 
+trọng số, companions có liên quan và manifest chọn model. Nếu export thất bại, checkpoint 
+học vẫn cần được giữ; không xóa trạng thái học chỉ vì bước tạo một định dạng triển khai  
+bị lỗi.
+2.14. UC13 — Nạp policy và điều khiển an toàn
+Bảng 2.16. UC13 — Nạp policy và điều khiển an toàn
+Thuộc tính Đặc tả
+Tác nhân chính Người vận hành hoặc đánh giá
+Mục tiêu Suy luận theo observation hiện tại và áp dụng qua controller
+Tiền điều kiện Kịch bản có nhóm/camera hợp lệ; Python và trọng số suy luận sẵn sàng
+Kích hoạt Load policy rồi bật điều khiển trong RL controller
+Hậu điều kiện Hành động được áp dụng đúng epoch/decision kind; timer an toàn luôn giữ
+Luồng thành công
+1. Chọn interpreter phù hợp, Model family Auto và tệp .pt/.onnx đã xuất cho suy luận.
+2. Đọc số nhóm, camera, đầu vào/hành động; kiểm tra thứ tự signal_id và membership với 
+kịch bản.
+3. Xác nhận calibration hiện dùng. Khi cần tái hiện training, chọn rõ việc dùng camera từ  
+trọng số; các chỉnh sửa sau nạp không được bị âm thầm ghi đè khi bắt đầu lại.
+4. PolicyRuntime khởi động worker và nạp model. PID, completed inferences và thời gian 
+phản hồi giúp quan sát đời sống kết nối.
+=== PAGE 36 ===
+36
+5. Tại ranh giới quyết định, gửi observation; giữ thời gian mô phỏng cho tới khi nhận được 
+phản hồi phù hợp.
+6. Kiểm tra epoch/decision kind và chuyển yêu cầu cho HoldSignalController. Nếu là yêu 
+cầu chuyển hợp lệ, chạy hết chuỗi pha; sau Tr lấy quan sát mới khi hợp đồng quy định.
+Ngoại lệ và trạng thái
+Một phản hồi cũ sau khi dừng/nạp lại không được áp dụng sang policy epoch mới. Việc 
+sửa layout hoặc hình học khi controller đang hoạt động yêu cầu dừng/cấu hình lại để tránh 
+stale bindings. Mô hình không xác nhận đầy đủ metadata cần được xử lý theo nhánh tương 
+thích và các giá trị còn thiếu phải được người dùng kiểm tra, không được gán những giả  
+định mới chỉ từ tensor shape. [3, 10]
+Tại select_green trong free order không forced, Hold bị cấm. Nếu các hàng chờ đã biến 
+mất thì mask cấp một fallback xác định. Bước chọn này không tạo thêm chuỗi giải phóng  
+hoặc một lần switch mới; chuỗi an toàn đã hoàn tất trước đó. Fixed order và can thiệp  
+maximum-red phục vụ đích ràng buộc.
+Kiểm chứng
+Theo dõi phase history để xác nhận đủ Tg/vàng/Tr, thử các phản hồi chậm theo fixture 
+và đối chiếu observation/action thực. Độ trễ suy luận có thể giảm tốc độ phát theo thời gian 
+máy nhưng không được làm thay đổi số giây giao thông trôi lúc đang chờ. Không dùng  
+một bộ trọng số thử deterministic để suy ra hiệu quả của policy đã học. [10]
+2.15. UC14 — Thực hiện so sánh theo cặp
+Bảng 2.17. UC14 — Thực hiện so sánh theo cặp
+Thuộc tính Đặc tả
+Tác nhân chính Người đánh giá
+Mục tiêu So fixed time và RL dưới cùng nhu cầu cung cấp
+Tiền điều kiện Kịch bản Native hợp lệ; policy nạp đúng nếu thử RL
+Đầu vào Stop rule, seed, số lặp, cap, peak rate bounds và khoảng đổi rate
+Đầu ra Hai lượt mỗi cặp và snapshot kết quả gắn cùng điều kiện cung cấp
+Luồng thành công
+1. Chọn Paired: fixed time + RL trong Testing. Với phép thử chỉ một controller, chọn rõ  
+chế độ tương ứng.
+2. Chọn dừng theo simulated time, completed vehicles hoặc whichever comes first; nhập  
+các giới hạn liên quan.
+3. Chọn seed, repeats và increment seed. Đặt cap, đỉnh nhu cầu min/max và rate interval.
+4. Khởi chạy batch. Mỗi lượt reset xe, thống kê, thời gian và các dòng RNG liên quan; các 
+sửa kịch bản bị khóa trong khi thử.
+=== PAGE 37 ===
+37
+5. Lượt fixed và RL trong cùng cặp nhận cùng offered demand. Thành công chèn, hàng  
+chờ và số đến đích có thể khác vì đó là kết quả điều khiển.
+6. Đọc snapshot từng lượt và hiệu số theo cặp, sau đó tổng hợp các seed. Dừng batch sớm 
+cần giữ nhãn partial/stop reason thay vì trộn với lượt đủ thời lượng.
+Điều kiện biên
+Dừng theo completed count có thể vượt ngưỡng một ít khi nhiều xe hoàn thành cùng  
+tick. Nếu không đặt thời gian tối đa, một lượt bị chặn có thể không kết thúc. Dừng theo  
+thời gian trong Native kẹp bước cuối để không vượt giới hạn đã chọn. Các chi tiết này cần 
+đi cùng cách tính throughput và mẫu số thời lượng. [6]
+Giới hạn cap làm giảm số inserted khi offered demand cao. Những yêu cầu không chèn 
+vì cap không tạo một hàng đợi ẩn để phát bù về sau. Nếu bỏ offered khỏi báo cáo, người  
+đánh giá có thể tưởng hai bộ điều khiển đã nhận số xe đầu vào bằng nhau chỉ vì cùng cap. 
+Phụ lục B mô tả các bộ đếm riêng.
+Nghiệm thu
+So cùng lịch offered giữa các lượt cặp theo fixture, kiểm tra authored rates được khôi  
+phục sau batch, kết quả mỗi lượt có seed/config và CSV không trộn schema. Baseline  
+cyclic trong trainer mới là một phép so sánh khác với lịch fixed-time của UI; tên baseline  
+phải xuất hiện đúng trong kết luận. [4, 6]
+2.16. UC15 — Đọc, lưu và xuất kết quả
+Bảng 2.18. UC15 — Đọc, lưu và xuất kết quả
+Thuộc tính Đặc tả
+Tác nhân chính Người vận hành hoặc đánh giá
+Mục tiêu Giữ được kết quả và diễn giải các chỉ số theo đúng tập đo
+Tiền điều kiện Có snapshot hoặc các lượt Testing đã hoàn thành/được dừng
+Kích hoạt Mở Results, chọn lượt và xuất CSV
+Hậu điều kiện Dòng kết quả được lưu với cấu hình; tệp cũ khác schema không bị sửa
+Luồng thành công
+1. Chọn lượt cần đọc theo run id, seed và controller. Mở full snapshot để xem các thiết lập 
+và quy tắc completion/cleanup.
+2. Đọc duration, offered, inserted, active, completed và destination completion trước khi  
+so thông lượng.
+3. Đối chiếu all-trips stopped statistics với active/current statistics; xác định tập xe và mốc 
+chờ đang dùng.
+4. Đọc physical collisions, emergency brake, contact limit và removals riêng, không suy  
+chúng từ hình ảnh xe đã thông thoáng.
+=== PAGE 38 ===
+38
+5. Chọn đường dẫn CSV phù hợp loại kết quả. Header đã tồn tại phải đúng schema và dòng 
+cuối phải hoàn chỉnh.
+6. Xuất và kiểm tra tệp. Với Testing, công cụ append trong cùng phiên bỏ qua các lượt đã  
+xuất tới cùng đường dẫn theo cơ chế quản lý của nó.
+Ngoại lệ và giới hạn lưu trữ
+CSV manual snapshot và CSV Testing có thêm trường khác nhau; không dùng chung  
+chỉ vì cả hai cùng đuôi .csv. Hệ thống từ chối header không khớp trước khi sửa tệp. Khi  
+tệp đang mở hoặc không ghi được, cần xử lý lỗi và giữ các kết quả trong phiên để xuất lại, 
+không coi một nút bấm không báo thành công là đã lưu bền vững. [6, 15]
+Results giữ các lượt qua reset trong cùng phiên ứng dụng nhưng không thay thế việc  
+xuất trước khi đóng. Một ảnh chụp bảng rút gọn cũng không chứa hết tham số và chỉ số.  
+Khi chia sẻ kết luận, nên gắn CSV với .traffic, model contract và manifest phiên bản runner.
+Tiêu chí kiểm chứng
+Kiểm tra ký tự đặc biệt, Unicode và dấu nháy trong label/notes; kiểm tra tệp khác  
+header và dòng cuối thiếu newline bị từ chối; mở lại CSV để so số cột với số giá trị. Đối  
+chiếu công thức completed_trips_per_hour = completed × 3600 / simulated_seconds khi  
+thời lượng dương. Các phép thử này xác nhận xuất số liệu, không chứng minh chất lượng  
+chính sách. [15]
+2.17. UC16 — Đóng gói và chia sẻ cấu hình
+Bảng 2.19. UC16 — Đóng gói và chia sẻ cấu hình
+Thuộc tính Đặc tả
+Tác nhân chính Người thiết kế, huấn luyện hoặc đánh giá
+Mục tiêu Chuyển một thiết lập hoàn chỉnh sang lần chạy/máy khác
+Tiền điều kiện Đã kết thúc hoặc hủy thao tác biên tập chưa áp dụng
+Đầu vào Tên .traffic, tùy chọn Include policy weights và cấu hình hiện tại
+Hậu điều kiện Gói hợp lệ được lưu; máy nhận mở lại một lượt mới paused
+Luồng thành công
+1. Mở Configuration, chọn tên .traffic và kiểm tra các thiết lập hiện tại sẽ được lưu.
+2. Quyết định có Include policy weights hay không. Nếu bật, giữ cả companions phù hợp; 
+nếu tắt, đường dẫn model chỉ là tham chiếu cần tồn tại trên máy nhận.
+3. Hệ thống thu bản đồ, mạng, tín hiệu, camera, hồ sơ xe, nhu cầu, tùy chọn training/testing, 
+RL và view theo cấu trúc hỗ trợ.
+4. Kiểm tra dữ liệu, ghi tệp tạm và thay thế đích theo cơ chế lưu an toàn. Lỗi không được  
+làm mất bản hợp lệ trước đó.
+=== PAGE 39 ===
+39
+5. Trên máy nhận, chọn interpreter/output tương ứng môi trường; mở gói và kiểm tra bản  
+đồ, nhóm, calibration và policy đã chuẩn bị.
+6. Start lượt mới từ seed được lưu. Lưu kết quả và checkpoint học riêng nếu nhiệm vụ còn 
+yêu cầu những tài sản đó.
+Ranh giới của gói
+.traffic không cài Python, các package suy luận hoặc một compiler. Nó cũng không  
+mang optimizer/replay và không khôi phục đội xe đang chạy. Nếu muốn tiếp tục học, cần  
+training_state.pt và hợp đồng phù hợp; nếu muốn chạy lại phép thử, cần seed và quy tắc  
+thí nghiệm. [7]
+Một thiết lập đang dùng controller tạm thời phải được lưu theo lịch gốc thiết kế ở những 
+phần tương ứng, thay vì lấy một màu đèn bị giữ giữa lượt làm lịch mới. Các override  
+camera/timer lưu trong cấu hình có thể có ưu tiên khi khôi phục; cần đọc giá trị thực sau  
+mở, đặc biệt khi gói có model mang calibration riêng.
+Kiểm chứng
+Mở gói từ một thư mục khác, thử tên Unicode, đối chiếu round-trip và một bản bị hỏng. 
+Kiểm tra mô hình được mở từ bản sao trích xuất riêng khi được nhúng, không phụ thuộc  
+việc tệp gốc còn ở đường dẫn cũ. Các mục dữ liệu của bundle là nội dung, không được  
+dùng như đường dẫn trích xuất tùy ý. [7, 16]
+2.18. Biểu đồ hoạt động của các quy trình trọng tâm
+Hình 2.2. Thiết kế, kiểm tra kết nối và lưu một kịch bản
+=== PAGE 40 ===
+40
+Trong luồng thiết kế, kiểm tra hình học và kiểm tra ngữ nghĩa là hai cổng khác nhau.  
+Sửa hình học không tự bổ sung lối ra; chọn lối ra không tự làm một đường quay trở nên đủ 
+chỗ. Nhánh quay lại trình sửa biểu thị công việc phải giải quyết trước khi Play hoặc thu  
+thập. Một cấu hình chỉ nên trở thành mẫu đối chứng sau khi các cổng liên quan đã  
+đạt. [9, 13]
+Hình 2.3. Ghi, chốt và bắt đầu episode tiếp theo
+Ranh giới hoàn tất không chỉ là đóng cửa sổ. Recorder cần ghi boundary và đóng  
+stream, Dataset công bố chỉ mục, sau đó môi trường mới reset những đồng hồ vật lý. Các  
+tệp phiên vẫn được giữ khi công bố gộp thất bại. Nhánh lỗi đi tới xử lý tệp, không quay lại 
+phát một hành động mô phỏng đã có thể được thực thi. [5, 14]
+=== PAGE 41 ===
+41
+Hình 2.4. Huấn luyện và lựa chọn mô hình trên Native
+Validation được đặt ngoài cập nhật replay và khám phá. CQL và DDQN có thể tạo  
+nhiều checkpoint tốt ở những thời điểm khác nhau; kết quả cuối dùng mô hình được chọn  
+theo cùng bộ trường hợp validation. Final test chỉ đọc chất lượng sau lựa chọn. Mở rộng  
+ngân sách học không cho phép âm thầm thay các seed đánh giá giữa chừng. [4]
+=== PAGE 42 ===
+42
+Hình 2.5. Kế hoạch thử theo cặp và lưu kết quả
+2.19. Biểu đồ tuần tự và các ranh giới trao đổi
+Hình 2.6. RESET, STEP và phản hồi giữa Python với runner Native
+=== PAGE 43 ===
+43
+Một phản hồi STEP nối với trạng thái đã có trước đó. Python kiểm tra duration và  
+contract trước khi xây return. Runner trả một lỗi JSON thì caller xử lý nguyên nhân; lỗi  
+không có nghĩa là có thể đoán trạng thái rồi tiếp tục. Các dòng stderr được giữ riêng với  
+giao  thức  stdout,  giúp  một  thông  báo  chẩn  đoán  không  bị  hiểu  nhầm  thành 
+observation. [11, 17]
+Hình 2.7. Suy luận policy và thực thi qua bộ điều khiển tín hiệu
+Một vòng policy gồm gửi observation, nhận phản hồi đúng ngữ cảnh và controller chấp 
+nhận/yêu cầu theo trạng thái. Những chuyển động phương tiện và timer vật lý vẫn thuộc  
+Native. Khi tới select_green sau Tr, quan sát được làm mới; quyết định này không được  
+nhầm với yêu cầu bắt đầu clearance trước đó. [10, 12]
+Các sơ đồ tuần tự là biểu diễn rút gọn của trách nhiệm giữa thành phần, không thay cho 
+đặc tả wire format mọi nhánh tương thích. Phụ lục B giữ tên lệnh và trường phản hồi của  
+runner; phần model contract giữ giao thức suy luận riêng để không gộp hai loại tiến trình  
+thành một dịch vụ duy nhất.
+=== PAGE 44 ===
+44
+Hình 2.8. Nhập nhiều phiên như một giao dịch của replay
+Sơ đồ nhập minh họa quyền sở hữu trạng thái: bộ nhập làm việc với vùng chứa tạm,  
+còn replay đang dùng chỉ đổi sau khi mọi kiểm tra đạt. Những hàng bắt buộc không được  
+thêm làm nhãn tự nguyện vẫn phải được xác minh thời gian và reward trace. Việc bỏ qua  
+học một hàng không tạo quyền bỏ qua tính đúng của chi phí vật lý đã xảy ra trong hàng  
+đó. [4, 11]
+Hình 2.9. Lưu và mở gói cấu hình
+=== PAGE 45 ===
+45
+CHƯƠNG 3. THIẾT KẾ, HIỆN THỰC HÓA VÀ ĐÁNH GIÁ HỆ THỐNG
+3.1. Kiến trúc tổng thể và ranh giới trách nhiệm
+Hình 3.1. Các khối thực thi và đường dữ liệu chính của Native
+Kiến trúc có hai đường thực thi sử dụng chung mô phỏng. Desktop cung cấp thao tác  
+thiết kế, quan sát và thử nghiệm. traffic_training cung cấp chế độ không giao diện cho bộ  
+thu thập và môi trường Python. Giữa hai đường, các thành phần Simulation, tracker,  
+controller và recorder bảo toàn những định nghĩa trọng tâm thay vì viết lại vật lý ở  
+notebook. [1, 3]
+PolicyRuntime là client C++ của worker suy luận. Nó quản lý tiến trình và yêu cầu  
+đang chờ, còn worker đọc contract, chuẩn bị observation theo mô hình và tính đầu ra. Hành 
+động trở lại controller C++, nơi có các ràng buộc pha. Vì vậy mô hình không phải chủ sở  
+hữu duy nhất của an toàn tín hiệu; giá trị Q cao không cho phép bỏ qua Tg/vàng/Tr.
+Bảng 3.1. Kiến trúc tổng thể và ranh giới trách nhiệm
+Khối Trạng thái sở hữu Đầu vào và đầu ra chính
+Simulation Xe, làn, đồng hồ vật lý, counters Cấu hình + pha → chuyển động và 
+telemetry
+SignalWaitTracker Clock camera/nhóm và chi phí 
+tích lũy
+Trạng thái xe/đèn → TrainingSnapshot
+HoldSignalController Stage, nhóm hiện tại/đích, mốc 
+timer
+Yêu cầu + thời gian → pha và mask
+TrainingRecorder Stream và vết chi phí theo quyết 
+định
+Snapshot → CSV, JSONL, metadata
+TrainingDataset Khóa và công bố phiên Recording hoàn tất → chỉ mục gộp
+=== PAGE 46 ===
+46
+Khối Trạng thái sở hữu Đầu vào và đầu ra chính
+Trainer Online/target, replay, optimizer 
+và RNG
+Chuyển tiếp → cập nhật, đánh giá, 
+checkpoint
+PolicyRuntime/worker Kết nối và model đã nạp Observation → điểm số/hành động 
+đúng ngữ cảnh
+Phân chia trạng thái giải thích cách xử lý lỗi. Lỗi ghi CSV không được sửa bằng cách  
+tiến lại mô phỏng; lỗi xuất model không làm quyền sở hữu optimizer chuyển sang runtime; 
+lưu .traffic không biến bundle thành checkpoint. Mỗi loại sản phẩm giữ một phạm vi riêng 
+và cần được bàn giao đúng với công việc muốn tiếp tục.
+3.2. Mô hình miền và các nhóm lớp
+Hình 3.2. Mô hình miền giao thông, quan sát và học
+NodeGraph mô tả thiết kế: RoadNode biểu diễn vị trí và vai trò, RoadConnection biểu 
+diễn đường có hình dạng, chiều và số làn, LaneTurnRule/LaneExit xác định kết nối ngữ  
+nghĩa. compileRoads tạo các DirectedLane dùng trong mô phỏng. Entity biểu diễn một  
+phương tiện có hồ sơ, tuyến, tiến độ và trạng thái chuyển động. [13]
+TrafficLight giữ tín hiệu vật lý và các liên kết cần thiết; SignalRegion xác định vùng  
+tiếp cận/camera và group. TrainingSnapshot tập hợp quan sát nhóm/camera, mask và chi  
+phí tại một thời điểm. Transition không phải một object Entity được tuần tự hóa: nó chỉ giữ 
+dữ liệu cần để mô tả một bước quyết định và các chẩn đoán tương ứng. Session/episode  
+cung cấp ngữ cảnh chung để diễn giải chuỗi đó. [5, 12]
+=== PAGE 47 ===
+47
+Hình 3.3. Các lớp cốt lõi của thu thập dữ liệu và controller
+Mô hình lớp rút gọn trong sơ đồ dùng tên lớp và phương thức công khai có trong  
+header. Các mũi tên biểu diễn sử dụng theo luồng; chúng không khẳng định mọi đối tượng 
+có  quan  hệ  kế  thừa  hoặc  mọi  container  có  cùng  thời  gian  sống.  Controller  nhận 
+lights/regions khi bắt đầu, tracker cập nhật snapshot và recorder ghi dữ liệu dưới sự điều  
+phối của view hoặc runner.
+Ba loại định danh cần đi cùng nhau là node/road/lane trong hình học, signal_id của tín 
+hiệu vật lý và chỉ số group của điều khiển. Định danh xe cục bộ episode lại phục vụ thống 
+kê chuyến. Không nên dùng một chỉ số hiển thị thay cho khóa bền vững hoặc nối lịch sử  
+hai episode bằng một vehicle id tình cờ giống nhau.
+=== PAGE 48 ===
+48
+3.3. Biên dịch mạng đường và kiểm tra hình học
+Hình 3.4. Từ thiết kế đường đến hành lang chuyển động được phép
+Đường tác giả có thể là một chiều, hai chiều hoặc nhánh tương thích centerline. Khi  
+biên dịch, mỗi chiều tạo các làn có points, width/speedLimit, hướng và chỉ số làn. Các  
+pointWidths cho phép chiều rộng biến thiên, changeSections giới hạn khả năng đi vào/ra  
+theo đoạn, còn successors và explicit turns mô tả nơi được đi tiếp. [13]
+Tập đích cần được giữ riêng với endpoints của hình học. Một endpoint có thể chỉ là vị 
+trí chuyển sang vùng giao hoặc làn tiếp theo. NodeGraph dùng explicitDestinations để nêu 
+chủ ý điểm kết thúc. Khi một làn không có lối tiếp và không phải đích, thiếu khai báo là  
+một lỗi thiết kế; không suy ra tự động rằng xe được tính là hoàn thành ở đó.
+Bảng 3.2. Biên dịch mạng đường và kiểm tra hình học
+Cổng kiểm tra Câu hỏi cần trả lời Ví dụ lỗi
+Cấu trúc Node, road, lane và chỉ số có tồn 
+tại không?
+Đích tham chiếu làn bị xóa
+Hướng và ngữ nghĩa Từ làn nguồn có quyền vào đúng 
+chiều đích không?
+Chọn nhầm reverse direction
+Tới được đích Có tuyến cho chuyến đi được yêu 
+cầu không?
+Đích bị cô lập bởi quy tắc rẽ
+Mặt nạ đường Hành lang/quỹ đạo có nằm trong 
+vùng được phép không?
+Làn nở ra cắt vạch chia
+=== PAGE 49 ===
+49
+Cổng kiểm tra Câu hỏi cần trả lời Ví dụ lỗi
+Thân xe và quỹ đạo Loại xe có vừa và quay được 
+không?
+Bus không đủ bán kính qua đoạn nối
+Những cổng này giải quyết các loại lỗi khác nhau. Chọn một ưu tiên cao không chữa  
+thiếu khoảng ra; tăng tốc độ đường không tạo khả thi hình học. Khi tối ưu hoặc sửa editor, 
+cần kiểm tra cả mạng được biên dịch và hành vi chứ không chỉ các nét vẽ trên bản đồ.
+3.4. Bước thời gian Native và quan sát đồng bộ
+Simulation::tick nhận khoảng giây dương trong phạm vi API và chia thành ceil(seconds 
+/ 0,01) bước. Mỗi bước advance nhận seconds/steps nên không vượt 10 ms. Lớp runner có 
+thể gọi các quantum ngoài tới 0,1 giây; Step thủ công còn có cách chia để giao diện có thể 
+ngắt. Các lớp thời gian này không thay thế nhau. [8, 12]
+Hình 3.5. Các lớp thời gian và xử lý trong một lượt Native
+Trước khi chấp nhận chuyển động, các quyết định bám xe sử dụng driving snapshot  
+được chuẩn bị chung. Điều đó hạn chế việc một xe nhìn vị trí đã di chuyển của xe trước  
+trong khi xe khác nhìn trạng thái cũ. Kiểm tra commit cuối vẫn theo thứ tự bảo vệ hình  
+học; snapshot đồng bộ không có nghĩa mọi phép cập nhật ghi vào trạng thái hoàn toàn đồng 
+thời. [8]
+Các đồng hồ pha/queue và thống kê cần được cập nhật với thời gian mô phỏng đã thực 
+sự trôi. Ở ranh giới suy luận, không có quantum mới được chấp nhận khi action chưa sẵn  
+sàng. Đo milliseconds của worker là phép đo thời gian máy; nó không nên xuất hiện trong 
+duration_s của chuyển tiếp vật lý. [10]
+Một ví dụ minh họa là một yêu cầu tick 0,1 giây: nó tạo mười bước khoảng 0,01 giây,  
+không phải một phép kiểm tra thân xe duy nhất ở đầu/cuối 0,1. Với yêu cầu không chia  
+hết, bước thực tế có thể nhỏ hơn 0,01. Khi đánh giá tốc độ, số quantum ngoài và số bước  
+vật lý cũng cần được phân biệt để không báo một đơn vị công việc mơ hồ.
+=== PAGE 50 ===
+50
+3.5. Bám xe, đổi làn và an toàn thân xe
+Mã bám xe hiện hành tính vận tốc thỏa bất đẳng thức dừng rời rạc. Gọi B(v,b,h) là  
+quãng đường phanh theo Euler bán ẩn, khoảng h là bước vật lý, tau là thời gian bám và gap 
+đã trừ minGap của xe sau. Ý tưởng kiểm tra trong mã là: [8, 18]
+v × tau + B(v, b, h) ≤ gap + B(v_leader, max(b, b_leader), h)
+Hàm safeFollowingSpeed tìm vận tốc an toàn bằng đảo điều kiện này; giới hạn mong  
+muốn, tiếp cận đèn và các kiểm tra khác tiếp tục tham gia quyết định chuyển động. minGap 
+là khoảng hở dọc trong bài toán bám, không phải bán kính loại trừ thân xe theo mọi hướng. 
+Khoảng hở ngang và footprint có cơ chế kiểm tra riêng.
+Một phương án chuyển động cuối có thể chỉ được chấp nhận một phần khi phần còn  
+lại không vừa. Thiết kế đó khác với việc hủy cả bước rồi đặt tốc độ về 0, vốn có thể làm  
+dòng xe giật cục. Tuy vậy, khoảng hở bị nén, phanh khẩn cấp, giới hạn bước cuối và chồng 
+lấn thân xe vẫn được đếm riêng. Không gộp chúng thành một chỉ số “collision” duy  
+nhất. [8]
+Đổi làn xét mục tiêu tuyến, khả năng tăng tốc, hợp tác và quay về vị trí phù hợp theo  
+các cơ chế Native. Làn ngược hướng không trở thành làn vượt tự do. Quỹ đạo chuyển cần 
+nằm trong hành lang, có khoảng hở dự đoán, không xung đột với các sweep đang hoạt động 
+và còn đủ đoạn làn đích. Những nhánh tương thích/phục hồi trong kho không cho phép mô 
+tả toàn bộ hệ thống như một bản sao chính xác của một engine khác.
+Đối với giao lộ, admission cần chỗ vào, chỗ ra và tính tương thích của chuyển động.  
+Xe đang ra khỏi vùng điều khiển không nên bị một phép kiểm tra sweep phía sau bắt dừng 
+lại trước đèn mà nó đã vượt theo đúng hướng. Kiểm tra tín hiệu vì vậy cần cả hình học thân 
+xe và phía tiếp cận. Các fixture về signal compliance, lane change và junction phục vụ  
+những trường hợp riêng đó. [8, 9]
+=== PAGE 51 ===
+51
+3.6. Tín hiệu, nhóm và máy trạng thái an toàn
+Hình 3.6. Máy trạng thái đổi nhóm của controller hiện hành
+Bảng 3.3. Tín hiệu, nhóm và máy trạng thái an toàn
+Stage trong mã Ý nghĩa Đặc điểm cần giữ
+0 Green held Minimum green áp dụng; có thể nhận 
+yêu cầu hợp lệ
+1 Yellow sau yêu cầu chuyển Hết vàng mới vào all-red
+2 All-red clearance Tr tính từ thời điểm thực sự vào stage
+3 Startup yellow guard Hòa giải đèn đang có trước khi bắt đầu 
+điều khiển
+4 Tg countdown Nhóm hiện tại vẫn xanh
+5 Chờ chọn xanh sau clearance Free order/unforced; observation mới, 
+Hold bị cấm
+begin không tùy ý bật một nhóm xanh từ trạng thái tín hiệu đang có. Nó lưu lịch gốc,  
+chuẩn bị các nhóm và bắt đầu guard cần thiết. Khi update thấy thời gian đi ngược hoặc  
+geometry/định danh thay đổi trong lúc control hoạt động, đây là lỗi ngữ cảnh; tiếp tục với  
+binding cũ sẽ không còn diễn giải đúng request. [12]
+Trong ví dụ cấu hình notebook mới, xanh tối thiểu 5 s, Tg 5 s, vàng 3 s và Tr 8 s. Nếu 
+một yêu cầu được chấp nhận sau min-green, phần giải phóng danh định là 16 s trước khi  
+chọn/giải phóng nhóm kế tiếp. Con số này không phải thời gian mọi macro action trong dữ 
+liệu bắt buộc phải có, vì còn điểm lấy mẫu, startup, forced và ranh giới quyết định. Chuyển 
+tiếp phải dùng duration thực ghi, không thay bằng một hằng 16.
+Maximum-red đặt giới hạn khởi động phục vụ theo quy tắc an toàn. Một nhóm đến hạn 
+có thể còn đợi clearance trước khi xanh; do đó không diễn giải ngưỡng 120 s thành một  
+cam kết “không xe nào chờ hơn 120 s”. Khi tắt maximum-red, minimum green và các timer 
+=== PAGE 52 ===
+52
+vẫn hoạt động. Việc policy phải dùng ít hay nhiều forced relief là một câu hỏi đánh giá  
+riêng.
+3.7. Mặt nạ hành động, free/fixed và late selection
+Trong trạng thái xanh bình thường, một yêu cầu tự nguyện tới nhóm g cần nhóm đỏ,  
+có ít nhất một camera báo hàng chờ, nhóm xanh đã đủ minimum service và không có timer 
+đang khóa. Fixed order thêm điều kiện g là nhóm được gán tiếp theo theo vòng số. Hold là 
+phần tử cuối của vector G + 1 hành động. [4, 5, 12]
+Ở select_green, tất cả nhóm vẫn đỏ nhưng clearance đã xong. Nhóm đích tạm thời có  
+tr_remaining_s đúng 0 để đánh dấu ranh giới; countdown không hoạt động là -1. Tr đang  
+chạy còn dương, kể cả kẹp nhỏ ở gần hết trong cách biểu diễn late contract. Việc đổi -1  
+thành 0 hàng loạt có thể làm mạng nhận nhầm một stage, dù số chiều vẫn đúng.
+Bảng 3.4. Mặt nạ hành động, free/fixed và late selection
+Trạng thái minh họa Nhóm được yêu 
+cầu
+Hold Giải thích
+Chưa đủ min-green Không Có Chờ đủ phục vụ tối 
+thiểu
+Tg/vàng/Tr đang chạy Không có lựa chọn 
+hủy chuỗi
+Có Hành động bắt buộc, 
+không đảo timer
+Xanh trưởng thành, nhóm 
+đỏ có queue
+Các nhóm đỏ đủ 
+điều kiện
+Có Free order cho chọn 
+trong tập đó
+Fixed order Chỉ nhóm tiếp theo 
+nếu hợp lệ
+Có Không nhảy qua nhóm 
+khác theo điểm Q
+select_green, còn queue Các nhóm đỏ có 
+queue theo contract
+Không Phải hoàn tất chọn 
+xanh
+select_green, hết queue Một fallback xác 
+định
+Không Không cho all-red vô 
+hạn
+Mã C++, NumPy, Torch, worker và các bộ kiểm tra dữ liệu đều có vai trò ở ranh giới  
+mask. Thay một nơi mà không cập nhật nơi khác có thể khiến một model export được  
+nhưng không chạy cùng Native. Luồng mới dừng khi quan sát thực cho mask không khớp, 
+thay vì tự nới tập hành động để tiếp tục. [3, 4]
+=== PAGE 53 ===
+53
+3.8. Quan sát camera, đồng hồ và vector đặc trưng
+Hình 3.7. Thứ tự các khối đầu vào của camera model
+Vector traffic_queue_cameras_v4 bắt đầu bằng C queue_code theo signal_id tăng dần, 
+tiếp theo C queue_age_s cùng thứ tự, cuối cùng mỗi nhóm năm giá trị: phase, phase_age_s, 
+tr_remaining_s, tg_remaining_s và time_since_green_s. Nhóm không hoạt động có phase  
+-1; đỏ/vàng/xanh tương ứng 0/1/2. [4, 5]
+Bảng 3.5. Quan sát camera, đồng hồ và vector đặc trưng
+Trường Mốc bắt đầu/đặt 
+lại
+Điều không được suy nhầm
+queue_age_s Camera vừa đổi 
+lớp, kể cả về 
+None
+Không chỉ là tuổi một hàng chờ có xe
+phase_age_s Nhóm vào pha 
+thực hiện tại
+Không luôn bằng tuổi đỏ
+tg_remaining_s Chỉ hoạt động 
+trên xanh đang 
+đếm ngược
+Không là thời gian tới xanh của nhóm đỏ
+tr_remaining_s Countdown/
+marker theo 
+nhóm đích
+-1, 0 và dương có ngữ nghĩa khác nhau
+time_since_green_s Lần nhóm bắt 
+đầu xanh gần 
+nhất
+Vẫn tăng khi nhóm đang xanh; không phải 
+red age
+last_green_at_s Timestamp chẩn 
+đoán vào xanh
+Không phải một input thời gian tuyệt đối bổ 
+sung
+=== PAGE 54 ===
+54
+Hình 3.8. Ví dụ tuổi lớp độc lập giữa hai camera
+Ví dụ trong hình là dữ liệu minh họa để giải thích clock, không phải log của một lần  
+thử thực. Khi camera A đổi short→moderate, tuổi A trở về 0 dù cả hai lớp đều không rỗng. 
+B giữ lớp riêng nên đồng hồ B không bị reset vì A đổi. Một lần đổi pha đèn cũng không tự 
+reset queue age nếu lớp camera giữ nguyên. [4, 12]
+Với ví dụ Map/4_Lanes có signal IDs 1–8, membership 0,1,0,1,2,3,2,3, các offset 0–7 
+là lớp, 8–15 là tuổi camera, 16–20 thuộc group 0, 21–25 group 1, 26–30 group 2 và 31–35 
+group 3. Tám camera không tạo tám hành động nhóm độc lập; đầu ra vẫn là bốn group  
+scores và Hold.
+3.9. Reward vật lý và chiết khấu theo thời gian
+Reward V3 dùng âm của tổng trễ nhìn thấy, phần khẩn cấp maximum wait bình phương 
+và chi phí chuyển tùy cấu hình. Các xe bị nhìn trùng trong camera cùng nhóm được khử  
+trùng khi tích lũy camera delay. Phần maximum wait lấy current since-light wait của xe  
+đang có mặt, có thể gồm các xe ngoài ROI của một camera cụ thể. [5, 12]
+cost = ΔD_visible + ΔP_max + switch_penalty × Δswitches
+reward_raw = −cost
+P_max ≈ ∫ (W_max(t) / s_wait)² dt
+Ở Native hiện tại, adaptiveWaitScaleSeconds = 6. Với hai mức chờ W0 và W1 ở  
+đầu/cuối khoảng dt, mã cộng dt × (W0² + W0×W1 + W1²) / (3×6²). Công thức tích phân  
+đoạn nội suy làm chi phí tăng theo thời gian đã mô phỏng; nó không hoàn lại phần quá khứ 
+khi xe vượt vạch hoặc rời tập hiện tại. Phạt mean wait có thành phần bằng 0 trong V3, và  
+switch penalty mặc định ở luồng mới bằng 0.
+Ví dụ minh họa một giây có 3 xe dừng nhìn thấy tạo 3 stopped-vehicle seconds. Nếu  
+maximum wait không đổi ở 12 s và s_wait = 6 s, phần khẩn cấp danh định là 4 trong một  
+giây. Tổng cost của ví dụ đơn giản là 7 khi không có switch cost. Đây là phép tính để giải  
+thích trọng số, không phải cách mô phỏng một chuyển tiếp có W(t) thực sự luôn cố định.
+Vết reward ghi các đoạn [offset_s, duration_s, positive_cost]. Với gamma theo giây và 
+chi phí coi là rate trung bình trong mỗi đoạn, đóng góp được tính bằng tích phân của gamma 
+mũ thời gian. Khi gamma = 1 hoặc đoạn có thời lượng 0, tỷ số tích phân có giới hạn bằng  
+=== PAGE 55 ===
+55
+1. Hàm discounted_cost kiểm tra các giá trị hữu hạn, không âm, không hở/chồng thời gian 
+và tổng cost khớp raw reward. [11]
+R_segment = −gamma^offset × cost × expm1(log(gamma) × dt) / (log(gamma) × dt)
+Luồng mới dùng gamma_per_second = 0,997 và divisor reward_scale = 100 theo mặc 
+định. Divisor là điều kiện hóa số học, khác với s_wait quyết định độ nặng tương đối của  
+maximum wait. Mã xuất hiện hành lấy reward profile từ metadata đã kiểm tra, không chép 
+cứng một hệ số khác vào Python. Dữ liệu lịch sử dùng 10 s cần giữ đúng hồ sơ đó; cùng  
+tên V3 không cho phép trộn hai tỷ lệ. [4, 11]
+3.10. Mạng camera/nhóm và tính đối xứng
+Hình 3.9. Mã hóa camera, attention nhóm và đầu dueling có mask
+Camera encoder nhận one-hot bốn lớp và tuổi lớp đã biến đổi log, dùng các lớp chia sẻ 
+tham số cho mọi camera. Camera trong mỗi group được tổng hợp theo kiểu Deep Sets.  
+Group token bổ sung mã pha, tuổi pha, giá trị timer và cờ timer hoạt động, lịch sử xanh, số 
+camera và tỷ lệ camera không rỗng. Việc giữ cờ timer hoạt động bảo vệ phân biệt dấu sau 
+biến đổi số. [11]
+Attention dùng biểu diễn các nhóm để tạo context cạnh tranh. Các đầu state value,  
+group advantage và Hold advantage hình thành giá trị Q; phần lợi thế được lấy tâm trên  
+hành động hợp lệ rồi mask đầu ra. Nhóm inactive được loại khỏi các phần tổng hợp tương 
+ứng. Mặc định width của group representation là 128, trong khi camera encoder dùng biểu 
+diễn 32 chiều theo mã hiện hành.
+=== PAGE 56 ===
+56
+Bảng 3.6. Mạng camera/nhóm và tính đối xứng
+Khối Dữ liệu quan tâm Ý nghĩa thiết kế
+Camera encoder Class và class age Tránh một mạng riêng cho từng 
+camera
+Pool theo membership Tập camera của từng nhóm Bảo toàn ánh xạ thay vì giả định 
+camera liền nhau
+Group encoder Camera summary và controller 
+state
+Phối hợp queue với khả năng hành 
+động
+Attention Context các nhóm đang hoạt 
+động
+Phản ánh cạnh tranh giữa các hướng
+Dueling/mask State value và ưu thế lựa chọn Chỉ cho chọn các hành động hợp lệ
+Không có learned embedding tùy ý gắn group ID vào một ý nghĩa cố định. Với free  
+order, hoán vị nhất quán nhóm/camera và bindings làm group scores hoán vị tương ứng,  
+còn Hold giữ nguyên; đây là tính chất đã được kiểm tra số học. Nó không tạo ra tính tương 
+đương hình học giữa mọi giao lộ. Chuyển từ một góc rẽ hẹp sang một giao lộ rộng vẫn thay 
+đổi môi trường mà cùng lớp queue không mô tả hết. [4]
+3.11. Decision returns, replay và cập nhật DDQN
+Phiên bản v2 giữ hậu quả thật của can thiệp maximum-red dưới hành động gốc đã được 
+yêu cầu. Các đoạn chỉ có hành động bắt buộc được gộp về quyết định có thể điều khiển  
+trước đó, cùng toàn bộ chi phí và thời lượng. Startup không có quyết định tự nguyện được 
+đo nhưng không bịa một nhãn Hold học cho phần đó. [4, 11]
+=== PAGE 57 ===
+57
+Hình 3.10. Gộp thời gian và tích lũy return qua các quyết định
+DecisionReturns tiếp tục tích lũy các chuyển tiếp quan sát được tới chân trời mặc định 
+60 s, tối đa 64 quyết định hoặc ranh giới episode. Nó giữ trọn khoảng cuối thay vì cắt  
+một chuỗi an toàn ở giữa. Các cửa sổ có thể chồng nhau; vì vậy replay_audit đếm return  
+chứa can thiệp không phải số lần physical switch. Khi episode hết, những đuôi ngắn còn  
+lại được flush.
+Replay có sáu tầng sparse/busy × hold/switch/select. Sparse theo camera classes được  
+xác định từ số camera không rỗng và mức lớp, không dùng số xe privileged. Các tầng hiện 
+có nhận tỷ trọng ngang nhau; bên trong mỗi tầng dùng priorities và importance correction. 
+Điều này bảo vệ các ví dụ phục vụ ít gặp khỏi bị hàng loạt trạng thái đông xe nuốt hầu hết 
+cập nhật. [11]
+a_next = argmax Q_online(s_next, a), với a thuộc mask_next
+target = R_discounted / reward_scale
+       + gamma^duration × (1 − terminated) × Q_target(s_next, a_next)
+Cập nhật dùng Huber loss, gradient clipping và soft target update. True terminated tắt  
+phần tiếp diễn; truncated vì time limit vẫn bootstrap. Không có return qua reset. Một return 
+nhiều bước mô tả hậu quả thật của chính sách hành vi sau quyết định gốc, không phải dự  
+báo phản thực “nếu đã chuyển thay vì Hold”. CQL là warm start nhỏ, còn live DDQN  
+không giữ phạt CQL. [4]
+Mỗi episode thứ năm có thể chạy greedy trên seed học mới; xen kẽ dùng cap nhỏ nhất 
+để quan sát lặp Hold trong giao thông thưa. Đây vẫn là dữ liệu training, khác với seed  
+=== PAGE 58 ===
+58
+validation/test bị dành riêng. Một tỷ lệ Hold thấp tự nó không là mục tiêu thành công: đổi  
+quá thường xuyên cũng tạo nhiều clearance cost.
+3.12. Pipeline học, nhập dữ liệu và checkpoint
+Preflight kiểm tra tài sản, contract và đường dẫn runner. scripts/native_runner.py đọc  
+CMakeCache để phân biệt build đơn cấu hình với Visual Studio/Ninja Multi-Config. Build 
+nhiều cấu hình dùng build/Release/traffic_training.exe; sự tồn tại của một executable cũ ở 
+root  không  cho  phép  chọn  nó  thay  thế.  Binary  thật  được  in  và  đưa  vào  
+fingerprint. [4, 11, 17]
+Demonstrations mặc định dùng 12 episode, heuristic queue/green-age kết hợp 20%  
+khám phá hợp lệ. Reset rút seed mới, cap và speed factor; xác suất 0,25 tập trung vào cap  
+1–5 trong giới hạn. Những giá trị mặc định tạo độ phủ ban đầu, không phải số đo lưu lượng 
+Việt Nam hoặc bảo đảm đủ dữ liệu cho mọi giao lộ.
+Hình 3.11. Các tài sản khác nhau của học, khôi phục và triển khai
+Import  dữ  liệu  là  một  giao  dịch  ở  mức  trạng  thái  bộ  học.  Bản  sao  container 
+replay/priorities/strata và used seeds chỉ được cam kết khi toàn lô đạt. Thời gian, action  
+type, decision kinds, mask và mọi reward trace đều được kiểm tra. Một số bước không tạo 
+nhãn học vẫn ảnh hưởng chi phí của những bước khác, nên chúng không được bỏ khỏi xác 
+minh. [11]
+Checkpoint v2 chứa state online/target, optimizer, replay, priorities, RNG học/traffic,  
+counters, history, seed đã dùng và best model. Đổi đường dẫn hoặc thiết bị trong phạm vi  
+hỗ trợ khác với đổi calibration hay timer. Trạng thái vật lý đang dở không được tái hiện  
+khi resume; rollout mới reset môi trường, tránh lặp một action không chắc đã diễn ra.
+Một checkpoint v1 từng lọc mất hậu quả forced không thể được coi là v2 chỉ bằng thay 
+trường VERSION. Có thể dùng lại raw recording hiện hành theo manifest khi hợp đồng  
+phù hợp và dựng lại return, nhưng đó là một quá trình học mới. Các notebook cũ vẫn có  
+nhánh riêng và phải đồng bộ các helper nhúng khi bảo trì chúng. [3, 4]
+3.13. Tổ chức dataset, metadata và kiểu lưu trữ
+Phiên ghi giữ metadata và các tệp chẩn đoán riêng, còn transitions.jsonl ở gốc là chỉ  
+mục gộp. session_id liên kết dòng gộp với calibration và môi trường của phiên. Khóa ghi  
+=== PAGE 59 ===
+59
+của TrainingDataset giảm nguy cơ nhiều recorder đồng thời làm hỏng cùng thư mục; công 
+bố nguyên tử bảo vệ chỉ mục đã hoàn tất trước đó. [5, 14]
+dataset/
+  transitions.jsonl
+  .training-dataset.lock
+  run-...-seed-.../
+    metadata.json
+    transitions.jsonl
+    groups.csv
+    lights.csv
+    camera_queue_changes.csv
+    camera_groups.csv
+    wait_episodes.csv
+    spawn_rates.csv
+    spawn_attempts.csv
+    environment.json
+    vehicle_profiles.csv
+    map.png
+    network.nodes
+    network.nodes.signals
+Không phải mọi đường thu thập đều có cùng tập CSV mở rộng hoặc cùng trường chẩn 
+đoán. Phụ lục B phân biệt dữ liệu cốt lõi của contract với tài sản bổ sung. Khi viết importer, 
+cần đọc mã ghi của đúng điểm vào và giữ snapshot kịch bản, không đoán một thiếu  
+metadata bằng giá trị mặc định từ UI khác.
+Bảng 3.7. Tổ chức dataset, metadata và kiểu lưu trữ
+Thế hệ schema Observation chính Điểm khác biệt
+2/3 traffic_v2 và biến thể nhóm Luồng lịch sử 14 feature/nhóm
+4 Practical liên tục đời trước Luồng dữ liệu/đầu ra tương thích riêng
+5 traffic_queue_class_v1 Lớp queue và controller theo nhóm
+6 traffic_queue_cameras_v1 C + 4G, từng camera riêng
+7 traffic_queue_cameras_v2 2C + 4G, thêm tuổi lớp
+8 Camera v3 hoặc group v2 Thêm lịch sử xanh; controller 
+committed
+9 Camera v4 hoặc group v3 Chọn xanh muộn; có thể cùng width 
+với schema 8
+Tên hàm loader lịch sử có thể chứa schema5 nhưng hỗ trợ nhiều classifier schema. Tên 
+hàm không thay thế ma trận hợp đồng. Luồng fresh v2 chỉ nhận bộ contract hiện hành đã  
+nêu; luồng tương thích của ứng dụng có thể nhận trọng số cũ theo ý nghĩa ban đầu. Cần  
+giữ khác biệt này khi hướng dẫn người dùng chọn notebook hoặc model family. [3, 5]
+=== PAGE 60 ===
+60
+3.14. Lưu cấu hình và suy luận triển khai
+.traffic là bundle nhị phân có magic/phiên bản, bảng entry và checksum, không phải  
+một ZIP tùy ý có thể trích xuất theo đường dẫn người dùng cung cấp. Tên entry được giới 
+hạn và bộ đọc kiểm tra kích thước trước khi đọc. Cơ chế lưu viết tệp tạm rồi thay thế; bộ  
+nạp chuẩn bị/kiểm tra trước khi áp dụng thiết lập mới. [7, 16]
+Hình 3.12. Nội dung và ranh giới của gói cấu hình
+Include policy weights có thể mang trọng số và companions phù hợp; nó không mang  
+interpreter hay package. Cấu hình đã lưu giữ camera/timer overrides của lượt thiết kế theo 
+quy tắc khôi phục. Việc mở lại model từ tài sản nhúng không được làm cho người dùng  
+hiểu rằng calibration luôn bị ép theo model; giá trị thực sau nạp cần được kiểm tra theo lựa 
+chọn/override.
+Worker suy luận giữ model nạp trong một tiến trình lâu dài. PolicyRuntime có pending 
+future để không chặn các phần giao diện không cần chờ; ranh giới tiến thời gian vẫn phải  
+đợi action. Chỉ số connected PID, completed inferences và round-trip ms giúp phân biệt  
+một kết nối tồn tại với một request đang hoạt động. [10]
+Export theo model mới kiểm tra membership thật, tạo probe ở nhiều stage và so  
+TorchScript/ONNX với Python. Metadata mang hồ sơ reward thực. Một bộ trọng số đứng 
+riêng vẫn cần contract; một bundle cấu hình đứng riêng vẫn cần môi trường phần mềm.  
+Phân biệt này làm quy trình chia sẻ có thể kiểm tra được thay vì chỉ chuyển một tệp .pt qua 
+máy khác.
+=== PAGE 61 ===
+61
+3.15. Thiết kế đánh giá và đọc kết quả
+Hình 3.13. Phân tách seed học, validation và final test
+Trainer dùng các trường hợp validation mặc định (10001, cap 1), (10002, cap 20),  
+(730824140, cap 70), mỗi lượt 600 s. Final test giữ riêng (20001, cap 1), (20002, cap 70),  
+(20003, cap 130). Các seed này không được dùng trong demonstration/import/replay. Thay 
+bộ validation giữa chừng làm thay tiêu chí lựa chọn và bị kiểm tra như thay hợp đồng. [4]
+Mỗi case validation lấy tỷ lệ (policy_cost_per_s + 0,01)/(cyclic_cost_per_s + 0,01).  
+Trung bình các tỷ lệ đồng trọng số chọn model; trường hợp thưa không bị chi phí lớn của  
+case đông xe lấn át hoàn toàn. Đường cyclic reference bằng 1. Phần cộng 0,01 giữ ổn định 
+khi cost gần 0; cost vật lý gốc và các số đo chờ vẫn được báo riêng.
+Ví dụ minh họa, ba tỷ lệ là 0,8; 1,1; 0,9 thì score trung bình khoảng 0,933. Điều đó  
+không có nghĩa mọi case đều cải thiện: case thứ hai kém baseline. Bảng theo seed và max  
+wait cần được giữ để đọc điểm yếu đó. Nếu baseline cost bằng 0 trong cách tính cải thiện  
+cuối, tỷ lệ cải thiện không nên được bịa thành một phần trăm hữu hạn. [11]
+Bảng 3.8. Thiết kế đánh giá và đọc kết quả
+Đối chứng Cách chọn phục vụ Khi dùng
+Fixed-time UI Lịch thiết kế và xoay nhóm cố 
+định
+Testing fixed time/RL theo cùng kịch 
+bản UI
+Cyclic trainer Nhóm tiếp theo đủ điều kiện sau 
+thời gian phục vụ
+Chuẩn đối chiếu của validation/final 
+test mới
+Actuated heuristic Ưu tiên dựa queue và green age Baseline hoặc demonstrations theo cấu 
+hình
+Các đường cong training thay đổi epsilon, seed, cap và nhu cầu không có cùng phân bố 
+với greedy validation. Loss giảm chỉ cho thấy bài toán hồi quy theo dữ liệu đang cập nhật; 
+nó không đảm bảo giảm chờ vật lý. Khi phân tích fairness cần thêm số nhóm có queue  
+nhưng chưa từng phục vụ, forced relief và chờ cực đại. [4]
+3.16. Phân tích bằng chứng hiệu năng đã lưu
+PERFORMANCE.md ghi phép đo Native Windows Release với GCC 16.1.0 ngày  
+02/12/2026. Mỗi dòng là median thời gian thực qua các seed 7, 42, 123 của workload được 
+=== PAGE 62 ===
+62
+mô tả trong nguồn. Chín cặp trước/sau có state_digest từng bước khớp. Những số liệu này 
+được trích dẫn như bằng chứng lịch sử, không phải benchmark vừa chạy trong nhiệm vụ  
+báo cáo. [8]
+Bảng 3.9. Phân tích bằng chứng hiệu năng đã lưu
+Workload Bước vật lý Trước Sau Tăng tốc
+Hàng thẳng 500 1,115 s 0,626 s 1,78 lần
+Đường lấy mẫu dày 500 11,644 s 3,303 s 3,53 lần
+Giao lộ tắc thử 
+nghiệm
+3.000 16,489 s 11,560 s 1,43 lần
+Digest ghi trạng thái từng bước, gồm pose, tốc độ, stopped time, tiến độ và counters.  
+Chỉ so final fleet size không đủ phát hiện đường đi hoặc thời điểm phanh đã thay đổi giữa 
+lượt. Digest cũng chỉ có ý nghĩa trong điều kiện compiler, cấu hình, workload, seed và số  
+bước tương ứng. Nó không phải một cam kết cùng bit cho mọi máy hoặc mọi build.
+Nguồn car-following-validation/results.md lưu sáu cặp synthetic free/guided theo seed 
+7, 42, 123. Tổng completed của các cặp được báo 229→320, weighted mean stopped time 
+27,16→7,54 s; các lượt ghi không có physical collision hoặc deletion trong phạm vi này.  
+Hai controller nhận cùng 360 offered requests nhưng admitted khác nhau. Không được coi 
+bảng đó là so sánh với một engine SUMO đang chạy hoặc là kết quả RL. [18]
+Kết quả tổng cũng không biểu thị mọi chỉ tiêu đều tốt hơn. Nguồn nêu early throughput 
+có thể thấp hơn ở một số guided case, maximum individual wait có thể nhỉnh hơn ở một số 
+free case. Khi viết kết luận, cần giữ các hạn chế đó thay vì chỉ nêu một phần trăm tăng tổng 
+số đến đích.
+3.17. Kiểm tra Native và ma trận kiểm chứng
+Tám kiểm tra C++ Native đã được chạy trong nhiệm vụ mở rộng, cấu hình Release,  
+tuần tự và không khởi chạy SUMO. CTest báo 8/8 đạt, 0 thất bại; tổng thời gian thực ghi  
+là 0,66 s. Đây là kiểm tra hành vi trong các fixture, không là phép đo chất lượng policy học 
+dài. Nhật ký được giữ cùng bộ tạo báo cáo. [12]
+Bảng 3.10. Kiểm tra Native và ma trận kiểm chứng
+Tên CTest Phạm vi trọng tâm Kết quả đợt 
+này
+tg_training Tg, vàng, Tr và cam kết chuỗi pha Đạt
+max_red_training Can thiệp maximum-red và tùy chọn tắt Đạt
+group_order Free/fixed và yêu cầu nhóm tiếp theo Đạt
+camera_observations Thứ tự, layout và biểu diễn camera Đạt
+camera_timing Đổi lớp, None và đồng hồ độc lập Đạt
+late_selection Marker, mask và chọn xanh sau Tr Đạt
+=== PAGE 63 ===
+63
+Tên CTest Phạm vi trọng tâm Kết quả đợt 
+này
+configuration_bundle Round-trip, tệp hợp lệ và lỗi toàn vẹn Đạt
+training_data Feature, reward và dữ liệu ghi trong fixture Đạt
+Các  bộ  Python  như  native_training_20261210,  live_validation  và  
+late_decision_training có trong CMake để kiểm tra hợp đồng học/export. Chúng không  
+được tính vào tám kiểm tra vừa chạy. Khi sửa implementation training/import/export,  
+AGENTS yêu cầu bộ nhãn native-training, đúng interpreter và xác nhận bài kiểm tra trainer 
+đã được đăng ký; việc -N liệt kê không đồng nghĩa đã thực thi. [2, 4]
+Bảng 3.11. Kiểm tra Native và ma trận kiểm chứng
+Rủi ro cần kiểm chứng Cách thiết kế ca Dấu hiệu sai
+Mất dấu timer So inactive -1, completed 0 và Tr 
+dương
+Mask nhận sai select_green
+Camera age sai short→moderate→None, camera 
+khác giữ nguyên
+Clock không reset hoặc reset đồng loạt
+Nhập lô dở Phiên đầu đúng, phiên cuối sai Replay/used seeds bị đổi sau từ chối
+Export gán sai nhóm Hoán vị metadata nhưng giữ 
+membership
+Số chiều đúng mà binding sai vẫn qua
+Runner cũ Có root exe cũ nhưng thiếu 
+Release output
+Tự chọn root để tiếp tục
+Reward khác scale Cùng V3, scale 6 và 10 Replay được trộn dù mục tiêu khác
+Timeout STEP Phản hồi không tới sau khi có thể 
+đã tiến
+Caller gửi lại và nhân đôi bước
+Ma trận đầy đủ hơn tại Phụ lục E nối các rủi ro với tệp kiểm tra và yêu cầu. Một test  
+qua chỉ xác nhận các assertion của fixture tương ứng. Các điều kiện geometry tùy ý, stress 
+dài, mọi mô hình cũ và thiết bị thực vẫn cần chương trình kiểm định riêng.
+3.18. Hạn chế hiện tại và hướng hoàn thiện kỹ thuật
+Quan sát camera theo lớp làm giảm độ chi tiết. Hai hàng chờ khác chiều dài trong cùng 
+lớp có thể giống input, và một xe đang tới chưa dừng có thể chưa làm queue_code khác 0. 
+Camera range/cutoffs phải được hiệu chuẩn theo kịch bản; độ rộng/tầm nhìn không thể  
+khôi phục chỉ từ tensor trọng số. [3, 4]
+Maximum-red có thể cứu nhóm ít được phục vụ nhưng cũng che một policy thiên Hold. 
+Ngưỡng quá nhỏ so với số nhóm và tổng timer có thể khiến can thiệp chiếm phần lớn mẫu. 
+Bật/tắt guard là thay đổi thí nghiệm có ý nghĩa; không tắt chỉ để đồ thị forced trông tốt hơn 
+mà vẫn dùng cùng kết luận.
+Cleanup và các cơ chế completion đặc biệt có thể làm mạng trông thông thoáng. Cần  
+giữ số lần loại bỏ, completed_on_green, manually_completed và destination_completed  
+=== PAGE 64 ===
+64
+riêng. Một chính sách được đánh giá trên setup cleanup khác setup huấn luyện không tự  
+nhiên có cùng contract môi trường. Thông lượng tăng mà không đọc các bộ đếm này có  
+thể là một diễn giải sai.
+Công việc tiếp theo nên tập trung vào độ phủ Native, giữ hợp đồng C++–Python–
+notebook và kiểm tra các ranh giới hiếm gặp. Một chương trình đánh giá tốt cần seed giữ  
+riêng, kịch bản bất đối xứng và đọc các thất bại thay vì chỉ tối ưu một score tổng. Tích hợp 
+camera thật hoặc tủ đèn là hướng nghiên cứu khác, đòi hỏi đồng bộ thời gian, hiệu chuẩn  
+và an toàn hiện trường ngoài phạm vi kho hiện tại.
+=== PAGE 65 ===
+65
+KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN
+1. Các kết quả đã đạt được
+Traffic Lab đã hiện thực hóa một chuỗi công việc liên tục từ thiết kế mạng đường đến  
+chạy Native, điều khiển nhóm tín hiệu, thu thập dữ liệu, học chính sách, xuất/nạp mô hình 
+và so sánh kết quả. Điểm quan trọng của thiết kế là bộ điều khiển cứng giữ các ràng buộc  
+pha, trong khi mạng chỉ chọn hành động trong ngữ cảnh được phép. Những bước Tg, vàng 
+và Tr vừa là ràng buộc an toàn vừa là thời gian vật lý thực được tính chi phí. [1, 3]
+Schema 9 làm rõ tuổi lớp camera, lịch sử xanh và ranh giới chọn nhóm sau clearance.  
+Trainer v2 dùng return theo thời gian, giữ hậu quả can thiệp dưới hành động gốc và phân  
+tầng replay để bảo vệ độ phủ những tình huống ít gặp. Các guard hiện hành kiểm tra giao  
+dịch nhập, thời gian, action type, membership, reward profile và runner, giúp một mô hình 
+có đúng số chiều còn phải có đúng ý nghĩa. [4, 11]
+Việc lưu .traffic, metadata phiên, dữ liệu thô, CSV và checkpoint đầy đủ giúp người  
+khác lần lại một thí nghiệm. Bản báo cáo mở rộng mô tả 16 ca sử dụng, kiến trúc và dữ  
+liệu, các quy tắc xử lý, tiêu chí kiểm chứng cùng quy trình cài đặt/vận hành. Tám kiểm tra 
+C++ Native vừa chạy đạt, trong phạm vi fixture được nêu ở mục 3.17.
+2. Những điểm còn hạn chế
+Mô phỏng chưa phải hệ thống điều khiển giao thông hiện trường. Lớp camera được  
+tổng hợp từ trạng thái xe, chưa từ video thật; các groups do người thiết kế khai báo, chưa  
+là kết luận tự động về mọi xung đột vật lý. Các phép kiểm tra hữu hạn không chứng minh  
+không có tắc nghẽn hoặc va chạm trong mọi geometry và nhu cầu. [3, 8]
+Chưa có một lượt huấn luyện đầy đủ mới để báo một phần trăm cải thiện RL trong  
+nhiệm vụ lập tài liệu này. Số liệu hiệu năng và bám xe lưu trong kho có phạm vi riêng,  
+không được dùng thay kết quả validation của model mới. Những mô hình cũ vẫn cần giữ  
+contract cũ; thay nhãn schema hoặc đọc một tệp .pt bằng Auto không tự cải thiện hành vi  
+đã học.
+3. Định hướng phát triển được đề xuất
+Ưu tiên tiếp tục là hoàn thiện độ phủ kiểm tra Native ở ranh giới contract và các trường 
+hợp giao thông bất đối xứng. Cần duy trì equivalence của mask giữa C++, NumPy, Torch  
+và worker; giữ reward scales thực qua loader/export; kiểm tra clock camera và không rò  
+seed đánh giá vào replay. Khi tối ưu engine, giữ cả timer và quỹ đạo trong phép đối chiếu  
+đã kiểm soát. [2, 3]
+Về nghiên cứu chính sách, nên theo dõi đồng thời cost, max wait, throughput, forced  
+relief, nhóm chưa phục vụ và removals. Các thí nghiệm thay camera, order hoặc cleanup  
+cần có bộ dữ liệu/mô hình và đối chứng phù hợp. Một bản chạy kém baseline là dữ liệu  
+cần phân tích, không phải một dòng nên bỏ để làm đẹp báo cáo.
+Tích hợp camera và thiết bị thực cần một dự án kiểm định riêng. Báo cáo này chỉ kết  
+luận trong phạm vi mô phỏng.
+=== PAGE 66 ===
+66
+TÀI LIỆU THAM KHẢO
+Các nguồn [1]–[18] là tài liệu và mã nội bộ trong Traffic_Simulation, khảo sát ngày 
+19/12/2026. Đường dẫn tính từ root; manifest của bản mở rộng lưu hash các nguồn đọc 
+để phân biệt với những chỉnh sửa đến sau. Ưu tiên mã hiện hành khi tài liệu lịch sử nêu 
+mặc định hoặc tên executable khác.
+[1] README.md. Tổng quan Traffic Lab, build Windows, chức năng và điều hướng 
+giao diện hiện tại.
+[2] AGENTS.md. Định hướng Native và các guardrails về training/import/export, camera 
+clock, reward profile và runner.
+[3] docs/AI_SYSTEM_HANDOFF.md. Kiến trúc, dữ liệu, controller, tương thích và các 
+giới hạn khảo sát.
+[4] docs/NATIVE_TRAINING_12102026.md. Notebook mới, native-20261210-v2, 
+demonstrations, returns, replay, validation, checkpoint và các bảo vệ hợp đồng.
+[5] docs/TRAINING_DATA.md; include/traffic/TrainingData.hpp; src/TrainingData.cpp. 
+Camera, đồng hồ, reward, schema và bộ ghi.
+[6] docs/SIMULATION_TESTING.md; include/traffic/SimulationTesting.hpp; 
+src/SimulationTesting.cpp. Nhu cầu theo cặp, kế hoạch lượt và điều kiện dừng.
+[7] docs/SIMULATION_CONFIGURATION.md; src/ConfigurationView.cpp. 
+Lưu/mở .traffic, nội dung nhúng và quy tắc khôi phục.
+[8] docs/CAR_FOLLOWING.md; docs/PERFORMANCE.md; src/Simulation.cpp. Mô 
+hình chuyển động, giới hạn kiểm định và hiệu năng Native lịch sử.
+[9] docs/LANE_CONNECTIONS.md; docs/NATIVE_LANES.md. Định danh làn, kết 
+nối ngữ nghĩa, editor và tín hiệu theo hướng; phiên bản định dạng đối chiếu mã.
+[10] docs/POLICY_INFERENCE_TIMING.md; include/traffic/PolicyRuntime.hpp; 
+src/PolicyRuntime.cpp. Worker, ngữ cảnh quyết định và thời gian chờ suy luận.
+[11] scripts/native_training_20261210.py; scripts/camera_observations.py; 
+scripts/classification_notebook.py; scripts/export_notebook_weights.py. Mạng, return, 
+replay, import, reward contract và export.
+[12] CmakeLists.txt; tests/TgTrainingTests.cpp; MaxRedTrainingTests.cpp; 
+GroupOrderTests.cpp; CameraObservationTests.cpp; CameraTimingTests.cpp; 
+LateSelectionTests.cpp; TrainingDataTests.cpp; ConfigurationBundleTests.cpp; 
+NativeTraining20261210Tests.py. Tổ chức và nội dung kiểm tra.
+[13] include/traffic/NodeGraph.hpp; include/traffic/Simulation.hpp; src/NodeGraph.cpp; 
+LaneConnections.cpp; RoadBuilder.cpp; TrafficFlow.cpp; Lanes.cpp. Mạng đường, làn, 
+tín hiệu và định dạng.
+[14] include/traffic/TrainingDataset.hpp; TrainingEpisodes.hpp; src/TrainingDataset.cpp; 
+TrainingEpisodes.cpp. Khóa ghi, công bố dữ liệu và reset episode.
+=== PAGE 67 ===
+67
+[15] include/traffic/SimulationResults.hpp; src/SimulationResults.cpp; 
+src/TestingView.cpp. Snapshot, định nghĩa chỉ số và xuất CSV.
+[16] include/traffic/ConfigurationBundle.hpp; src/ConfigurationBundle.cpp. Cấu trúc 
+bundle, giới hạn, đọc/ghi và tài sản trích xuất.
+[17] scripts/native_runner.py; scripts/traffic_rl_env.py; src/TrainingRunner.cpp. Chọn 
+binary, lệnh tương tác và môi trường Native.
+[18] src/CarFollowing.cpp; docs/car-following-validation/results.md và các log liên quan. 
+Bất đẳng thức dừng, snapshot và bằng chứng so sánh Native đã lưu.
+Nguồn hình thức trình bày: Bao_cao_KMA.docx và Bao_cao_KMA.pdf do người dùng 
+cung cấp. Bìa KMA được giữ theo yêu cầu, tên đề tài đã đổi sang mô phỏng giao thông. 
+Những chức năng, dữ liệu siêu thị và công nghệ Java của tài liệu mẫu không được dùng 
+như bằng chứng về Traffic Lab.
+=== PAGE 68 ===
+68
+PHỤ LỤC A. TỔ CHỨC MÃ NGUỒN VÀ CÁC GIAO DIỆN NỘI BỘ
+A.1. Bản đồ mô-đun theo trách nhiệm
+Bảng A.1. Bản đồ mô-đun theo trách nhiệm
+Thư mục hoặc tệp Trách nhiệm Khi cần đọc
+include/traffic/Simulation.hpp; 
+src/Simulation.cpp
+Trạng thái xe, cấu hình, bước 
+Native và counters
+Hành vi vật lý hoặc thống kê 
+không phù hợp
+src/CarFollowing.cpp; 
+Geometry.cpp; Motion.cpp
+Bám xe, footprint, quỹ đạo và 
+chấp nhận chuyển động
+Khoảng hở, phanh hoặc va 
+chạm
+include/traffic/NodeGraph.hpp; 
+src/NodeGraph.cpp
+Thiết kế node/road, kết nối và 
+tuần tự hóa
+Mạng không có lối ra hoặc 
+đọc/ghi .nodes
+src/RoadBuilder.cpp; 
+LaneConnections.cpp; Lanes.cpp
+Biên dịch làn, successors, đổi 
+làn và kết nối
+Sai hướng, sai làn đích hoặc 
+tuyến
+src/DirectionalSignals.cpp; 
+NormalSignalTr.cpp
+Tín hiệu theo tiếp cận và lịch 
+nhóm bình thường
+Stop line hoặc lịch cố định
+src/TrafficMonitoring.cpp; 
+JunctionGreenCompletion.cpp
+Clock dừng, telemetry và quy 
+tắc completion
+Phân biệt chờ và hoàn thành
+src/TrainingData.cpp Tracker, 
+HoldSignalController, 
+observation và reward
+Mask, timer, camera age và 
+CSV/JSONL
+src/TrainingDataset.cpp; 
+TrainingEpisodes.cpp
+Khóa, append, công bố phiên 
+và reset
+Mất/nhân đôi recording hoặc 
+seed sequence
+src/TrainingRunner.cpp Chương trình môi trường 
+Native
+Giao thức RESET/STEP/QUIT 
+hoặc tham số CLI
+scripts/
+native_training_20261210.py
+Trainer v2, replay, return, 
+validation, checkpoint và 
+export
+Hành vi học hoặc hợp đồng 
+hiện hành
+scripts/native_runner.py; 
+traffic_rl_env.py
+Chọn executable và wrapper 
+môi trường
+Nhầm root/Release hoặc cài 
+đặt Python
+scripts/camera_observations.py Layout, feature names và mặt 
+nạ NumPy
+Camera/group binding hoặc 
+parity
+scripts/rl_policy_worker.py; 
+src/PolicyRuntime.cpp
+Suy luận tiến trình và client 
+C++
+Nạp trọng số hoặc phản hồi 
+chậm/cũ
+src/UiMain.cpp; 
+SimulationView.cpp
+Desktop, bản đồ và điều phối Điều hướng hoặc ranh giới tiến 
+thời gian
+src/TrainingView.cpp; 
+SignalLearningView.cpp
+Panel thu thập và chính sách Calibration, nhóm và lựa chọn 
+model
+src/SimulationTesting.cpp; 
+TestingView.cpp
+Kế hoạch thử và nhu cầu theo 
+cặp
+Không cùng offered demand 
+hoặc stop rule
+src/SimulationResults.cpp Snapshot và định dạng kết quả Sai mẫu số, schema CSV hoặc 
+trường thiếu
+=== PAGE 69 ===
+69
+Thư mục hoặc tệp Trách nhiệm Khi cần đọc
+src/ConfigurationBundle.cpp; 
+ConfigurationView.cpp
+Bundle và thiết lập ứng dụng Round-trip, corruption hoặc tài 
+sản nhúng
+tests/; docs/ Fixture, hồi quy, hướng dẫn 
+và bằng chứng lưu
+Phạm vi đã được kiểm tra
+Các tệp còn mang tên SUMO không làm toàn bộ đường thực thi trở thành SUMO. Ví  
+dụ executable sumo_ui_smoke có mode Native. Khi chọn một phép kiểm tra, cần xem  
+mode và các tham số thực sự được chạy. Luồng Native không được thêm fallback legacy  
+chỉ vì còn tệp nguồn tương thích trong thư mục. [2, 3]
+A.2. Giao diện C++ trọng tâm
+Bảng A.2. Giao diện C++ trọng tâm
+Giao diện Vai trò Ràng buộc sử dụng
+Simulation::tick(seconds) Tiến Native theo khoảng 
+dương
+Không quá phạm vi API; nội 
+bộ chia bước ≤ 0,01 s
+NodeGraph::lanes(); 
+compileRoads(graph)
+Tạo làn thực thi từ đồ thị 
+tác giả
+Không đồng nhất với chỉ đọc 
+pixels
+NodeGraph::missingLaneExits() Liệt kê khai báo tiếp tục 
+còn thiếu
+Sửa nguyên nhân trước 
+Play/ghi
+NodeGraph::setLaneTurnRule(...) Gán tập đích của một làn 
+theo hướng
+Chỉ số và địa chỉ đích phải tồn 
+tại
+HoldSignalController::begin(...) Bắt đầu kiểm soát có 
+guard
+Lights/regions ổn định trong 
+lúc chạy
+HoldSignalController::request(group) Yêu cầu nhóm hoặc hold ở 
+API
+API C++ dùng -1 cho hold, 
+khác mã dữ liệu G
+HoldSignalController::update(lights, 
+now)
+Cập nhật stage theo thời 
+gian
+Clock hữu hạn, không đi 
+ngược
+HoldSignalController::annotate(snapsh
+ot, ...)
+Đưa timer/mask vào 
+snapshot
+Dùng cùng contract quan sát
+SignalWaitTracker::update(...) Cập nhật queue, clock và 
+cost
+Cùng hệ đơn vị/thời gian của 
+Native
+TrainingRecorder::transition(...) Ghi quyết định và hậu quả Action hợp lệ, mask và 
+reward trace khớp
+TrainingDataset::begin/finish/cancel Điều phối phiên dữ liệu begin xác định append/new; 
+finish công bố
+PolicyRuntime::load/requestPractical/
+poll
+Nạp và suy luận không 
+chặn UI
+Phân biệt loaded, busy và 
+reply kind
+save/loadConfigurationBundle Ghi/đọc các entry nhị 
+phân
+Version, kích thước, tên và 
+toàn vẹn
+=== PAGE 70 ===
+70
+Giao diện Vai trò Ràng buộc sử dụng
+capture/appendSimulationResult Tạo và xuất snapshot Cột/giá trị khớp, header CSV 
+tương thích
+Một chi tiết dễ sai là mã Hold. Ở API request nội bộ, -1 là giữ. Trong transition practical 
+và output mạng joint, Hold được mã hóa là chỉ số G, phần tử cuối của G + 1 lựa chọn.  
+Caller Python hiện hành từ chối negative và boolean trước khi gửi STEP, tránh việc cú  
+pháp index âm của Python vô tình trỏ vào phần tử cuối. [11, 12]
+A.3. Quy trình bảo trì một thay đổi xuyên hệ thống
+1. Xác định hành vi và điểm vào bị ảnh hưởng: desktop, runner, trainer mới hay nhánh  
+notebook tương thích.
+2. Đọc contract hiện tại và các test liên quan trước khi thay một trường; ghi rõ ý nghĩa, đơn 
+vị, thứ tự và giá trị inactive.
+3. Sửa nơi tạo trạng thái/metadata, nơi ghi transition và nơi đọc tương ứng; không chỉ đổi  
+một label trên UI.
+4. Kiểm tra mask C++, NumPy/Torch, worker và bộ xác minh dữ liệu vẫn tương đương ở  
+xanh, locked, fixed, selection và all-empty.
+5. Nếu helper được nhúng trong notebook cũ, cập nhật phiên bản nhúng mà không làm mất 
+thiết lập hoặc output người dùng.
+6. Chạy bộ Native liên quan; với training/import/export thực hiện suite native-training theo 
+AGENTS và kiểm tra nó được đăng ký.
+7. Khi thay hiệu năng, so hành vi dưới cùng workload trước khi diễn giải thời gian chạy;  
+lưu bằng chứng cùng điều kiện đo.
+8. Cập nhật tài liệu và compatibility matrix; ghi rõ dữ liệu/trọng số cũ nào vẫn hợp lệ hoặc 
+cần thu lại/học mới.
+Không dùng script sinh notebook như một phép kiểm tra chỉ đọc. Một generator có thể 
+thay các ô cấu hình và output. Trong luồng mới notebook nhập module trainer; những  
+notebook classifier cũ còn nhúng helper và cần cách bảo trì khác. Xem file sinh thực tế  
+trước khi chạy lệnh ghi. [3, 4]
+=== PAGE 71 ===
+71
+PHỤ LỤC B. TỪ ĐIỂN DỮ LIỆU, CONTRACT VÀ CẤU HÌNH
+B.1. Quy ước đọc từ điển
+Phụ lục phân biệt ba loại: kiểu dữ liệu nội bộ C++, tệp/contract bền vững và cấu hình  
+một điểm vào. Tên trường giống nhau ở hai loại không bảo đảm có cùng mặc định. Giá trị 
+trong bảng cấu hình notebook mới lấy từ dataclass hiện hành tại lúc lập báo cáo; giá trị  
+trong bảng C++ mô tả ý nghĩa kiểu, không ép thành mặc định của ứng dụng. [4, 11–17]
+Phần lớn chỉ số nhóm/làn trong dữ liệu bắt đầu từ 0. signal_id là định danh dương ổn  
+định và có thứ tự trong camera_layout. Thời gian mô phỏng thường là số thực; các sentinel 
+như -1 phải được giữ đúng trường có quy định. Không áp dụng quy tắc “mọi số âm đều  
+lỗi” cho timer inactive, cũng không cho một clock vật lý âm chỉ vì có sentinel ở trường  
+khác.
+B.2. Dữ liệu hình học và phương tiện nội bộ
+Bảng B.1. Dữ liệu hình học và phương tiện nội bộ
+Kiểu và trường Ý nghĩa Ghi chú sử dụng
+RoadNode.position Vị trí node theo đơn vị thế 
+giới
+Khác tọa độ pixel khi scale 
+không bằng 1
+RoadNode.spawn, rate Quyền sinh xe và tốc độ tác 
+giả
+rate không phải số inserted thực
+RoadNode.destination Node kết thúc chuyến có chủ 
+đích
+Endpoint trung gian không tự 
+thành destination
+RoadNode.signal, roadStation Vai trò điều khiển/tín hiệu 
+trên đường
+Cần đọc cùng road/signal 
+binding
+RoadNode.openRadius, 
+internalRadius
+Quy mô dạng vùng giao Không thay thế toàn bộ kiểm tra 
+quỹ đạo
+RoadNode.turn, braking, 
+turnRadius
+Điều khiển giảm tốc rẽ ở vị 
+trí được đánh dấu
+Không làm mọi đường qua node 
+đều rẽ
+RoadNode.excludeOwnDestinatio
+n, allowUTurn
+Các lựa chọn tuyến/đích và 
+quay đầu
+Giữ cùng kịch bản khi so sánh
+RoadConnection.from, to Hai đầu của đường tác giả Chỉ số phải tồn tại trong graph
+RoadConnection.roadType Loại đường/nhánh centerline 
+tương thích
+Điều khiển cách biên dịch làn
+RoadConnection.laneCount, 
+reverseLaneCount
+Số làn theo hai chiều Không có nghĩa một tổng chung 
+cho mọi hướng
+RoadConnection.width, 
+forwardWidths, reverseWidths
+Bề rộng cơ sở và các làn Mét; cần phù hợp thân xe và 
+mask
+RoadConnection.shape, 
+shapeWidths
+Điểm hình dạng và chiều 
+rộng theo điểm
+Cho phép nở/hẹp dần
+RoadConnection.speed, 
+smoothing
+Giới hạn tốc độ và hình học 
+nối
+m/s cho tốc độ
+=== PAGE 72 ===
+72
+Kiểu và trường Ý nghĩa Ghi chú sử dụng
+RoadConnection.lateralOffset, 
+endWidth
+Bố trí ngang và thay đổi cuối 
+đường
+Đọc theo editor/serialization 
+hiện hành
+LaneTurnRule.direction, lane Địa chỉ làn nguồn Hướng và chỉ số không được 
+lược bỏ
+LaneExit.node, road, direction, 
+lanes
+Tập địa chỉ đích road = -1 giữ nhánh địa chỉ 
+tương thích cũ
+LaneExit.priorities Ưu tiên tương ứng đích được 
+chọn
+Số nhỏ hơn ưu tiên cao hơn
+RoadLaneSection.begin, end Đoạn theo mét từ from-node 
+của đường tác giả
+Khác quy chiếu DirectedLane 
+sau biên dịch
+RoadLaneSection.direction, lane Phạm vi áp dụng đoạn -1 có ý nghĩa mọi chiều/làn 
+trong kiểu này
+RoadLaneSection.allowEnter, 
+allowExit
+Cho phép đổi làn theo đoạn Không làm bỏ qua khoảng hở 
+vật lý
+RoadNode và RoadConnection là dữ liệu thiết kế. DirectedLane được biên dịch lại khi 
+chỉnh hình học, nên địa chỉ tạm của làn thực thi không phải một khóa kịch bản có thể tùy  
+ý giữ qua mọi lần sửa. Tệp .nodes lưu ngữ nghĩa tác giả và phiên bản để đọc lại đúng. [13]
+Bảng B.2. Dữ liệu hình học và phương tiện nội bộ
+Kiểu và trường Ý nghĩa Đơn vị hoặc ràng buộc
+DirectedLane.points, pointWidths Hành lang theo điểm Mét; phải kiểm tra cùng mặt nạ 
+đường
+DirectedLane.speedLimit, 
+spawnRate
+Giới hạn tốc độ và thuộc tính 
+sinh
+m/s, xe/s
+DirectedLane.successors, 
+explicitTurns
+Các làn tiếp theo và chế độ rẽ Không phải tập đích chuyến đi
+DirectedLane.roadGroup, 
+travelDirection, roadLane
+Liên kết về đường tác giả Giữ để hiểu đúng làn theo chiều
+DirectedLane.sourceNode, 
+destinationNode
+Liên kết đầu cuối ngữ nghĩa Không mặc định cả hai đều trip 
+destination
+DirectedLane.allowTripEnd, 
+destination
+Quyền hoàn thành chuyến Phân biệt với handoff
+VehicleProfile.weight Trọng số tỷ lệ loại xe Chuẩn hóa theo cấu hình sinh
+VehicleProfile.length, width Phân bố kích thước thân Gaussian, mét
+VehicleProfile.motion.speedMean
+, speedStdDev
+Phân bố vận tốc mong muốn m/s; còn chịu giới hạn đường
+VehicleProfile.motion.acceleratio
+nMean/stdDev
+Phân bố gia tốc m/s²
+=== PAGE 73 ===
+73
+Kiểu và trường Ý nghĩa Đơn vị hoặc ràng buộc
+VehicleProfile.minGap Khoảng hở khi dừng dùng 
+bám xe
+Mét, không phải bán kính thân
+VehicleProfile.tau Thời gian bám mong muốn Giây
+VehicleProfile.deceleration, 
+emergencyDeceleration
+Khả năng giảm tốc m/s²
+VehicleProfile.lateralMinGap Khoảng hở kế hoạch ngang Mét; khác gap dọc
+Entity.spawnLane, spawnNode Nguồn chuyến không đổi Không đồng nhất làn hiện tại
+Entity.networkRoute, 
+networkStage
+Tuyến và tiến độ mạng Liên quan DirectedLane của lượt
+Entity.signalStopSeconds Tích lũy dừng từ lần vượt đèn 
+trước
+Giữ khi lăn tiếp, reset theo quy 
+tắc vượt vạch
+Entity.laneChanges, 
+junctionCrossings
+Counters của chuyến Không phải số quyết định policy
+B.3. Camera, nhóm và snapshot
+Bảng B.3. Camera, nhóm và snapshot
+Kiểu hoặc trường Nội dung Điều kiện cần giữ
+QueueConfig.horizon Tầm camera Mặc định kiểu 50 m
+QueueConfig.shortLimit, 
+moderateLimit
+Ngưỡng lớp theo chiều dài Mặc định kiểu 15/35 m; thứ tự 
+tăng
+QueueConfig.stoppedSpeed Ngưỡng xe dừng của bộ 
+queue
+Giá trị kiểu 0,05 m/s; không suy 
+từ hình ảnh
+QueueFeatures.category Mã 0–3 Lớp camera, không phải vehicle 
+count
+QueueFeatures.metres, vehicles Chẩn đoán queue Không tự thêm vào input camera 
+model
+QueueFeatures.phase, phaseAge Pha và tuổi pha -1 inactive; đỏ/vàng/xanh 0/1/2
+QueueFeatures.countdown, 
+tgCountdown
+Tr/marker và Tg Sentinel có ý nghĩa theo contract
+QueueFeatures.queueAge, 
+queueChanged
+Tuổi và mốc đổi lớp Từng camera độc lập
+QueueFeatures.sinceGreen, 
+lastGreenAt
+Tuổi từ lần bắt đầu xanh và 
+mốc
+Không phải thời gian từ kết thúc 
+xanh
+QueueFeatures.visibleVehicles, 
+density, flowRate
+Chẩn đoán vùng quan sát Tách khỏi feature contract mạng 
+mới
+WaitSummary.count/minimum/
+maximum/median/mean
+Thống kê tập wait tương ứng Tập đo quyết định cách diễn giải
+=== PAGE 74 ===
+74
+Kiểu hoặc trường Nội dung Điều kiện cần giữ
+TrainingSnapshot.time Đồng hồ snapshot Giây mô phỏng, không phải 
+timestamp máy
+TrainingSnapshot.groups, lights Theo group và signal_id Dữ liệu camera có định danh ổn 
+định
+TrainingSnapshot.actionMask G + 1 cờ lựa chọn Phải có tập hợp lệ theo stage
+TrainingSnapshot.decisionReady, 
+selectingGreen
+Khả năng quyết định và 
+selection
+Không suy chỉ từ mọi đèn đang 
+đỏ
+TrainingSnapshot.observedDelay, 
+maxStopPenalty
+Tích lũy cost Chênh lệch giữa snapshot dùng 
+cho reward
+TrainingSnapshot.switches Số switch vật lý Không tăng lại chỉ vì chọn xanh 
+muộn
+TrainingSnapshot.removedOpenJ
+unctionVehicles
+Counter cleanup Phải tách khỏi 
+arrivals/completions
+WaitEpisode ghi liên kết episode, vehicle, light, group, firstStop/end, wait, bursts và  
+outcome. QueueChange ghi light, group, previous/current, time và previousDuration. Hai  
+loại sự kiện này giúp kiểm toán các clock khác nhau: một lần đổi lớp không phải một  
+chuyến xe hoàn thành, và một xe nhiều lần dừng không tạo ra một camera độc lập  
+mới. [5, 12]
+B.4. Metadata phiên và hợp đồng dữ liệu học
+Bảng B.4. Metadata phiên và hợp đồng dữ liệu học
+Trường hoặc nhóm Ý nghĩa Kiểm tra cần làm
+session_id, seed Phiên và điều kiện ngẫu 
+nhiên
+Định danh không xung đột; seed 
+đánh giá không vào học
+schema, observation_schema Cấu trúc và family quan sát Luồng mới chỉ đúng schema 
+9/camera v4
+controller_mode Cách hiểu yêu cầu chuyển và 
+selection
+late_green_v1 khác 
+committed_v1
+group_count, camera_count Kích thước logic Khớp vector và layout, không đủ 
+nếu đứng riêng
+camera_layout signal_id và group theo thứ 
+tự
+ID duy nhất/tăng; group trong 
+phạm vi
+feature_names, observation_size Tên và chiều thật 2C + 5G với camera v4
+features_per_camera/group Số khối theo hợp đồng Không gán mặc định từ schema 
+khác
+Tg_s, yellow_s, Tr_s, 
+min_green_s
+Thời gian controller Giây mô phỏng; giữ toàn 
+pipeline
+max_red_s, max_red_enabled Guard can thiệp Tắt có giá trị 0 và cờ tương ứng
+=== PAGE 75 ===
+75
+Trường hoặc nhóm Ý nghĩa Kiểm tra cần làm
+decision_interval_s Khoảng quyết định danh định Không thay duration thực của 
+macro
+group_order free hoặc fixed Chọn một hợp đồng cho một 
+lượt học
+camera_range_m, short_limit_m, 
+moderate_limit_m
+Calibration 0 < short < moderate < range
+reward_version, curve, scale, 
+weights
+Hồ sơ reward đầy đủ Tên V3 một mình không đủ
+reward_discounting Cách dùng vết chi phí continuous_rate_trace_v1 cho 
+luồng mới
+green_history_rule Mốc lịch sử xanh since_last_green_start
+switch_penalty Cost chuyển bổ sung Mặc định 0 ở notebook mới
+episode_index/base_seed và 
+randomization
+Bối cảnh reset Đọc giá trị thực và khoảng đã 
+yêu cầu
+environment engine/scale/cleanup Hợp đồng môi trường Native và quy tắc 
+completion/removal tương ứng
+Metadata không được dùng như một nhãn trang trí để đổi ý nghĩa dữ liệu. Nếu camera 
+age đã được ghi theo thời gian occupied thay vì thời gian đổi lớp, sửa observation_schema 
+không khôi phục các lần reset bị thiếu. Nếu raw reward dùng scale 6, một export ghi scale 
+10 là mô tả mục tiêu khác. Mã hiện tại đã bảo vệ việc lấy scale từ hồ sơ thực và so đầy đủ  
+khi dùng lại live/offline replay. [2, 4, 11]
+B.5. Bản ghi transition
+Bảng B.5. Bản ghi transition
+Trường Kiểu/khối Ý nghĩa và ràng buộc
+session_id, seed Định danh/số 
+nguyên
+Nối về phiên và điều kiện môi trường
+time, next_time Số thực hữu hạn Không âm, không đi ngược
+duration_s Số thực không 
+âm
+Bằng next_time − time trong tolerance 
+kiểm tra
+observation, next_observation Mảng số Cùng contract, thứ tự và kích thước
+action Số nguyên 0..G; G là Hold trong joint contract
+action_mask, next_action_mask Mảng cờ dài G + 
+1
+Action hiện tại hợp lệ; mask next ứng với 
+next state
+decision_kind, next_decision_kind green/locked/
+select_green
+Selection khớp Hold bị cấm
+reward Số thực Âm của cost thực, chưa thay bằng learning 
+target
+=== PAGE 76 ===
+76
+Trường Kiểu/khối Ý nghĩa và ràng buộc
+rewards Mảng theo group Phân chia các thành phần, tổng theo thiết kế
+reward_trace Danh sách đoạn offset, duration, positive_cost
+forced_switch Boolean Sự kiện can thiệp trong hậu quả đã ghi
+terminated, truncated, done Boolean done nhất quán với ranh giới; bootstrap 
+khác nhau
+queue_code/next_queue_code Theo group Dùng chẩn đoán/eligibility theo contract
+camera_queue_code/next_* Theo camera Giữ thứ tự camera_layout
+camera_queue_age_s/next_* Theo camera Tuổi lớp, không reset theo pha nếu lớp 
+không đổi
+camera_queue_changed_at_s/
+next_*
+Timestamp mô 
+phỏng
+Chẩn đoán mốc đổi lớp
+time_since_green_s/next_* Theo group Tăng từ lần bắt đầu xanh
+last_green_at_s/next_* Mốc theo group -1 nếu chưa có lần vào xanh theo recording
+reward_components Đối tượng số Trễ nhìn thấy, maximum-wait và switch 
+cost
+removed_open_junction_vehicles/
+next_*
+Counter Không suy thành số xe tới đích
+max_vehicles, episode_index, 
+speed_factor
+Bối cảnh thực 
+dùng
+Không phải input mạng mới
+Hàng đóng ranh giới có thời lượng 0 không có cùng vai trò với quyết định vật lý có  
+hậu quả. Loader kiểm tra trace và flags trước khi quyết định có tạo nhãn replay không.  
+Transition cuối bị truncated vì thời lượng không được tùy ý biến thành terminated để tắt  
+bootstrap. Khi lọc hoặc gộp cần bảo toàn ranh giới episode và hành động gốc.
+B.6. Tệp CSV và các sản phẩm của một phiên
+Bảng B.6. Tệp CSV và các sản phẩm của một phiên
+Tệp Nội dung Cách sử dụng
+metadata.json Contract và bối cảnh phiên Đọc trước khi diễn giải JSONL
+transitions.jsonl Chuỗi quyết định và hậu quả Chọn gộp hoặc từng phiên đúng một 
+lần
+groups.csv Mẫu queue/pha/timer/wait theo 
+nhóm
+Chẩn đoán, không là vector mạng tự 
+động
+lights.csv Chẩn đoán theo signal_id Đối chiếu camera riêng
+camera_groups.csv Mapping và cấu hình vùng quan 
+sát
+Giữ cùng metadata
+camera_queue_changes.
+csv
+Sự kiện đổi lớp Kiểm tra tuổi lớp và khoảng trước
+=== PAGE 77 ===
+77
+Tệp Nội dung Cách sử dụng
+wait_episodes.csv Đoạn chờ theo xe/tín hiệu Đọc outcome và số burst
+spawn_rates.csv Thời điểm đổi rate theo node Kiểm tra điều kiện random demand
+spawn_attempts.csv Thời gian xử lý sinh, node, rate, 
+inserted
+Tách requested và inserted
+environment.json Engine, scale, thời lượng và giới 
+hạn
+Đối chiếu Native và cleanup
+vehicle_profiles.csv Hồ sơ vận tốc/loại theo điểm ghi Đọc schema của đúng recorder/runner
+map.png, 
+network.nodes, 
+companions
+Snapshot kịch bản Tái dựng geometry và signals
+Tên tệp chẩn đoán chi tiết và các cột mở rộng cần được đọc từ đúng recorder. Hướng  
+dẫn lịch sử có thể minh họa hai nhóm nhưng một phiên hiện tại có nhiều nhóm hơn. Nếu  
+viết một công cụ thống kê, ưu tiên group_count và feature_names trong metadata thay vì  
+lặp cứng hai group hoặc tám camera. [3, 5]
+B.7. Kết quả mô phỏng và công thức chỉ số
+Bảng B.7. Kết quả mô phỏng và công thức chỉ số
+Trường CSV snapshot Ý nghĩa Lưu ý diễn giải
+schema_version Phiên bản kết quả, hiện 
+capture ghi 3
+Khác schema training 9
+saved_utc, run_id, run_label, 
+notes
+Thời điểm lưu và nhận diện saved_utc là clock máy
+engine, controller, seed Điều kiện bộ chạy Không bỏ khi gộp nhiều lượt
+map_path, network_path, 
+meters_per_pixel
+Nguồn geometry và tỷ lệ Đường dẫn không thay 
+fingerprint tài sản
+simulated_seconds Thời lượng đã thực hiện Mẫu số của throughput
+accepted_spawn_requests Yêu cầu được chấp nhận theo 
+context
+Đọc thêm trường Testing 
+offered/inserted
+active_vehicles, pending_vehicles Dân số tại snapshot Pending có ý nghĩa theo 
+backend; không suy là hidden 
+queue Native
+completed_trips Tổng hoàn thành theo thiết 
+lập
+Có thể gồm quy tắc đặc biệt
+completed_on_green Hoàn thành theo green-
+completion
+Không là destination completion
+manually_completed_trips Hoàn thành thủ công Tách khi đánh giá chính sách
+destination_completed_trips completed trừ hai loại trên Chỉ tiêu đến đích theo snapshot
+=== PAGE 78 ===
+78
+Trường CSV snapshot Ý nghĩa Lưu ý diễn giải
+removed_vehicles, 
+removed_open_junction_vehicles
+Loại bỏ theo các quy tắc Báo riêng với hoàn thành
+completed_trips_per_hour completed × 3600 / seconds 
+nếu seconds > 0
+Không suy bằng cap/giờ
+all_trips_count, 
+all_trips_that_stopped
+Tập thống kê và số từng dừng Gồm các trạng thái chuyến theo 
+API thống kê
+all_trips_total/mean/min/
+max_stopped_s
+Thống kê dừng theo chuyến Khác current since-light wait
+active_trips_mean_stopped_s Trung bình tập đang có mặt Mẫu có thể đổi theo nhập/xuất
+active_mean_speed_m_per_s Trung bình tốc độ xe đang có 0 khi tập rỗng theo mã
+active_stopped_vehicles Số xe dưới ngưỡng dừng Không đồng nhất một queue 
+class
+native_physical_collision_events Sự kiện chồng lấn vật lý Tách compressed gap
+emergency_brake_events, 
+contact_limit_events
+Can thiệp bảo vệ chuyển 
+động
+Không mặc định mọi lần đều 
+collision
+lane_changes, replans, 
+recovery_repairs
+Counters hành vi Cần đọc tùy chọn đang bật
+native_* và remove_* settings Cấu hình flow, phục hồi, 
+timeout
+Giữ trong so sánh cleanup
+vehicle_k_* Hồ sơ từng loại xe k theo thứ tự VehicleKind của 
+chương trình
+ResultContext còn có các trường phục vụ tích hợp legacy; sự tồn tại của cột đó không  
+có nghĩa lượt Native dùng runtime khác. CSV Testing bổ sung kế hoạch batch, stop rule,  
+demand và policy. Header kết quả manual và Testing có thể khác; một công cụ đọc cần xác 
+minh schema trước khi nối bảng. [6, 15]
+B.8. Giao thức runner Native
+Bảng B.8. Giao thức runner Native
+Lệnh Cú pháp và phạm vi Hậu quả cần lưu ý
+RESET RESET seed và các key=value 
+episode được hỗ trợ
+Kết thúc episode cũ, chuẩn bị lượt mới 
+và trả trạng thái
+STEP STEP action trong khoảng hợp lệ Tiến tới ranh giới theo cấu hình và trả 
+reward/duration/state
+QUIT QUIT Hoàn tất phiên nếu cần và kết thúc tiến 
+trình
+Phản hồi lỗi Một đối tượng JSON có error Caller dừng/xử lý; không đoán môi 
+trường đã chưa đổi
+=== PAGE 79 ===
+79
+NativeSession chạy executable với --interactive, truyền đầy đủ map, nodes, signals,  
+cameras-timed, late selection và reward. stdout phục vụ phản hồi theo dòng; stderr được  
+thu riêng vào chẩn đoán có giới hạn. Khi khởi tạo, wrapper gửi RESET và kiểm tra  
+environment.json ghi engine Native. [11, 17]
+Trước STEP, action âm và boolean bị từ chối để tránh alias của Python; số phải nằm  
+trong vector mask và là lựa chọn hợp lệ. Sau phản hồi, duration khớp clock thực. Nếu  
+timeout, lệnh không được phát lại vì runner có thể đã tiến. Đóng môi trường gửi QUIT, đợi 
+kết thúc trong giới hạn và giải phóng pipe/reader theo cơ chế hiện hành.
+Giao thức worker suy luận là một ranh giới khác. PolicyReply biểu diễn Ready, Action, 
+SelectModel, Error hoặc HoldAction, cùng thông tin contract phù hợp. Nó không phải bản 
+ghi transition và không nên được trộn vào dataset JSONL như một bước môi trường.
+B.9. Cấu hình notebook Native mới
+Đường dẫn và tài sản
+Bảng B.9. Đường dẫn và tài sản
+Tên biến Mặc định Ý nghĩa và đơn vị
+Paths.project_root ROOT của 
+checkout
+Root checkout chứa tài sản và build. Bộ tìm 
+runner xác định đúng output theo CMake.
+Paths.output_dir build/native-
+training-121020
+26/run2-hold-fix
+Thư mục cho một lượt v2. Dùng thư mục mới khi 
+thay contract; giữ report/checkpoint cùng nhau.
+Paths.map Map/
+4_Lanes.png
+PNG tác giả của kịch bản; đi cùng 
+network/signals.
+Paths.nodes Map/
+4_Lanes.nodes
+Mạng .nodes tác giả có điểm sinh, đích, làn và 
+giới hạn đường.
+Paths.signals Map/
+4_Lanes.nodes.s
+ignals
+Tệp tín hiệu đúng cặp, gồm camera và nhóm. 
+Calibration runtime được ghi nhất quán.
+Paths.groups '0,1,0,1,2,3,2,3' Chỉ số nhóm từng signal theo ID tăng dần, bắt đầu 
+từ 0. Đây không phải đường dẫn tệp.
+Paths.dataset_dir '' Nguồn raw schema-9 hoặc report/manifest phù 
+hợp; rỗng là mặc định thu mới.
+Paths.resume_checkpoint '' Chỉ checkpoint đầy đủ của trainer v2, không là 
+tệp suy luận cũ.
+=== PAGE 80 ===
+80
+Tín hiệu và camera
+Bảng B.10. Tín hiệu và camera
+Tên biến Mặc định Ý nghĩa và đơn vị
+Signals.tg_s 5.0 Giây xanh đếm ngược sau khi chấp nhận chuyển, 
+trước vàng.
+Signals.yellow_s 3.0 Giây vàng đầy đủ. Chi phí giao thông vẫn được 
+ghi.
+Signals.tr_s 8.0 Giây all-red sau vàng, tính từ lúc thực sự vào 
+clearance.
+Signals.min_green_s 5.0 Giây phục vụ tối thiểu từ khi nhóm thật sự vào 
+xanh, khác Tg.
+Signals.max_red_s 120.0 Ngưỡng guard đỏ theo giây; 0 tắt can thiệp, không 
+tắt clearance.
+Signals.decision_interval_s 1.0 Khoảng quyết định danh định theo giây mô 
+phỏng; không thay duration thực.
+Signals.group_order 'free' free cho tập nhóm đủ điều kiện; fixed hạn chế 
+nhóm kế tiếp theo vòng.
+Signals.camera_range_m 50.0 Độ sâu ROI theo mét. Được ghi/nhúng trong 
+trọng số.
+Signals.short_limit_m 15.0 Ngưỡng trên lớp short theo mét; None vẫn lớp 0.
+Signals.moderate_limit_m 35.0 Ngưỡng trên lớp moderate; queue dài hơn thuộc 
+lớp long.
+Signals.meters_per_pixel 1.0 Tỷ lệ vật lý của bản đồ, mét cho một pixel.
+Điều kiện giao thông
+Bảng B.11. Điều kiện giao thông
+Tên biến Mặc định Ý nghĩa và đơn vị
+Traffic.seed 42 Seed cho bộ sinh của nhóm cấu hình tương ứng; 
+traffic và learning có RNG riêng.
+Traffic.episode_seconds 600.0 Thời lượng episode demo/training theo giây mô 
+phỏng.
+Traffic.min_vehicles 1 Cap xe hoạt động nhỏ nhất có thể lấy ở reset, 
+không phải tổng arrivals.
+Traffic.max_vehicles 130 Cap lớn nhất được lấy cho episode; đọc cùng 
+sparse_probability.
+Traffic.sparse_probability 0.25 Xác suất dành riêng lần lấy cap 1–5 trong khoảng 
+cho phép để giữ độ phủ thưa.
+Traffic.min_rate 0.02 Cận dưới rate dương tại node, xe/giây; training 
+lấy theo cơ chế riêng.
+=== PAGE 81 ===
+81
+Tên biến Mặc định Ý nghĩa và đơn vị
+Traffic.max_rate 0.8 Cận trên rate dương tại node, xe/giây.
+Traffic.rate_change_min_s 150.0 Khoảng giây mô phỏng nhỏ nhất trước lần rút lại 
+rate của node.
+Traffic.rate_change_max_s 300.0 Khoảng giây mô phỏng lớn nhất trước lần rút lại 
+rate.
+Traffic.zero_probability 0.15 Xác suất rate vừa rút là 0, mô tả giai đoạn yên 
+tĩnh.
+Traffic.speed_means_m_s (5.555, 6.111, 
+5.555, 5.555, 
+5.555)
+Vận tốc mong muốn trung bình theo thứ tự Bike, 
+Motorbike, Car, Truck, Bus; m/s.
+Traffic.speed_stds_m_s (0.6, 2.0, 0.5, 
+0.5, 0.3)
+Độ lệch chuẩn vận tốc theo cùng thứ tự, m/s.
+Traffic.speed_factor_min 0.8 Cận dưới hệ số áp cho mean/std vận tốc của 
+episode.
+Traffic.speed_factor_max 1.2 Cận trên hệ số; hai cận bằng nhau tắt biến thiên.
+Traffic.road_speed_limit_m_
+s
+0.0 0 giữ giới hạn tác giả; số dương thay giới hạn 
+theo m/s.
+Traffic.open_junction_timeou
+t_s
+3.0 Thời gian dừng để cleanup vùng giao theo cấu 
+hình mới; removal báo riêng.
+Thuật toán học
+Bảng B.12. Thuật toán học
+Tên biến Mặc định Ý nghĩa và đơn vị
+Learning.seed 42 Seed cho bộ sinh của nhóm cấu hình tương ứng; 
+traffic và learning có RNG riêng.
+Learning.device cuda nếu có; nếu 
+không cpu
+cpu hoặc cuda khi có; engine Native vẫn chạy 
+CPU.
+Learning.hidden_width 128 Chiều biểu diễn nhóm chia sẻ của mạng mới.
+Learning.gamma_per_second 0.997 Chiết khấu theo từng giây, gồm mọi thời gian 
+Tg/vàng/Tr.
+Learning.reward_scale 100.0 Divisor dương cố định cho learning target, khác 
+hệ số vật lý s_wait.
+Learning.learning_rate 0.0001 Bước học AdamW cho warm start và DDQN.
+Learning.batch_size 128 Số return replay trong một cập nhật gradient.
+Learning.replay_capacity 50000 Số phần tử tối đa của bộ nhớ vòng được lưu trong 
+checkpoint.
+Learning.replay_warmup 512 Số phần tử tối thiểu trước cập nhật live; demo có 
+thể đóng góp.
+=== PAGE 82 ===
+82
+Tên biến Mặc định Ý nghĩa và đơn vị
+Learning.return_horizon_s 60.0 Chân trời tối thiểu theo thời gian quan sát cho 
+multi-step return.
+Learning.return_max_decisio
+ns
+64 Giới hạn số quyết định trong một return; 
+boundary có thể kết thúc sớm.
+Learning.greedy_episode_int
+erval
+5 Mỗi N episode học chạy greedy trên seed học 
+mới; 0 tắt. Không là validation.
+Learning.priority_alpha 0.6 Số mũ priority bên trong từng tầng; 0 là đều trong 
+tầng.
+Learning.importance_beta_st
+art
+0.4 Mức hiệu chỉnh replay ban đầu, tăng dần về 1 
+theo lịch.
+Learning.tau 0.005 Hệ số soft target update mỗi cập nhật, khác 
+VehicleProfile.tau bám xe.
+Learning.grad_clip 5.0 Giới hạn norm gradient; giá trị/loss không hữu 
+hạn làm dừng có kiểm soát.
+Learning.total_decisions 60000 Tổng mục tiêu quyết định học; resume coi là ngân 
+sách tổng, không cộng thêm.
+Learning.epsilon_start 0.8 Xác suất khám phá hành động hợp lệ lúc đầu live 
+DDQN.
+Learning.epsilon_end 0.05 Xác suất khám phá cuối; validation greedy luôn 
+bằng 0.
+Learning.epsilon_decay_deci
+sions
+40000 Số quyết định của lịch epsilon và hiệu chỉnh, độc 
+lập tăng tổng budget.
+Learning.demonstration_epis
+odes
+12 Số demo Native mới. Có thể đặt 0 khi chủ ý thuần 
+online/đã có dữ liệu đúng.
+Learning.demonstration_expl
+oration
+0.2 Tỷ lệ random legal action trong demo bên cạnh 
+heuristic.
+Learning.cql_epochs 8 Số epoch warm start; 0 bỏ giai đoạn này.
+Learning.cql_alpha 0.02 Phạt bảo thủ nhỏ trong CQL; live DDQN không 
+giữ phạt này.
+Learning.updates_per_decisio
+n
+1 Số cập nhật DDQN cho một quyết định sau 
+warmup.
+Learning.progress_every 250 Chu kỳ in/lưu theo quyết định; còn lưu ở các ranh 
+giới khác.
+Đánh giá
+Bảng B.13. Đánh giá
+Tên biến Mặc định Ý nghĩa và đơn vị
+Evaluation.validation_seeds (10001, 10002, 
+730824140)
+Seed cố định để chọn checkpoint, dành riêng khỏi 
+replay/import.
+=== PAGE 83 ===
+83
+Tên biến Mặc định Ý nghĩa và đơn vị
+Evaluation.validation_caps (1, 20, 70) Cap tương ứng từng validation seed, theo cùng 
+thứ tự.
+Evaluation.test_seeds (20001, 20002, 
+20003)
+Seed cuối chưa dùng để chọn checkpoint.
+Evaluation.test_caps (1, 70, 130) Cap tương ứng final test seeds.
+Evaluation.seconds 600.0 Thời lượng mỗi case validation/test theo giây mô 
+phỏng.
+Evaluation.every_decisions 2000 Mốc validation live; chạy ở episode boundary sau 
+khi vượt mốc.
+Evaluation.every_cql_epochs 2 Khoảng validation CQL, còn gồm epoch 
+đầu/cuối.
+Evaluation.baseline_green_s 12.0 Phục vụ cơ sở của cyclic demand-aware/heuristic; 
+sau đó vẫn chạy safety timers.
+Evaluation.request_timeout_s 180.0 Timeout thời gian thực của yêu cầu Native. 
+Không gửi lại STEP bị timeout.
+Evaluation.show_plots True Cập nhật hình inline. Tệp graph/CSV/report vẫn 
+lưu theo cơ chế trainer.
+B.10. Checkpoint và contract triển khai
+Bảng B.14. Checkpoint và contract triển khai
+Tài sản Nội dung Có dùng trong RL panel không?
+training_state.pt Model/target, optimizer, 
+replay/priorities, RNG, tiến độ, 
+history, best model
+Không; dùng resume của trainer
+best_policy/
+selection.json
+Giai đoạn, epoch/decision và 
+score chọn mô hình
+Tham chiếu nguồn gốc bản triển khai
+export/traffic_policy.pt TorchScript và JSON contract 
+nhúng
+Có, theo định dạng suy luận
+export/
+traffic_policy.onnx
+Graph ONNX và metadata Có, qua runtime tương ứng
+<weights>.json, 
+model_meta.json
+Companion mô tả 
+contract/version
+Đi cùng model nếu dùng ở nhánh cần 
+nó
+training_report.json Rollout manifest, history, 
+evaluation, replay audit
+Báo cáo; không là trọng số
+native_policy_bundle.zi
+p
+Gói sản phẩm/report theo quy 
+trình
+Giải nén và dùng đúng loại tệp
+.traffic Thiết lập có thể nhúng 
+model/companions
+Mở ứng dụng, bắt đầu lượt paused
+=== PAGE 84 ===
+84
+Contract export hiện hành có observation_schema, camera_layout, feature_names,  
+group_count,  observation_size,  controller_mode,  input_preprocessing,  controller,  
+reward_profile và simulation. Cấu hình mạng xác thực với membership buffer trước xuất; 
+probe so đồ thị không thay thế kiểm tra ánh xạ này. Khi chuyển model, không giữ lại một  
+model_meta.json của trọng số khác chỉ vì cùng tên file. [4, 11]
+B.11. Định dạng kịch bản và bundle
+Bảng B.15. Định dạng kịch bản và bundle
+Định dạng Bản hiện hành được mã ghi Ngữ nghĩa
+.nodes TRAFFIC_NODES 11 Đồ thị tác giả, đường, làn, kết nối và 
+thuộc tính node
+Mạng làn lưu TRAFFIC_LANES 9 Mạng thực thi và thông tin tương thích
+.signals TRAFFIC_SIGNALS 9 Tín hiệu, grouping và calibration theo 
+tên
+.traffic TRAFFIC_SETUP, phiên bản 
+bundle 1
+Tập entry có kích thước và checksum
+Bundle giới hạn số entry và tổng kích thước theo mã, kiểm tra tên và độ dài trước khi  
+đọc, từ chối bản hỏng hoặc phiên bản không hỗ trợ. Checksum phục vụ phát hiện hư hỏng 
+dữ liệu trong cơ chế này; báo cáo không coi đó là một quy trình ký hay chứng thực nguồn 
+phát hành. Tài sản được trích xuất qua ConfigurationAssets quản lý nội bộ, không diễn giải 
+key thành đường dẫn tùy ý. [16]
+Một số tệp cũ vẫn đọc được trong phạm vi bộ đọc. Không suy rằng ứng dụng đời trước 
+đọc được mọi định dạng mới. Khi chia sẻ từng thành phần, cần giữ đúng .signals đi kèm  
+map/network; một tệp cùng tên ở thư mục khác có thể chứa calibration khác. Gói .traffic  
+giúp giảm nhầm cặp nhưng không thay việc xác nhận môi trường Python và contract model.
+=== PAGE 85 ===
+85
+PHỤ LỤC C. GIAO DIỆN VÀ HƯỚNG DẪN VẬN HÀNH
+C.1. Bố trí workspace và trình tự công việc
+Hình C.1. Điều hướng các workspace theo công việc
+Bảng C.1. Bố trí workspace và trình tự công việc
+Workspace Chức năng chính Nên kiểm tra trước khi chuyển bước
+Design Roads, nodes, traffic lights và 
+liên kết làn
+Tỷ lệ, hướng, đích và thiếu exits
+Simulate Native, Vehicles và điều khiển 
+phát lại
+Seed, cap, loại xe, cleanup và trạng 
+thái paused
+Train Training data, RL controller Camera/group contract, output và 
+model
+Evaluate Testing, Results Baseline, nhu cầu, điều kiện dừng và 
+tệp xuất
+Project Configuration, Files và mục 
+legacy
+Tài sản đúng cặp và cấu hình chia sẻ
+Sơ đồ là hướng dẫn điều hướng từ tài liệu/mã, không phải ảnh chụp một phiên thực  
+nghiệm. Thanh chia giữa form và bản đồ có thể kéo để đổi chiều rộng; các biểu mẫu  
+training/policy mở rộng hơn theo thiết kế. Checklist giúp tìm điều kiện thiếu, các phần  
+hướng dẫn có thể mở rộng và tooltip giải thích ý nghĩa timer. [1]
+Người dùng nên hoàn tất một thiết lập trước khi bắt đầu thu hoặc Testing. Điều này  
+giảm nguy cơ thấy một kết quả lạ rồi sửa geometry ngay giữa lượt mà không lưu nguồn  
+gốc. Các thay đổi có reset cần được coi là một lượt mới. Khi cần đối chiếu, đặt label/notes 
+rõ ràng và xuất kết quả trước khi đóng ứng dụng.
+=== PAGE 86 ===
+86
+C.2. Thiết kế mạng mẫu bốn hướng
+Hình C.2. Bản đồ PNG đầu vào Map/4_Lanes của dự án
+Hình trên là tài sản bản đồ đầu vào có trong kho, không phải ảnh đã chạy một policy.  
+Khi mở cùng .nodes và .signals, đồ thị, đích và đèn bổ sung ngữ nghĩa mà PNG không tự  
+thể hiện đầy đủ. Không chọn scale chỉ bằng cảm giác hình ảnh; đọc giá trị đã lưu và xác  
+nhận kích thước làn/camera theo mét. [1, 3]
+1. Mở bộ Map/4_Lanes đúng cặp hoặc .traffic tương ứng nếu đã chuẩn bị. Dùng Fit map  
+view, sau đó phóng to từng tiếp cận.
+2. Xem điểm sinh và destination; kiểm tra hai chiều và các làn rẽ trước khi nhìn vào thời  
+gian đèn.
+3. Kiểm tra Lane exits từng làn nguồn. Những ribbon preview không được coi là đã áp  
+dụng nếu còn thay đổi chưa commit.
+=== PAGE 87 ===
+87
+4. Chọn từng signal_id để xác nhận hướng, dải làn và camera. Chuỗi group ví dụ được ghi 
+ở Chương 3 chỉ đúng cho layout này.
+5. Lưu một bản thiết lập trước thử. Nếu chỉnh hình học hoặc nhóm, đặt tên kịch bản mới  
+khi cần giữ nguyên bản đối chứng.
+Nếu ảnh nền và mạng không khớp, không sửa một phía cho tới khi mọi thứ “trông gần 
+đúng” rồi tiếp tục học. Cần xác định tài sản nào là bản chuẩn và giữ được định danh/đơn  
+vị; thay đổi không có manifest sẽ khó kiểm toán trong dataset về sau.
+C.3. Tín hiệu, camera và đọc lớp hàng chờ
+Trong Traffic lights, xác nhận hướng điều khiển trước khi sửa timer. Stop line của một 
+tiếp cận hai chiều phải phủ phần đường đi vào được chọn. Khi dải làn thay đổi, kiểm tra  
+lại timer coverage. Allowed-exit line cấp quyền chuyển động, không tạo một destination  
+hoặc tự sinh một tuyến khả thi. [9]
+Trong Training data, camera 50 m với ngưỡng 15/35 m là mặc định của notebook mới; 
+preset 25 m dùng 10/20 m cũng được tài liệu mô tả. Chọn preset nào phải thu dữ liệu và  
+xuất đúng preset đó. Camera range không phải occupancy percentage hoặc một ngưỡng số 
+lượng xe cùng mang giá trị 50 trong tệp cũ. [3, 5]
+Bảng C.2. Tín hiệu, camera và đọc lớp hàng chờ
+Dấu hiệu quan sát Câu hỏi kiểm tra
+Lớp None dù thấy một xe Xe có đang dừng trong ROI và hướng tiếp cận không?
+Tuổi lớp không reset khi lớp 
+đổi
+Có dùng bản Native đã sửa và recording đúng contract không?
+Các camera cùng nhóm có lớp 
+khác nhau
+Điều này hợp lệ; model nhận từng camera riêng
+Calibration đổi sau nạp model Đọc lựa chọn camera-on-load và override của cấu hình
+Chỉ số density khác vector 
+model
+Density là chẩn đoán, xem feature_names của contract
+Khi bật policy, kiểm tra số camera và thứ tự ID chứ không chỉ thấy bốn nhóm hoặc 36 
+inputs. Hai kịch bản có cùng số camera nhưng khác signal_id có thể không thể dùng cùng 
+binding. Tốt nhất giữ calibration, layout và model_meta cùng trọng số trong gói bàn giao.
+C.4. Thu dữ liệu và theo dõi episode
+Trước một phiên ghi, xác định thư mục đích là mới hay append. Ghi chú các lựa chọn  
+order, maximum-red, timer và cleanup. Đặt reset/demand theo mục đích bao phủ; đừng  
+xem random exploration là expert demonstration. Những hành động ngẫu nhiên hợp lệ  
+cung cấp trải nghiệm, không mặc nhiên là mẫu tối ưu để bắt chước. [5]
+Trong khi ghi, đọc thời gian mô phỏng, thư mục phiên và trạng thái bộ ghi. Khi  
+dừng/đặt lại, chờ hoàn tất công bố trước khi đóng hoặc chuyển kịch bản. Sau phiên đầu,  
+kiểm  tra  nhanh  metadata,  observation_size,  directory  assets  và  một  vài  ranh  giới 
+=== PAGE 88 ===
+88
+time/next_time. Kiểm tra này giúp phát hiện một cấu hình sai trước khi tạo nhiều giờ dữ  
+liệu khó dùng.
+Khi append, mỗi phiên có session_id và metadata riêng. Có thể giữ nhiều phiên trong  
+một dataset về lưu trữ nhưng loader vẫn phải từ chối những hợp đồng không phù hợp một 
+model. Nếu cần hai order hoặc camera presets, tổ chức thư mục và tên experiment riêng là 
+cách dễ kiểm soát hơn là nối chung rồi lọc theo nhớ lại.
+Nếu lỗi I/O xảy ra, giữ thông báo nguyên nhân và thư mục run. Không xóa dữ liệu gốc 
+trước khi xác định phiên đã hoàn tất hay chỉ index chưa được thay thế. Một bản JSONL  
+gộp tồn tại không tự chứng minh mọi recording mới nhất đã được công bố; metadata và  
+manifest cần được kiểm tra cùng nhau.
+C.5. Dùng notebook và nạp chính sách
+Mở train 12102026.ipynb bằng kernel đúng environment. Chạy định nghĩa, chỉnh các  
+nhóm cấu hình 3A–3E rồi preflight. Khi preflight in đường dẫn runner, đối chiếu với  
+generator CMake. Mô hình có thể chạy trên CUDA hoặc CPU theo cấu hình, nhưng native 
+traffic không chuyển sang GPU vì chọn CUDA. [4]
+Trong quá trình học, đọc các trường hợp validation cố định để theo dõi phục vụ thật,  
+đồng thời xem loss/replay để chẩn đoán học. Một khoảng im lặng theo thời gian thực có  
+thể do rollout Native hoặc export; dùng progress và timeout, không chạy lại ô có tác dụng 
+thu thập chỉ để mong hiện thêm output khi chưa biết trạng thái.
+Khi huấn luyện hoàn tất, dùng bản export được chỉ ra bởi selection/report. Trong RL  
+controller chọn interpreter, Auto và trọng số inference; không chọn training_state.pt. Kiểm 
+tra camera và timer trước Start. Nếu muốn dùng camera từ model, chọn rõ tùy chọn đó;  
+nếu đã chủ ý override, ghi lại override khi đánh giá.
+Mở lại một notebook cũ có thể giữ kernel và module đã import trước sửa. Chỉ nhìn  
+dòng VERSION trong tệp trên đĩa không bảo đảm kernel đang dùng mã đó. Với thay đổi  
+yêu cầu học mới hoặc sửa contract, làm theo hướng dẫn restart/recollect tương ứng; không 
+đổi metadata trong một file cũ để né ranh giới tương thích.
+C.6. Testing, Results và bộ bàn giao một phép thử
+Chọn một cấu hình Native đã lưu và một baseline được gọi tên đúng. Trong Testing  
+đặt thời gian và/hoặc mục tiêu completed, seed, số lặp, cap và demand. Với kịch bản có  
+thể kẹt, dùng whichever comes first để giữ chặn thời gian. Ghi lại stop reason của lượt  
+dừng thủ công hoặc incomplete. [6]
+Sau mỗi batch, đọc từng cặp trước khi đọc số tổng. Chênh lệch offered cần giải thích;  
+chênh inserted có thể là một hậu quả của flow. Xem destination completion, green  
+completion, manual completion và removal riêng. Đừng lấy đồ thị một đường giảm số xe  
+active làm bằng chứng các xe đã đến đích.
+=== PAGE 89 ===
+89
+PHỤ LỤC D. CÀI ĐẶT, KHỞI CHẠY VÀ XỬ LÝ SỰ CỐ
+D.1. Chuẩn bị build Native trên Windows
+README hướng dẫn Windows 64-bit, MSYS2 UCRT64 GCC, CMake 3.20 trở lên  
+và Ninja. ImGui là submodule; một thư mục libs/imgui rỗng không phải lỗi của Native  
+engine. Chạy lệnh từ root checkout để các tài sản và script có đường dẫn như hướng dẫn. [1]
+git submodule update --init --recursive
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DTRAFFIC_BUILD_UI=ON -DTRAFFIC_UI_OUTPUT_NAME=traffic_lab
+cmake --build build --target traffic_ui traffic_training --parallel 4
+.\build\traffic_lab.exe
+Dấu nối dòng trong ví dụ là backtick của PowerShell. Nếu chạy trong shell MSYS2,  
+ghép dòng cấu hình thành một lệnh hoặc dùng cú pháp nối dòng của shell đó. Target UI  
+vẫn là traffic_ui khi tên đầu ra được đặt traffic_lab. Đóng executable đang chạy trước khi  
+build ghi đè; khi dùng generator/compiler khác, chọn thư mục build mới để tránh cache  
+không tương thích.
+Với Visual Studio hoặc Ninja Multi-Config, build cùng cấu hình Release; output runner 
+được tìm trong build/Release. Script native_runner.py đọc CMakeCache, không tự chọn  
+bản root cũ cho một build nhiều cấu hình. Không sao chép một executable lịch sử vào root 
+chỉ để làm preflight hết báo thiếu. [4, 17]
+D.2. Python và notebook
+py -3.13 -m venv .venv-rl313
+.\.venv-rl313\Scripts\python.exe -m pip install -r requirements-training.txt
+Chọn đúng interpreter này trong panel RL và kernel notebook khi dùng môi trường đó. 
+CMake chỉ đăng ký các kiểm tra Python tùy chọn nếu TRAFFIC_RL_PYTHON tồn tại lúc 
+configure; vì thế sau khi tạo environment cần configure lại nếu muốn suite xuất hiện. Có  
+thể chỉ định một interpreter khác qua đường dẫn CMake phù hợp. [1, 4]
+Trình tự notebook mới là các ô định nghĩa, cấu hình 3A–3E, preflight, baselines, fresh 
+data/CQL, DDQN, final tests và export. Đặt output mới khi bắt đầu một contract khác.  
+Native runner cần được build khi mã C++ có thay đổi; đổi module Python không tự cập  
+nhật binary vật lý, và build UI đơn lẻ không tự build traffic_training.
+Không cài SUMO hoặc mở TraCI để giải quyết lỗi của luồng Native. Dependency cho 
+huấn luyện/suy luận được lấy từ requirements-training và environment được chọn. GPU  
+không bắt buộc; cấu hình device không thay vị trí thực thi CPU của engine.
+D.3. Thu thử một episode ngắn bằng runner
+Ví dụ dưới đây minh họa lệnh, không được tự chạy như một job trong lúc đọc báo cáo. 
+Điều chỉnh đường output thành thư mục mới và dùng đúng executable theo kiểu build.  
+Calibration, groups và timers phải phù hợp bộ Map/4_Lanes đang có. [5, 17]
+=== PAGE 90 ===
+90
+.\build\traffic_training.exe --map Map/4_Lanes.png `
+  --nodes Map/4_Lanes.nodes --signals Map/4_Lanes.nodes.signals `
+  --groups 0,1,0,1,2,3,2,3 --output build/example-native-data `
+  --duration 10 --episodes 1 --seed 42 --max-vehicles 20 `
+  --observation-schema cameras-timed --late-selection true `
+  --reward-profile sum_max_wait_v3 --group-order free `
+  --tg 5 --yellow 3 --tr 8 --min-green 5 --max-red 120
+Một episode quá ngắn có thể chủ yếu chứa startup/clearance; nó phù hợp kiểm tra I/O  
+ban đầu chứ chưa đủ độ phủ hành động để học. Đừng tăng số epoch trên vài đoạn bắt buộc 
+rồi kết luận policy đã học tốt. Khi chuẩn bị dữ liệu thật, cần thời lượng và nhu cầu đủ để  
+có các quyết định ở nhiều nhóm/stage.
+Sau ghi, kiểm tra metadata và environment ghi Native, thứ tự camera, duration thực và 
+assets. Nếu thu từ UI có các tùy chọn khác, không ép hai loại recording giống nhau chỉ vì  
+cùng nằm trong một thư mục. Dùng loader/audit đúng hợp đồng trước khi đưa vào học.
+D.4. Kiểm tra Native và xác nhận suite
+ctest --test-dir build -C Release -N -L native-training
+ctest --test-dir build -C Release --output-on-failure -j 1 `
+  -L native-training
+Khi sửa training/import/export, cần build traffic_training và các safety test targets được 
+hướng dẫn. Danh sách -N phải có native_training_20261210; vắng bài đó thường cần kiểm 
+tra interpreter/configure, không được báo “suite pass” chỉ vì không có test nào chạy. Bộ  
+fixture có ngân sách rõ ràng và không chạy notebook 60.000 quyết định mặc định. [2, 4]
+Trong nhiệm vụ báo cáo này chỉ tám C++ tests tại mục 3.17 được thực thi. Lệnh suite  
+ở đây là hướng dẫn bảo trì, không là một kết quả chạy bổ sung. Một kiểm tra Native có tên 
+executable legacy không yêu cầu khởi động backend legacy nếu mode của nó là Native.
+D.5. Bảng chẩn đoán vận hành
+Bảng D.1. Bảng chẩn đoán vận hành
+Biểu hiện Nguyên nhân cần kiểm tra Hành động phù hợp
+Play/Step bị chặn Làn tiếp tục thiếu exits hoặc đích 
+không hợp lệ
+Dùng checklist và sửa 
+node/road/direction/lane được nêu
+Không tìm thấy runner CMake generator và Release 
+output
+Build đúng target/config, đọc đường 
+dẫn preflight
+Thiếu DLL khi chạy Terminal chưa có toolchain 
+runtime trong PATH
+Dùng UCRT64 hoặc PATH theo 
+README
+Model đúng width 
+nhưng không nạp
+Layout, IDs, timer, controller, 
+preprocessing
+So metadata đầy đủ, không đổi nhãn 
+để ép qua
+Camera đổi sau 
+load/start
+Lựa chọn calibration và 
+override .traffic
+Kiểm tra giá trị thực và lưu thiết lập
+=== PAGE 91 ===
+91
+Biểu hiện Nguyên nhân cần kiểm tra Hành động phù hợp
+Tuổi camera không theo 
+đổi lớp
+Binary hoặc recording theo clock 
+khác
+Rebuild và recollect theo hướng dẫn 
+hiện hành
+Import lỗi rồi số rows 
+tăng
+Tính giao dịch hoặc replay đã dở 
+từ mã cũ
+Trở về checkpoint trước lỗi hoặc dựng 
+lại từ raw đúng
+Hold áp đảo Tách locked/idle khỏi voluntary; 
+xem sparse coverage
+Đọc replay audit và validation, không 
+tự thêm phạt tùy ý
+Select_green chờ mãi Marker, mask, reply epoch và 
+worker
+Giữ log; không bỏ Tr hoặc cấp Hold 
+sai để che lỗi
+Throughput cao bất 
+thường
+Xóa xe, green/manual 
+completion, offered demand
+Đọc các counters riêng và giữ cùng 
+cleanup
+CSV không append Header khác hoặc cuối dòng 
+chưa hoàn chỉnh
+Chọn tệp đúng schema/mới; giữ tệp cũ
+.traffic không ghi đè Tệp đang được mở hoặc không 
+có quyền ghi
+Lưu dưới tên khác hoặc giải quyết 
+khóa tệp
+Resume bị từ chối Thay tài sản, runner hoặc 
+contract
+Xác định có phải một thí nghiệm mới; 
+không né fingerprint
+Chẩn đoán nên bắt đầu từ một seed/kịch bản nhỏ lặp lại được. Ghi thông báo lỗi nguyên 
+văn và tài sản liên quan. Tránh bật nhiều tùy chọn phục hồi, thay camera và đổi trọng số  
+cùng lúc, vì khi kết quả đổi sẽ không biết yếu tố nào giải thích. Sau khi xác định nguyên  
+nhân, chạy kiểm tra chuyên đề và một lượt đối chiếu phù hợp.
+=== PAGE 92 ===
+92
+PHỤ LỤC E. MA TRẬN TRUY VẾT VÀ KẾ HOẠCH KIỂM CHỨNG
+E.1. Truy vết yêu cầu tới mã và ca kiểm tra
+Bảng E.1. Truy vết yêu cầu tới mã và ca kiểm tra
+Yêu cầu Ca sử dụng Thành phần/bằng chứng cần đối 
+chiếu
+F01–F03, N02 UC01–03 NodeGraph, compileRoads, map 
+authoring, semantic lane và destination 
+tests
+F04, F07, N01 UC04, UC13 DirectionalSignals, NormalSignalTr, 
+Tg/max-red/group-order/late-selection 
+tests
+F05–F06, N02–N04 UC05–06 VehicleProfile, Simulation, car-
+following, StepBatch và telemetry
+F08–F10, N03–N05 UC07–08 TrainingData, camera 
+timing/observation, dataset append và 
+episodes
+F11–F12, N06–N08 UC09–11 Native trainer, transactional import, 
+return parity, checkpoint fixtures
+F13–F14, N07 UC12–13 Membership checks, export parity, 
+worker và policy latency
+F15–F16, N04/N09 UC14–15 SimulationTesting, paired demand và 
+Results schema
+F17, N08/N12 UC16 ConfigurationBundle/Assets, round-
+trip và corruption
+F18, N10/N11 Nhiều ca Notebook/source drift, compatibility, 
+state_digest và log
+Ma trận xác định nơi phải kiểm chứng khi thay đổi. Nó không là bảng kết quả “tất cả  
+đã chạy”. Các tên test có trong kho cần được đọc để biết fixture, dependency và budget,  
+đặc biệt khi một notebook có cấu hình dữ liệu người dùng hoặc đường dẫn output  
+thực. [2, 3]
+E.2. Bộ tình huống chấp nhận đề xuất
+Bảng E.2. Bộ tình huống chấp nhận đề xuất
+Mã Chuẩn bị và thao tác Kết quả cần kiểm tra
+A01 Mở một .traffic từ vị trí mới Geometry/signals/calibration khớp; lượt paused 
+time 0
+A02 Làm hỏng bản sao gói Từ chối, thiết lập đang có không bị thay dở
+A03 Một làn tiếp tục không có exits Thông báo đúng địa chỉ; không tự suy tuyến
+A04 Chọn đích sai chiều Không chèn một chuyến không có tuyến khả thi
+=== PAGE 93 ===
+93
+Mã Chuẩn bị và thao tác Kết quả cần kiểm tra
+A05 Gửi switch trước min-green Không bỏ thời gian phục vụ tối thiểu
+A06 Gửi thêm request trong Tg/vàng/Tr Chuỗi hiện tại không bị hủy/rút ngắn
+A07 Free select_green còn queue/hết queue Hold bị cấm; tập queued hoặc fallback phù hợp
+A08 Tắt maximum-red Không còn forced deadline; các timer khác giữ
+A09 Hai camera đổi lớp ở các thời điểm khác 
+nhau
+Tuổi lớp reset độc lập, kể cả None
+A10 Ghi hai episode vào cùng dataset Boundary và session riêng, chỉ mục đúng một 
+lần
+A11 Lô import có phiên cuối sai Replay, priority, vị trí và used seeds không đổi
+A12 Action -1 hoặc True ở NativeSession Bị từ chối trước STEP
+A13 Metadata layout khác membership Export bị từ chối dù width giống
+A14 V3 scale 6 và 10 Không học chung qua cùng version name
+A15 Checkpoint khác camera/runner Resume từ chối khác contract/fingerprint
+A16 Worker thêm độ trễ có kiểm soát Simulated time không tăng trong pending action
+A17 Cặp controller có cùng demand Offered schedule giữ; inserted có thể khác
+A18 CSV khác schema hoặc dòng cuối dở Tệp cũ không bị sửa
+Các trường hợp chấp nhận cần lưu cả setup và outcome, không chỉ một chữ pass. Khi  
+có lỗi, giữ seed, tài sản, lệnh, interpreter/binary và log để người khác lặp lại. Nếu một case 
+cần graph hoặc model thử chuyên biệt, ghi rõ nó không đại diện cho chất lượng policy đã  
+học.
+E.3. Phân biệt kết quả kiểm tra và kế hoạch thí nghiệm
+Tám kết quả vừa chạy kiểm tra các ràng buộc cơ sở như controller, camera và tệp.  
+Những kiểm tra Python có thể dùng real Native collection/learning với budget nhỏ nhưng  
+chưa nằm trong lượt thực thi được báo ở đây. Benchmark lịch sử về physics/bám xe có  
+những workload riêng. Các loại bằng chứng này không được cộng thành một tổng “mọi  
+kiểm thử của hệ thống” nếu chúng chưa cùng phiên bản và điều kiện. [4, 8, 12]
+Để  đánh  giá  một  model  mới,  chuẩn  bị  nhiều  seed  đã  giữ  riêng,  cùng  tài 
+sản/demand/cleanup, ghi baseline và policy theo case, rồi báo từng kết quả cùng các chỉ số 
+bảo vệ. Có thể tổng hợp score theo quy tắc trainer nhưng vẫn phải lưu max wait, forced,  
+nhóm chưa phục vụ, collisions và removals. Chênh lệch theo thời gian máy cần được đo  
+ngoài thời gian mô phỏng.
+Không lập trước một bảng phần trăm cải thiện rồi điền số giả cho đủ báo cáo. Một thí  
+nghiệm có policy kém baseline hoặc chưa đủ số lượt vẫn có thể được trình bày có giá trị  
+nếu mô tả rõ điều kiện và giới hạn. Bản báo cáo này cung cấp cấu trúc và quy trình kiểm  
+chứng để đi tới thí nghiệm đó, không thay thế nó bằng những đồ thị minh họa.
+=== PAGE 94 ===
+94
+E.4. Bộ hồ sơ nên giữ khi nghiệm thu
+1. Tên và phiên bản thí nghiệm, commit nền và manifest các nguồn/binary có sửa đổi.
+2. Gói cấu hình hoặc bộ tài sản đúng cặp, tỷ lệ bản đồ và toàn bộ tùy chọn ảnh hưởng  
+chuyển động/cleanup.
+3. Model, contract, companions và dấu vết chọn best trên validation khi có policy.
+4. Danh sách seed và vai trò training/validation/final test, với cam kết không trộn replay.
+5. Metadata, recording thô và report/checkpoint cần cho tái kiểm toán hoặc tiếp tục học.
+6. CSV/snapshot từng lượt, stop reason và các phép tổng hợp được giải thích công thức.
+7. Lệnh kiểm tra và log đạt/thất bại cùng dependency và phạm vi fixture.
+8. Các giới hạn còn lại: geometry chưa thử, dữ liệu chưa hiệu chuẩn, budget học và thiếu  
+bằng chứng thực địa.
+Hồ sơ này giúp việc bàn giao tập trung vào một kết quả có thể xem lại. Một ảnh đẹp,  
+một file trọng số hoặc một giá trị score đơn lẻ không đủ mô tả cùng lúc kịch bản, dữ liệu  
+và bộ điều khiển đã tạo kết quả đó.

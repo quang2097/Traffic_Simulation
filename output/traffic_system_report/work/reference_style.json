@@ -1,0 +1,48 @@
+{
+  "sections": [
+    {
+      "page_width": 21.001,
+      "page_height": 29.7,
+      "top_margin": 2.0,
+      "bottom_margin": 2.0,
+      "left_margin": 2.499,
+      "right_margin": 2.0,
+      "header_distance": 1.27,
+      "footer_distance": 0.801
+    }
+  ],
+  "styles": {
+    "Normal": {
+      "font": "Times New Roman",
+      "size": 13.0,
+      "bold": null,
+      "spacing": "None"
+    },
+    "Title": {
+      "font": "Times New Roman",
+      "size": 13.0,
+      "bold": null,
+      "spacing": "None"
+    },
+    "Heading 1": {
+      "font": "Times New Roman",
+      "size": 13.0,
+      "bold": null,
+      "spacing": "None"
+    },
+    "Heading 2": {
+      "font": "Times New Roman",
+      "size": 13.0,
+      "bold": null,
+      "spacing": "1.15"
+    },
+    "Heading 3": {
+      "font": "Times New Roman",
+      "size": 13.0,
+      "bold": null,
+      "spacing": "1.15"
+    }
+  },
+  "paragraphs": 524,
+  "tables": 21
+}

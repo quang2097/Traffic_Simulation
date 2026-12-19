@@ -1,0 +1,614 @@
+[
+  [
+    "LỜI MỞ ĐẦU",
+    2
+  ],
+  [
+    "TÓM TẮT VÀ PHẠM VI KHẢO SÁT",
+    3
+  ],
+  [
+    "MỤC LỤC",
+    4
+  ],
+  [
+    "DANH MỤC KÝ HIỆU VÀ CHỮ VIẾT TẮT",
+    7
+  ],
+  [
+    "DANH MỤC HÌNH VÀ BẢNG",
+    9
+  ],
+  [
+    "Danh mục hình",
+    9
+  ],
+  [
+    "Danh mục bảng",
+    9
+  ],
+  [
+    "CHƯƠNG 1. BÀI TOÁN MÔ PHỎNG GIAO THÔNG VÀ YÊU CẦU HỆ THỐNG",
+    12
+  ],
+  [
+    "1.1. Tổng quan và lý do lựa chọn đề tài",
+    12
+  ],
+  [
+    "1.2. Mục tiêu tổng quát và mục tiêu cụ thể",
+    12
+  ],
+  [
+    "1.3. Đối tượng, phạm vi và ranh giới hệ thống",
+    13
+  ],
+  [
+    "1.4. Phương pháp khảo sát và tổ chức bằng chứng",
+    14
+  ],
+  [
+    "1.5. Phân tích các tác nhân hệ thống",
+    14
+  ],
+  [
+    "1.6. Yêu cầu chức năng",
+    15
+  ],
+  [
+    "1.7. Yêu cầu phi chức năng và các bất biến",
+    16
+  ],
+  [
+    "1.8. Lựa chọn công cụ và kiến trúc thực thi",
+    17
+  ],
+  [
+    "1.9. Yêu cầu đối với mạng đường và hành trình",
+    17
+  ],
+  [
+    "1.10. Yêu cầu điều khiển nhóm và các khoảng thời gian",
+    18
+  ],
+  [
+    "1.11. Ranh giới dữ liệu quan sát, reward và đánh giá",
+    19
+  ],
+  [
+    "1.12. Phân tích tình huống gián đoạn",
+    19
+  ],
+  [
+    "1.13. Thiết kế phép đo và tiêu chí đánh giá",
+    20
+  ],
+  [
+    "1.14. Lựa chọn kịch bản và tiêu chí nghiệm thu",
+    20
+  ],
+  [
+    "CHƯƠNG 2. PHÂN TÍCH CA SỬ DỤNG VÀ HÀNH VI HỆ THỐNG",
+    22
+  ],
+  [
+    "2.1. Ca sử dụng tổng quát và quy ước đặc tả",
+    22
+  ],
+  [
+    "2.2. UC01 — Mở dự án và bản đồ có tỷ lệ",
+    23
+  ],
+  [
+    "Luồng thành công",
+    23
+  ],
+  [
+    "Luồng thay thế và lỗi",
+    24
+  ],
+  [
+    "Ràng buộc dữ liệu và kiểm chứng",
+    24
+  ],
+  [
+    "2.3. UC02 — Thiết kế node, đường và làn",
+    24
+  ],
+  [
+    "Luồng thành công",
+    24
+  ],
+  [
+    "Luồng thay thế và lỗi",
+    25
+  ],
+  [
+    "Quy tắc và tiêu chí hoàn tất",
+    25
+  ],
+  [
+    "2.4. UC03 — Gán kết nối làn, đích và ưu tiên",
+    25
+  ],
+  [
+    "Luồng thành công",
+    25
+  ],
+  [
+    "Luồng thay thế và lỗi",
+    26
+  ],
+  [
+    "Ý nghĩa thiết kế và kiểm chứng",
+    26
+  ],
+  [
+    "2.5. UC04 — Đặt tín hiệu, nhóm và lịch cố định",
+    26
+  ],
+  [
+    "Luồng thành công",
+    27
+  ],
+  [
+    "Ngoại lệ và khác biệt điều khiển",
+    27
+  ],
+  [
+    "Dữ liệu và tiêu chí hoàn tất",
+    27
+  ],
+  [
+    "2.6. UC05 — Cấu hình phương tiện và nhu cầu",
+    28
+  ],
+  [
+    "Luồng thành công",
+    28
+  ],
+  [
+    "Quy tắc quan trọng",
+    28
+  ],
+  [
+    "Lỗi và nghiệm thu",
+    28
+  ],
+  [
+    "2.7. UC06 — Chạy, tạm dừng và Step Native",
+    29
+  ],
+  [
+    "Luồng thành công",
+    29
+  ],
+  [
+    "Ngoại lệ và quan sát",
+    29
+  ],
+  [
+    "Nghiệm thu",
+    30
+  ],
+  [
+    "2.8. UC07 — Hiệu chuẩn camera và ghi dữ liệu",
+    30
+  ],
+  [
+    "Luồng thành công",
+    30
+  ],
+  [
+    "Ví dụ kiểm tra camera",
+    30
+  ],
+  [
+    "Ngoại lệ và ràng buộc",
+    31
+  ],
+  [
+    "2.9. UC08 — Chốt, nối dataset và reset episode",
+    31
+  ],
+  [
+    "Luồng thành công",
+    31
+  ],
+  [
+    "Ngoại lệ và phục hồi",
+    31
+  ],
+  [
+    "Kiểm chứng",
+    32
+  ],
+  [
+    "2.10. UC09 — Huấn luyện mới bằng Native v2",
+    32
+  ],
+  [
+    "Luồng thành công",
+    32
+  ],
+  [
+    "Ràng buộc và ngoại lệ",
+    33
+  ],
+  [
+    "Kiểm chứng và điều kiện hoàn tất",
+    33
+  ],
+  [
+    "2.11. UC10 — Nhập dữ liệu đúng hợp đồng",
+    33
+  ],
+  [
+    "Luồng thành công",
+    33
+  ],
+  [
+    "Luồng lỗi và tính giao dịch",
+    34
+  ],
+  [
+    "Nghiệm thu",
+    34
+  ],
+  [
+    "2.12. UC11 — Khôi phục quá trình học",
+    34
+  ],
+  [
+    "Luồng thành công",
+    34
+  ],
+  [
+    "Thay đổi được và không được phép",
+    35
+  ],
+  [
+    "Kiểm chứng",
+    35
+  ],
+  [
+    "2.13. UC12 — Xuất và kiểm tra mô hình",
+    35
+  ],
+  [
+    "Luồng thành công",
+    35
+  ],
+  [
+    "Ngoại lệ và ràng buộc",
+    36
+  ],
+  [
+    "Nghiệm thu",
+    36
+  ],
+  [
+    "2.14. UC13 — Nạp policy và điều khiển an toàn",
+    36
+  ],
+  [
+    "Luồng thành công",
+    36
+  ],
+  [
+    "Ngoại lệ và trạng thái",
+    37
+  ],
+  [
+    "Kiểm chứng",
+    37
+  ],
+  [
+    "2.15. UC14 — Thực hiện so sánh theo cặp",
+    37
+  ],
+  [
+    "Luồng thành công",
+    37
+  ],
+  [
+    "Điều kiện biên",
+    38
+  ],
+  [
+    "Nghiệm thu",
+    38
+  ],
+  [
+    "2.16. UC15 — Đọc, lưu và xuất kết quả",
+    38
+  ],
+  [
+    "Luồng thành công",
+    38
+  ],
+  [
+    "Ngoại lệ và giới hạn lưu trữ",
+    39
+  ],
+  [
+    "Tiêu chí kiểm chứng",
+    39
+  ],
+  [
+    "2.17. UC16 — Đóng gói và chia sẻ cấu hình",
+    39
+  ],
+  [
+    "Luồng thành công",
+    39
+  ],
+  [
+    "Ranh giới của gói",
+    40
+  ],
+  [
+    "Kiểm chứng",
+    40
+  ],
+  [
+    "2.18. Biểu đồ hoạt động của các quy trình trọng tâm",
+    41
+  ],
+  [
+    "2.19. Biểu đồ tuần tự và các ranh giới trao đổi",
+    44
+  ],
+  [
+    "CHƯƠNG 3. THIẾT KẾ, HIỆN THỰC HÓA VÀ ĐÁNH GIÁ HỆ THỐNG",
+    48
+  ],
+  [
+    "3.1. Kiến trúc tổng thể và ranh giới trách nhiệm",
+    48
+  ],
+  [
+    "3.2. Mô hình miền và các nhóm lớp",
+    49
+  ],
+  [
+    "3.3. Biên dịch mạng đường và kiểm tra hình học",
+    51
+  ],
+  [
+    "3.4. Bước thời gian Native và quan sát đồng bộ",
+    52
+  ],
+  [
+    "3.5. Bám xe, đổi làn và an toàn thân xe",
+    53
+  ],
+  [
+    "3.6. Tín hiệu, nhóm và máy trạng thái an toàn",
+    54
+  ],
+  [
+    "3.7. Mặt nạ hành động, free/fixed và late selection",
+    55
+  ],
+  [
+    "3.8. Quan sát camera, đồng hồ và vector đặc trưng",
+    56
+  ],
+  [
+    "3.9. Reward vật lý và chiết khấu theo thời gian",
+    57
+  ],
+  [
+    "3.10. Mạng camera/nhóm và tính đối xứng",
+    58
+  ],
+  [
+    "3.11. Decision returns, replay và cập nhật DDQN",
+    59
+  ],
+  [
+    "3.12. Pipeline học, nhập dữ liệu và checkpoint",
+    61
+  ],
+  [
+    "3.13. Tổ chức dataset, metadata và kiểu lưu trữ",
+    61
+  ],
+  [
+    "3.14. Lưu cấu hình và suy luận triển khai",
+    63
+  ],
+  [
+    "3.15. Thiết kế đánh giá và đọc kết quả",
+    64
+  ],
+  [
+    "3.16. Phân tích bằng chứng hiệu năng đã lưu",
+    64
+  ],
+  [
+    "3.17. Kiểm tra Native và ma trận kiểm chứng",
+    65
+  ],
+  [
+    "3.18. Hạn chế hiện tại và hướng hoàn thiện kỹ thuật",
+    66
+  ],
+  [
+    "KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN",
+    68
+  ],
+  [
+    "1. Các kết quả đã đạt được",
+    68
+  ],
+  [
+    "2. Những điểm còn hạn chế",
+    68
+  ],
+  [
+    "3. Định hướng phát triển được đề xuất",
+    68
+  ],
+  [
+    "TÀI LIỆU THAM KHẢO",
+    70
+  ],
+  [
+    "PHỤ LỤC A. TỔ CHỨC MÃ NGUỒN VÀ CÁC GIAO DIỆN NỘI BỘ",
+    72
+  ],
+  [
+    "A.1. Bản đồ mô-đun theo trách nhiệm",
+    72
+  ],
+  [
+    "A.2. Giao diện C++ trọng tâm",
+    73
+  ],
+  [
+    "A.3. Quy trình bảo trì một thay đổi xuyên hệ thống",
+    74
+  ],
+  [
+    "PHỤ LỤC B. TỪ ĐIỂN DỮ LIỆU, CONTRACT VÀ CẤU HÌNH",
+    75
+  ],
+  [
+    "B.1. Quy ước đọc từ điển",
+    75
+  ],
+  [
+    "B.2. Dữ liệu hình học và phương tiện nội bộ",
+    75
+  ],
+  [
+    "B.3. Camera, nhóm và snapshot",
+    77
+  ],
+  [
+    "B.4. Metadata phiên và hợp đồng dữ liệu học",
+    78
+  ],
+  [
+    "B.5. Bản ghi transition",
+    79
+  ],
+  [
+    "B.6. Tệp CSV và các sản phẩm của một phiên",
+    80
+  ],
+  [
+    "B.7. Kết quả mô phỏng và công thức chỉ số",
+    81
+  ],
+  [
+    "B.8. Giao thức runner Native",
+    82
+  ],
+  [
+    "B.9. Cấu hình notebook Native mới",
+    83
+  ],
+  [
+    "Đường dẫn và tài sản",
+    83
+  ],
+  [
+    "Tín hiệu và camera",
+    84
+  ],
+  [
+    "Điều kiện giao thông",
+    84
+  ],
+  [
+    "Thuật toán học",
+    85
+  ],
+  [
+    "Đánh giá",
+    86
+  ],
+  [
+    "B.10. Checkpoint và contract triển khai",
+    87
+  ],
+  [
+    "B.11. Định dạng kịch bản và bundle",
+    88
+  ],
+  [
+    "PHỤ LỤC C. GIAO DIỆN VÀ HƯỚNG DẪN VẬN HÀNH",
+    89
+  ],
+  [
+    "C.1. Bố trí workspace và trình tự công việc",
+    89
+  ],
+  [
+    "C.2. Thiết kế mạng mẫu bốn hướng",
+    90
+  ],
+  [
+    "C.3. Tín hiệu, camera và đọc lớp hàng chờ",
+    91
+  ],
+  [
+    "C.4. Thu dữ liệu và theo dõi episode",
+    91
+  ],
+  [
+    "C.5. Dùng notebook và nạp chính sách",
+    92
+  ],
+  [
+    "C.6. Testing, Results và bộ bàn giao một phép thử",
+    92
+  ],
+  [
+    "PHỤ LỤC D. CÀI ĐẶT, KHỞI CHẠY VÀ XỬ LÝ SỰ CỐ",
+    94
+  ],
+  [
+    "D.1. Chuẩn bị build Native trên Windows",
+    94
+  ],
+  [
+    "D.2. Python và notebook",
+    94
+  ],
+  [
+    "D.3. Thu thử một episode ngắn bằng runner",
+    94
+  ],
+  [
+    "D.4. Kiểm tra Native và xác nhận suite",
+    95
+  ],
+  [
+    "D.5. Bảng chẩn đoán vận hành",
+    95
+  ],
+  [
+    "PHỤ LỤC E. MA TRẬN TRUY VẾT VÀ KẾ HOẠCH KIỂM CHỨNG",
+    97
+  ],
+  [
+    "E.1. Truy vết yêu cầu tới mã và ca kiểm tra",
+    97
+  ],
+  [
+    "E.2. Bộ tình huống chấp nhận đề xuất",
+    97
+  ],
+  [
+    "E.3. Phân biệt kết quả kiểm tra và kế hoạch thí nghiệm",
+    98
+  ],
+  [
+    "E.4. Bộ hồ sơ nên giữ khi nghiệm thu",
+    99
+  ]
+]

@@ -1,0 +1,1111 @@
+{
+  "headings": [
+    [
+      "h1",
+      "LỜI MỞ ĐẦU",
+      "exp_sec_1"
+    ],
+    [
+      "h1",
+      "TÓM TẮT VÀ PHẠM VI KHẢO SÁT",
+      "exp_sec_2"
+    ],
+    [
+      "h1",
+      "MỤC LỤC",
+      "exp_sec_3"
+    ],
+    [
+      "h1",
+      "DANH MỤC KÝ HIỆU VÀ CHỮ VIẾT TẮT",
+      "exp_sec_4"
+    ],
+    [
+      "h1",
+      "DANH MỤC HÌNH VÀ BẢNG",
+      "exp_sec_5"
+    ],
+    [
+      "h1",
+      "CHƯƠNG 1. BÀI TOÁN MÔ PHỎNG GIAO THÔNG VÀ YÊU CẦU HỆ THỐNG",
+      "exp_sec_6"
+    ],
+    [
+      "h2",
+      "1.1. Tổng quan và lý do lựa chọn đề tài",
+      "exp_sec_7"
+    ],
+    [
+      "h2",
+      "1.2. Mục tiêu tổng quát và mục tiêu cụ thể",
+      "exp_sec_8"
+    ],
+    [
+      "h2",
+      "1.3. Đối tượng, phạm vi và ranh giới hệ thống",
+      "exp_sec_9"
+    ],
+    [
+      "h2",
+      "1.4. Phương pháp khảo sát và tổ chức bằng chứng",
+      "exp_sec_10"
+    ],
+    [
+      "h2",
+      "1.5. Phân tích các tác nhân hệ thống",
+      "exp_sec_11"
+    ],
+    [
+      "h2",
+      "1.6. Yêu cầu chức năng",
+      "exp_sec_12"
+    ],
+    [
+      "h2",
+      "1.7. Yêu cầu phi chức năng và các bất biến",
+      "exp_sec_13"
+    ],
+    [
+      "h2",
+      "1.8. Lựa chọn công cụ và kiến trúc thực thi",
+      "exp_sec_14"
+    ],
+    [
+      "h2",
+      "1.9. Yêu cầu đối với mạng đường và hành trình",
+      "exp_sec_15"
+    ],
+    [
+      "h2",
+      "1.10. Yêu cầu điều khiển nhóm và các khoảng thời gian",
+      "exp_sec_16"
+    ],
+    [
+      "h2",
+      "1.11. Ranh giới dữ liệu quan sát, reward và đánh giá",
+      "exp_sec_17"
+    ],
+    [
+      "h2",
+      "1.12. Phân tích tình huống gián đoạn",
+      "exp_sec_18"
+    ],
+    [
+      "h2",
+      "1.13. Thiết kế phép đo và tiêu chí đánh giá",
+      "exp_sec_19"
+    ],
+    [
+      "h2",
+      "1.14. Lựa chọn kịch bản và tiêu chí nghiệm thu",
+      "exp_sec_20"
+    ],
+    [
+      "h1",
+      "CHƯƠNG 2. PHÂN TÍCH CA SỬ DỤNG VÀ HÀNH VI HỆ THỐNG",
+      "exp_sec_21"
+    ],
+    [
+      "h2",
+      "2.1. Ca sử dụng tổng quát và quy ước đặc tả",
+      "exp_sec_22"
+    ],
+    [
+      "h2",
+      "2.2. UC01 — Mở dự án và bản đồ có tỷ lệ",
+      "exp_sec_23"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_24"
+    ],
+    [
+      "h3",
+      "Luồng thay thế và lỗi",
+      "exp_sec_25"
+    ],
+    [
+      "h3",
+      "Ràng buộc dữ liệu và kiểm chứng",
+      "exp_sec_26"
+    ],
+    [
+      "h2",
+      "2.3. UC02 — Thiết kế node, đường và làn",
+      "exp_sec_27"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_28"
+    ],
+    [
+      "h3",
+      "Luồng thay thế và lỗi",
+      "exp_sec_29"
+    ],
+    [
+      "h3",
+      "Quy tắc và tiêu chí hoàn tất",
+      "exp_sec_30"
+    ],
+    [
+      "h2",
+      "2.4. UC03 — Gán kết nối làn, đích và ưu tiên",
+      "exp_sec_31"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_32"
+    ],
+    [
+      "h3",
+      "Luồng thay thế và lỗi",
+      "exp_sec_33"
+    ],
+    [
+      "h3",
+      "Ý nghĩa thiết kế và kiểm chứng",
+      "exp_sec_34"
+    ],
+    [
+      "h2",
+      "2.5. UC04 — Đặt tín hiệu, nhóm và lịch cố định",
+      "exp_sec_35"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_36"
+    ],
+    [
+      "h3",
+      "Ngoại lệ và khác biệt điều khiển",
+      "exp_sec_37"
+    ],
+    [
+      "h3",
+      "Dữ liệu và tiêu chí hoàn tất",
+      "exp_sec_38"
+    ],
+    [
+      "h2",
+      "2.6. UC05 — Cấu hình phương tiện và nhu cầu",
+      "exp_sec_39"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_40"
+    ],
+    [
+      "h3",
+      "Quy tắc quan trọng",
+      "exp_sec_41"
+    ],
+    [
+      "h3",
+      "Lỗi và nghiệm thu",
+      "exp_sec_42"
+    ],
+    [
+      "h2",
+      "2.7. UC06 — Chạy, tạm dừng và Step Native",
+      "exp_sec_43"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_44"
+    ],
+    [
+      "h3",
+      "Ngoại lệ và quan sát",
+      "exp_sec_45"
+    ],
+    [
+      "h3",
+      "Nghiệm thu",
+      "exp_sec_46"
+    ],
+    [
+      "h2",
+      "2.8. UC07 — Hiệu chuẩn camera và ghi dữ liệu",
+      "exp_sec_47"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_48"
+    ],
+    [
+      "h3",
+      "Ví dụ kiểm tra camera",
+      "exp_sec_49"
+    ],
+    [
+      "h3",
+      "Ngoại lệ và ràng buộc",
+      "exp_sec_50"
+    ],
+    [
+      "h2",
+      "2.9. UC08 — Chốt, nối dataset và reset episode",
+      "exp_sec_51"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_52"
+    ],
+    [
+      "h3",
+      "Ngoại lệ và phục hồi",
+      "exp_sec_53"
+    ],
+    [
+      "h3",
+      "Kiểm chứng",
+      "exp_sec_54"
+    ],
+    [
+      "h2",
+      "2.10. UC09 — Huấn luyện mới bằng Native v2",
+      "exp_sec_55"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_56"
+    ],
+    [
+      "h3",
+      "Ràng buộc và ngoại lệ",
+      "exp_sec_57"
+    ],
+    [
+      "h3",
+      "Kiểm chứng và điều kiện hoàn tất",
+      "exp_sec_58"
+    ],
+    [
+      "h2",
+      "2.11. UC10 — Nhập dữ liệu đúng hợp đồng",
+      "exp_sec_59"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_60"
+    ],
+    [
+      "h3",
+      "Luồng lỗi và tính giao dịch",
+      "exp_sec_61"
+    ],
+    [
+      "h3",
+      "Nghiệm thu",
+      "exp_sec_62"
+    ],
+    [
+      "h2",
+      "2.12. UC11 — Khôi phục quá trình học",
+      "exp_sec_63"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_64"
+    ],
+    [
+      "h3",
+      "Thay đổi được và không được phép",
+      "exp_sec_65"
+    ],
+    [
+      "h3",
+      "Kiểm chứng",
+      "exp_sec_66"
+    ],
+    [
+      "h2",
+      "2.13. UC12 — Xuất và kiểm tra mô hình",
+      "exp_sec_67"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_68"
+    ],
+    [
+      "h3",
+      "Ngoại lệ và ràng buộc",
+      "exp_sec_69"
+    ],
+    [
+      "h3",
+      "Nghiệm thu",
+      "exp_sec_70"
+    ],
+    [
+      "h2",
+      "2.14. UC13 — Nạp policy và điều khiển an toàn",
+      "exp_sec_71"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_72"
+    ],
+    [
+      "h3",
+      "Ngoại lệ và trạng thái",
+      "exp_sec_73"
+    ],
+    [
+      "h3",
+      "Kiểm chứng",
+      "exp_sec_74"
+    ],
+    [
+      "h2",
+      "2.15. UC14 — Thực hiện so sánh theo cặp",
+      "exp_sec_75"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_76"
+    ],
+    [
+      "h3",
+      "Điều kiện biên",
+      "exp_sec_77"
+    ],
+    [
+      "h3",
+      "Nghiệm thu",
+      "exp_sec_78"
+    ],
+    [
+      "h2",
+      "2.16. UC15 — Đọc, lưu và xuất kết quả",
+      "exp_sec_79"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_80"
+    ],
+    [
+      "h3",
+      "Ngoại lệ và giới hạn lưu trữ",
+      "exp_sec_81"
+    ],
+    [
+      "h3",
+      "Tiêu chí kiểm chứng",
+      "exp_sec_82"
+    ],
+    [
+      "h2",
+      "2.17. UC16 — Đóng gói và chia sẻ cấu hình",
+      "exp_sec_83"
+    ],
+    [
+      "h3",
+      "Luồng thành công",
+      "exp_sec_84"
+    ],
+    [
+      "h3",
+      "Ranh giới của gói",
+      "exp_sec_85"
+    ],
+    [
+      "h3",
+      "Kiểm chứng",
+      "exp_sec_86"
+    ],
+    [
+      "h2",
+      "2.18. Biểu đồ hoạt động của các quy trình trọng tâm",
+      "exp_sec_87"
+    ],
+    [
+      "h2",
+      "2.19. Biểu đồ tuần tự và các ranh giới trao đổi",
+      "exp_sec_88"
+    ],
+    [
+      "h1",
+      "CHƯƠNG 3. THIẾT KẾ, HIỆN THỰC HÓA VÀ ĐÁNH GIÁ HỆ THỐNG",
+      "exp_sec_89"
+    ],
+    [
+      "h2",
+      "3.1. Kiến trúc tổng thể và ranh giới trách nhiệm",
+      "exp_sec_90"
+    ],
+    [
+      "h2",
+      "3.2. Mô hình miền và các nhóm lớp",
+      "exp_sec_91"
+    ],
+    [
+      "h2",
+      "3.3. Biên dịch mạng đường và kiểm tra hình học",
+      "exp_sec_92"
+    ],
+    [
+      "h2",
+      "3.4. Bước thời gian Native và quan sát đồng bộ",
+      "exp_sec_93"
+    ],
+    [
+      "h2",
+      "3.5. Bám xe, đổi làn và an toàn thân xe",
+      "exp_sec_94"
+    ],
+    [
+      "h2",
+      "3.6. Tín hiệu, nhóm và máy trạng thái an toàn",
+      "exp_sec_95"
+    ],
+    [
+      "h2",
+      "3.7. Mặt nạ hành động, free/fixed và late selection",
+      "exp_sec_96"
+    ],
+    [
+      "h2",
+      "3.8. Quan sát camera, đồng hồ và vector đặc trưng",
+      "exp_sec_97"
+    ],
+    [
+      "h2",
+      "3.9. Reward vật lý và chiết khấu theo thời gian",
+      "exp_sec_98"
+    ],
+    [
+      "h2",
+      "3.10. Mạng camera/nhóm và tính đối xứng",
+      "exp_sec_99"
+    ],
+    [
+      "h2",
+      "3.11. Decision returns, replay và cập nhật DDQN",
+      "exp_sec_100"
+    ],
+    [
+      "h2",
+      "3.12. Pipeline học, nhập dữ liệu và checkpoint",
+      "exp_sec_101"
+    ],
+    [
+      "h2",
+      "3.13. Tổ chức dataset, metadata và kiểu lưu trữ",
+      "exp_sec_102"
+    ],
+    [
+      "h2",
+      "3.14. Lưu cấu hình và suy luận triển khai",
+      "exp_sec_103"
+    ],
+    [
+      "h2",
+      "3.15. Thiết kế đánh giá và đọc kết quả",
+      "exp_sec_104"
+    ],
+    [
+      "h2",
+      "3.16. Phân tích bằng chứng hiệu năng đã lưu",
+      "exp_sec_105"
+    ],
+    [
+      "h2",
+      "3.17. Kiểm tra Native và ma trận kiểm chứng",
+      "exp_sec_106"
+    ],
+    [
+      "h2",
+      "3.18. Hạn chế hiện tại và hướng hoàn thiện kỹ thuật",
+      "exp_sec_107"
+    ],
+    [
+      "h1",
+      "KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN",
+      "exp_sec_108"
+    ],
+    [
+      "h2",
+      "1. Các kết quả đã đạt được",
+      "exp_sec_109"
+    ],
+    [
+      "h2",
+      "2. Những điểm còn hạn chế",
+      "exp_sec_110"
+    ],
+    [
+      "h2",
+      "3. Định hướng phát triển được đề xuất",
+      "exp_sec_111"
+    ],
+    [
+      "h1",
+      "TÀI LIỆU THAM KHẢO",
+      "exp_sec_112"
+    ],
+    [
+      "h1",
+      "PHỤ LỤC A. TỔ CHỨC MÃ NGUỒN VÀ CÁC GIAO DIỆN NỘI BỘ",
+      "exp_sec_113"
+    ],
+    [
+      "h2",
+      "A.1. Bản đồ mô-đun theo trách nhiệm",
+      "exp_sec_114"
+    ],
+    [
+      "h2",
+      "A.2. Giao diện C++ trọng tâm",
+      "exp_sec_115"
+    ],
+    [
+      "h2",
+      "A.3. Quy trình bảo trì một thay đổi xuyên hệ thống",
+      "exp_sec_116"
+    ],
+    [
+      "h1",
+      "PHỤ LỤC B. TỪ ĐIỂN DỮ LIỆU, CONTRACT VÀ CẤU HÌNH",
+      "exp_sec_117"
+    ],
+    [
+      "h2",
+      "B.1. Quy ước đọc từ điển",
+      "exp_sec_118"
+    ],
+    [
+      "h2",
+      "B.2. Dữ liệu hình học và phương tiện nội bộ",
+      "exp_sec_119"
+    ],
+    [
+      "h2",
+      "B.3. Camera, nhóm và snapshot",
+      "exp_sec_120"
+    ],
+    [
+      "h2",
+      "B.4. Metadata phiên và hợp đồng dữ liệu học",
+      "exp_sec_121"
+    ],
+    [
+      "h2",
+      "B.5. Bản ghi transition",
+      "exp_sec_122"
+    ],
+    [
+      "h2",
+      "B.6. Tệp CSV và các sản phẩm của một phiên",
+      "exp_sec_123"
+    ],
+    [
+      "h2",
+      "B.7. Kết quả mô phỏng và công thức chỉ số",
+      "exp_sec_124"
+    ],
+    [
+      "h2",
+      "B.8. Giao thức runner Native",
+      "exp_sec_125"
+    ],
+    [
+      "h2",
+      "B.9. Cấu hình notebook Native mới",
+      "exp_sec_126"
+    ],
+    [
+      "h3",
+      "Đường dẫn và tài sản",
+      "exp_sec_127"
+    ],
+    [
+      "h3",
+      "Tín hiệu và camera",
+      "exp_sec_128"
+    ],
+    [
+      "h3",
+      "Điều kiện giao thông",
+      "exp_sec_129"
+    ],
+    [
+      "h3",
+      "Thuật toán học",
+      "exp_sec_130"
+    ],
+    [
+      "h3",
+      "Đánh giá",
+      "exp_sec_131"
+    ],
+    [
+      "h2",
+      "B.10. Checkpoint và contract triển khai",
+      "exp_sec_132"
+    ],
+    [
+      "h2",
+      "B.11. Định dạng kịch bản và bundle",
+      "exp_sec_133"
+    ],
+    [
+      "h1",
+      "PHỤ LỤC C. GIAO DIỆN VÀ HƯỚNG DẪN VẬN HÀNH",
+      "exp_sec_134"
+    ],
+    [
+      "h2",
+      "C.1. Bố trí workspace và trình tự công việc",
+      "exp_sec_135"
+    ],
+    [
+      "h2",
+      "C.2. Thiết kế mạng mẫu bốn hướng",
+      "exp_sec_136"
+    ],
+    [
+      "h2",
+      "C.3. Tín hiệu, camera và đọc lớp hàng chờ",
+      "exp_sec_137"
+    ],
+    [
+      "h2",
+      "C.4. Thu dữ liệu và theo dõi episode",
+      "exp_sec_138"
+    ],
+    [
+      "h2",
+      "C.5. Dùng notebook và nạp chính sách",
+      "exp_sec_139"
+    ],
+    [
+      "h2",
+      "C.6. Testing, Results và bộ bàn giao một phép thử",
+      "exp_sec_140"
+    ],
+    [
+      "h1",
+      "PHỤ LỤC D. CÀI ĐẶT, KHỞI CHẠY VÀ XỬ LÝ SỰ CỐ",
+      "exp_sec_141"
+    ],
+    [
+      "h2",
+      "D.1. Chuẩn bị build Native trên Windows",
+      "exp_sec_142"
+    ],
+    [
+      "h2",
+      "D.2. Python và notebook",
+      "exp_sec_143"
+    ],
+    [
+      "h2",
+      "D.3. Thu thử một episode ngắn bằng runner",
+      "exp_sec_144"
+    ],
+    [
+      "h2",
+      "D.4. Kiểm tra Native và xác nhận suite",
+      "exp_sec_145"
+    ],
+    [
+      "h2",
+      "D.5. Bảng chẩn đoán vận hành",
+      "exp_sec_146"
+    ],
+    [
+      "h1",
+      "PHỤ LỤC E. MA TRẬN TRUY VẾT VÀ KẾ HOẠCH KIỂM CHỨNG",
+      "exp_sec_147"
+    ],
+    [
+      "h2",
+      "E.1. Truy vết yêu cầu tới mã và ca kiểm tra",
+      "exp_sec_148"
+    ],
+    [
+      "h2",
+      "E.2. Bộ tình huống chấp nhận đề xuất",
+      "exp_sec_149"
+    ],
+    [
+      "h2",
+      "E.3. Phân biệt kết quả kiểm tra và kế hoạch thí nghiệm",
+      "exp_sec_150"
+    ],
+    [
+      "h2",
+      "E.4. Bộ hồ sơ nên giữ khi nghiệm thu",
+      "exp_sec_151"
+    ]
+  ],
+  "figures": [
+    [
+      "Hình 2.1. Vai trò và nhóm ca sử dụng của Traffic Lab",
+      "exp_fig_1"
+    ],
+    [
+      "Hình 2.2. Thiết kế, kiểm tra kết nối và lưu một kịch bản",
+      "exp_fig_2"
+    ],
+    [
+      "Hình 2.3. Ghi, chốt và bắt đầu episode tiếp theo",
+      "exp_fig_3"
+    ],
+    [
+      "Hình 2.4. Huấn luyện và lựa chọn mô hình trên Native",
+      "exp_fig_4"
+    ],
+    [
+      "Hình 2.5. Kế hoạch thử theo cặp và lưu kết quả",
+      "exp_fig_5"
+    ],
+    [
+      "Hình 2.6. RESET, STEP và phản hồi giữa Python với runner Native",
+      "exp_fig_6"
+    ],
+    [
+      "Hình 2.7. Suy luận policy và thực thi qua bộ điều khiển tín hiệu",
+      "exp_fig_7"
+    ],
+    [
+      "Hình 2.8. Nhập nhiều phiên như một giao dịch của replay",
+      "exp_fig_8"
+    ],
+    [
+      "Hình 2.9. Lưu và mở gói cấu hình",
+      "exp_fig_9"
+    ],
+    [
+      "Hình 3.1. Các khối thực thi và đường dữ liệu chính của Native",
+      "exp_fig_10"
+    ],
+    [
+      "Hình 3.2. Mô hình miền giao thông, quan sát và học",
+      "exp_fig_11"
+    ],
+    [
+      "Hình 3.3. Các lớp cốt lõi của thu thập dữ liệu và controller",
+      "exp_fig_12"
+    ],
+    [
+      "Hình 3.4. Từ thiết kế đường đến hành lang chuyển động được phép",
+      "exp_fig_13"
+    ],
+    [
+      "Hình 3.5. Các lớp thời gian và xử lý trong một lượt Native",
+      "exp_fig_14"
+    ],
+    [
+      "Hình 3.6. Máy trạng thái đổi nhóm của controller hiện hành",
+      "exp_fig_15"
+    ],
+    [
+      "Hình 3.7. Thứ tự các khối đầu vào của camera model",
+      "exp_fig_16"
+    ],
+    [
+      "Hình 3.8. Ví dụ tuổi lớp độc lập giữa hai camera",
+      "exp_fig_17"
+    ],
+    [
+      "Hình 3.9. Mã hóa camera, attention nhóm và đầu dueling có mask",
+      "exp_fig_18"
+    ],
+    [
+      "Hình 3.10. Gộp thời gian và tích lũy return qua các quyết định",
+      "exp_fig_19"
+    ],
+    [
+      "Hình 3.11. Các tài sản khác nhau của học, khôi phục và triển khai",
+      "exp_fig_20"
+    ],
+    [
+      "Hình 3.12. Nội dung và ranh giới của gói cấu hình",
+      "exp_fig_21"
+    ],
+    [
+      "Hình 3.13. Phân tách seed học, validation và final test",
+      "exp_fig_22"
+    ],
+    [
+      "Hình C.1. Điều hướng các workspace theo công việc",
+      "exp_fig_23"
+    ],
+    [
+      "Hình C.2. Bản đồ PNG đầu vào Map/4_Lanes của dự án",
+      "exp_fig_24"
+    ]
+  ],
+  "tables": [
+    [
+      "Bảng 1. TÓM TẮT VÀ PHẠM VI KHẢO SÁT",
+      "exp_tab_1"
+    ],
+    [
+      "Bảng 2. DANH MỤC KÝ HIỆU VÀ CHỮ VIẾT TẮT",
+      "exp_tab_2"
+    ],
+    [
+      "Bảng 1.1. Mục tiêu tổng quát và mục tiêu cụ thể",
+      "exp_tab_3"
+    ],
+    [
+      "Bảng 1.2. Đối tượng, phạm vi và ranh giới hệ thống",
+      "exp_tab_4"
+    ],
+    [
+      "Bảng 1.3. Phân tích các tác nhân hệ thống",
+      "exp_tab_5"
+    ],
+    [
+      "Bảng 1.4. Yêu cầu chức năng",
+      "exp_tab_6"
+    ],
+    [
+      "Bảng 1.5. Yêu cầu phi chức năng và các bất biến",
+      "exp_tab_7"
+    ],
+    [
+      "Bảng 1.6. Lựa chọn công cụ và kiến trúc thực thi",
+      "exp_tab_8"
+    ],
+    [
+      "Bảng 1.7. Yêu cầu điều khiển nhóm và các khoảng thời gian",
+      "exp_tab_9"
+    ],
+    [
+      "Bảng 1.8. Phân tích tình huống gián đoạn",
+      "exp_tab_10"
+    ],
+    [
+      "Bảng 1.9. Thiết kế phép đo và tiêu chí đánh giá",
+      "exp_tab_11"
+    ],
+    [
+      "Bảng 2.1. Ca sử dụng tổng quát và quy ước đặc tả",
+      "exp_tab_12"
+    ],
+    [
+      "Bảng 2.2. UC01 — Mở dự án và bản đồ có tỷ lệ",
+      "exp_tab_13"
+    ],
+    [
+      "Bảng 2.3. UC01: Luồng thay thế và lỗi",
+      "exp_tab_14"
+    ],
+    [
+      "Bảng 2.4. UC02 — Thiết kế node, đường và làn",
+      "exp_tab_15"
+    ],
+    [
+      "Bảng 2.5. UC03 — Gán kết nối làn, đích và ưu tiên",
+      "exp_tab_16"
+    ],
+    [
+      "Bảng 2.6. UC03: Luồng thay thế và lỗi",
+      "exp_tab_17"
+    ],
+    [
+      "Bảng 2.7. UC04 — Đặt tín hiệu, nhóm và lịch cố định",
+      "exp_tab_18"
+    ],
+    [
+      "Bảng 2.8. UC05 — Cấu hình phương tiện và nhu cầu",
+      "exp_tab_19"
+    ],
+    [
+      "Bảng 2.9. UC06 — Chạy, tạm dừng và Step Native",
+      "exp_tab_20"
+    ],
+    [
+      "Bảng 2.10. UC07 — Hiệu chuẩn camera và ghi dữ liệu",
+      "exp_tab_21"
+    ],
+    [
+      "Bảng 2.11. UC08 — Chốt, nối dataset và reset episode",
+      "exp_tab_22"
+    ],
+    [
+      "Bảng 2.12. UC09 — Huấn luyện mới bằng Native v2",
+      "exp_tab_23"
+    ],
+    [
+      "Bảng 2.13. UC10 — Nhập dữ liệu đúng hợp đồng",
+      "exp_tab_24"
+    ],
+    [
+      "Bảng 2.14. UC11 — Khôi phục quá trình học",
+      "exp_tab_25"
+    ],
+    [
+      "Bảng 2.15. UC12 — Xuất và kiểm tra mô hình",
+      "exp_tab_26"
+    ],
+    [
+      "Bảng 2.16. UC13 — Nạp policy và điều khiển an toàn",
+      "exp_tab_27"
+    ],
+    [
+      "Bảng 2.17. UC14 — Thực hiện so sánh theo cặp",
+      "exp_tab_28"
+    ],
+    [
+      "Bảng 2.18. UC15 — Đọc, lưu và xuất kết quả",
+      "exp_tab_29"
+    ],
+    [
+      "Bảng 2.19. UC16 — Đóng gói và chia sẻ cấu hình",
+      "exp_tab_30"
+    ],
+    [
+      "Bảng 3.1. Kiến trúc tổng thể và ranh giới trách nhiệm",
+      "exp_tab_31"
+    ],
+    [
+      "Bảng 3.2. Biên dịch mạng đường và kiểm tra hình học",
+      "exp_tab_32"
+    ],
+    [
+      "Bảng 3.3. Tín hiệu, nhóm và máy trạng thái an toàn",
+      "exp_tab_33"
+    ],
+    [
+      "Bảng 3.4. Mặt nạ hành động, free/fixed và late selection",
+      "exp_tab_34"
+    ],
+    [
+      "Bảng 3.5. Quan sát camera, đồng hồ và vector đặc trưng",
+      "exp_tab_35"
+    ],
+    [
+      "Bảng 3.6. Mạng camera/nhóm và tính đối xứng",
+      "exp_tab_36"
+    ],
+    [
+      "Bảng 3.7. Tổ chức dataset, metadata và kiểu lưu trữ",
+      "exp_tab_37"
+    ],
+    [
+      "Bảng 3.8. Thiết kế đánh giá và đọc kết quả",
+      "exp_tab_38"
+    ],
+    [
+      "Bảng 3.9. Phân tích bằng chứng hiệu năng đã lưu",
+      "exp_tab_39"
+    ],
+    [
+      "Bảng 3.10. Kiểm tra Native và ma trận kiểm chứng",
+      "exp_tab_40"
+    ],
+    [
+      "Bảng 3.11. Kiểm tra Native và ma trận kiểm chứng",
+      "exp_tab_41"
+    ],
+    [
+      "Bảng A.1. Bản đồ mô-đun theo trách nhiệm",
+      "exp_tab_42"
+    ],
+    [
+      "Bảng A.2. Giao diện C++ trọng tâm",
+      "exp_tab_43"
+    ],
+    [
+      "Bảng B.1. Dữ liệu hình học và phương tiện nội bộ",
+      "exp_tab_44"
+    ],
+    [
+      "Bảng B.2. Dữ liệu hình học và phương tiện nội bộ",
+      "exp_tab_45"
+    ],
+    [
+      "Bảng B.3. Camera, nhóm và snapshot",
+      "exp_tab_46"
+    ],
+    [
+      "Bảng B.4. Metadata phiên và hợp đồng dữ liệu học",
+      "exp_tab_47"
+    ],
+    [
+      "Bảng B.5. Bản ghi transition",
+      "exp_tab_48"
+    ],
+    [
+      "Bảng B.6. Tệp CSV và các sản phẩm của một phiên",
+      "exp_tab_49"
+    ],
+    [
+      "Bảng B.7. Kết quả mô phỏng và công thức chỉ số",
+      "exp_tab_50"
+    ],
+    [
+      "Bảng B.8. Giao thức runner Native",
+      "exp_tab_51"
+    ],
+    [
+      "Bảng B.9. Đường dẫn và tài sản",
+      "exp_tab_52"
+    ],
+    [
+      "Bảng B.10. Tín hiệu và camera",
+      "exp_tab_53"
+    ],
+    [
+      "Bảng B.11. Điều kiện giao thông",
+      "exp_tab_54"
+    ],
+    [
+      "Bảng B.12. Thuật toán học",
+      "exp_tab_55"
+    ],
+    [
+      "Bảng B.13. Đánh giá",
+      "exp_tab_56"
+    ],
+    [
+      "Bảng B.14. Checkpoint và contract triển khai",
+      "exp_tab_57"
+    ],
+    [
+      "Bảng B.15. Định dạng kịch bản và bundle",
+      "exp_tab_58"
+    ],
+    [
+      "Bảng C.1. Bố trí workspace và trình tự công việc",
+      "exp_tab_59"
+    ],
+    [
+      "Bảng C.2. Tín hiệu, camera và đọc lớp hàng chờ",
+      "exp_tab_60"
+    ],
+    [
+      "Bảng D.1. Bảng chẩn đoán vận hành",
+      "exp_tab_61"
+    ],
+    [
+      "Bảng E.1. Truy vết yêu cầu tới mã và ca kiểm tra",
+      "exp_tab_62"
+    ],
+    [
+      "Bảng E.2. Bộ tình huống chấp nhận đề xuất",
+      "exp_tab_63"
+    ]
+  ]
+}
