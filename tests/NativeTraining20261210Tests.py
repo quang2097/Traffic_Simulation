@@ -1,5 +1,6 @@
 """Current-only Native learner, symmetry, duration accounting and full recovery."""
 import contextlib
+import ast
 import copy
 import io
 import json
@@ -18,10 +19,12 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
 from native_training_20261210 import (
-    Config, Paths, Signals, CameraGroupQNetwork, NativeTrainer, DecisionReturns, Replay, discounted_cost, export_policy, VERSION,
+    Config, Paths, Signals, CameraGroupQNetwork, NativeTrainer, NativeSession, DecisionReturns, Replay, discounted_cost, export_policy, VERSION,
 )
 from camera_observations import classified_action_mask, camera_group_observation
 from rl_policy_worker import Policy
+from native_runner import native_runner_path
+from export_notebook_weights import training_reward_profile
 
 
 class NativeTraining20261210Tests(unittest.TestCase):
@@ -149,6 +152,174 @@ class NativeTraining20261210Tests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "older weights are not accepted"):
                 NativeTrainer(cfg).load_checkpoint(path)
 
+    def import_fixture(self, root):
+        """Small complete recordings with real model masks, no simulator job."""
+        cfg = Config(); cfg.learning.device = "cpu"
+        cfg.paths.dataset_dir = str(root); cfg.learning.return_horizon_s = 1.
+        trainer = NativeTrainer(cfg); layout, observation = self.observation()
+        trainer.model = CameraGroupQNetwork(layout, 4, cfg.signals, 16)
+        trainer.meta = dict(schema=9, observation_schema="traffic_queue_cameras_v4",
+            controller_mode="late_green_v1", **self.reward_meta(6.),
+            group_count=4, camera_layout=layout, remove_stopped_open_junctions=True,
+            open_junction_timeout_s=cfg.traffic.open_junction_timeout_s)
+        mask = trainer.model.compute_action_mask(torch.from_numpy(observation))[0].int().tolist()
+        def recording(name, seed):
+            directory = root/name; directory.mkdir()
+            meta = dict(trainer.meta, session_id=name, seed=seed)
+            (directory/"metadata.json").write_text(json.dumps(meta))
+            (directory/"environment.json").write_text(json.dumps(dict(engine="Native", meters_per_pixel=1.)))
+            rows = [dict(schema=9, controller_mode="late_green_v1", reward_version="sum_max_wait_v3",
+                session_id=name, seed=seed, group_count=4, time=float(i), next_time=float(i+1),
+                observation=observation[0].tolist(), next_observation=observation[0].tolist(),
+                action_mask=mask, next_action_mask=mask, action=4, decision_kind="green", next_decision_kind="green",
+                reward=-1., duration_s=1., reward_discounting="continuous_rate_trace_v1", reward_trace=[[0., 1., 1.]],
+                done=i==2, truncated=i==2, terminated=False, forced_switch=False) for i in range(3)]
+            path = directory/"transitions.jsonl"
+            path.write_text("".join(json.dumps(row)+"\n" for row in rows))
+            return path, rows
+        return trainer, recording
+
+    def test_failed_import_does_not_commit_partial_replay_or_seeds(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); trainer, recording = self.import_fixture(root)
+            recording("a", 123); recording("b", trainer.cfg.evaluation.validation_seeds[0])
+            trainer.replay.add(self.transition(4, -5., 1.))
+            replay = trainer.replay; seeds = trainer.used_seeds.copy()
+            priorities = replay.priorities.copy(); strata = replay.strata.copy()
+            with self.assertRaisesRegex(ValueError, "reserved"):
+                trainer.import_dataset()
+            self.assertIs(trainer.replay, replay)
+            self.assertEqual(len(replay.rows), 1); self.assertEqual(replay.position, 1)
+            np.testing.assert_array_equal(replay.priorities, priorities)
+            np.testing.assert_array_equal(replay.strata, strata)
+            self.assertEqual(trainer.used_seeds, seeds)
+            # Correct the rejected episode and retry: each episode enters once.
+            path = root/"b/metadata.json"; meta = json.loads(path.read_text()); meta["seed"] = 124
+            path.write_text(json.dumps(meta))
+            path = root/"b/transitions.jsonl"
+            rows = [json.loads(line) for line in path.read_text().splitlines()]
+            for row in rows: row["seed"] = 124
+            path.write_text("".join(json.dumps(row)+"\n" for row in rows))
+            with contextlib.redirect_stdout(io.StringIO()): trainer.import_dataset()
+            self.assertEqual(len(trainer.replay.rows), 7)
+            self.assertEqual(trainer.used_seeds, seeds | {123, 124})
+
+    def test_import_rejects_bad_clocks_actions_and_startup_traces(self):
+        def wrong_duration(rows): rows[-1]["next_time"] += 1.
+        def missing_start(rows):
+            for row in rows: row["time"] += 5.; row["next_time"] += 5.
+        def negative_action(rows): rows[-1]["action"] = -1
+        def boolean_action(rows): rows[-1]["action"] = True
+        def invalid_kind(rows): rows[-1]["decision_kind"] = "select_green"
+        def startup_trace(rows):
+            # A required-only startup step still needs a valid physical trace.
+            for key in ("observation", "next_observation"):
+                rows[0][key] = rows[0][key].copy(); rows[0][key][19] = 1.
+            rows[1]["observation"] = rows[0]["next_observation"]
+            rows[0]["action_mask"] = rows[0]["next_action_mask"] = [0,0,0,0,1]
+            rows[1]["action_mask"] = [0,0,0,0,1]
+            rows[0]["decision_kind"] = rows[0]["next_decision_kind"] = rows[1]["decision_kind"] = "locked"
+            rows[0]["reward_trace"] = [[0., .5, 1.]]
+        for mutate, message in ((wrong_duration, "duration"), (missing_start, "zero"),
+                                (negative_action, "action"), (boolean_action, "action"),
+                                (invalid_kind, "decision kind"), (startup_trace, "trace")):
+            with self.subTest(case=mutate.__name__), tempfile.TemporaryDirectory() as temporary:
+                trainer, recording = self.import_fixture(Path(temporary))
+                path, rows = recording("a", 123); mutate(rows)
+                path.write_text("".join(json.dumps(row)+"\n" for row in rows))
+                with self.assertRaisesRegex(ValueError, message): trainer.import_dataset()
+                self.assertEqual(len(trainer.replay.rows), 0)
+
+    def test_export_rejects_different_camera_bindings_before_writing(self):
+        layout, _ = self.observation(); cfg = Config()
+        model = CameraGroupQNetwork(layout, 4, cfg.signals, 16)
+        changed = copy.deepcopy(layout)
+        changed[0]["group"], changed[1]["group"] = changed[1]["group"], changed[0]["group"]
+        with tempfile.TemporaryDirectory() as temporary:
+            output = Path(temporary)/"export"
+            with self.assertRaisesRegex(ValueError, "camera.*(binding|mapping)"):
+                export_policy(model, dict(camera_layout=changed, group_count=4), cfg, output)
+            self.assertFalse(output.exists())
+
+    def test_native_session_rejects_invalid_actions_without_sending_step(self):
+        session = NativeSession.__new__(NativeSession)
+        session.last = dict(action_mask=[0,1,1,1,1])
+        with patch.object(session, "call", return_value={}) as call:
+            for action in (-1, 5, True, np.bool_(True), 1., "1", 0):
+                with self.subTest(action=action), self.assertRaisesRegex(ValueError, "Illegal action"):
+                    session.step(action)
+            call.assert_not_called()
+            session.step(np.int64(1)); call.assert_called_once_with("STEP 1")
+
+    def test_native_empty_camera_class_ages_advance(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            cfg = self.cfg(Path(temporary)); cfg.traffic.zero_probability = 1.
+            with NativeSession(cfg, Path(temporary)/"clocks", 457, 1, 3.) as session:
+                info = session.last
+                while not info["done"]: info = session.step(int(np.flatnonzero(info["action_mask"])[0]))
+                cameras = len(info["camera_layout"])
+                observation = np.asarray(info["observation"])
+                np.testing.assert_array_equal(observation[:cameras], 0)
+                np.testing.assert_allclose(observation[cameras:2*cameras], info["time"], atol=1e-5)
+
+    def test_runner_follows_cmake_layout_and_rejects_stale_root_alias(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary); build = root/"build"; build.mkdir()
+            binary_name = "traffic_training.exe" if os.name == "nt" else "traffic_training"
+            original = build/binary_name; original.touch()
+            self.assertEqual(native_runner_path(root), original)
+            cache = build/"CMakeCache.txt"
+            cache.write_text("CMAKE_BUILD_TYPE:STRING=Release\n")
+            self.assertEqual(native_runner_path(root), original)
+            cache.write_text("CMAKE_CONFIGURATION_TYPES:STRING=Debug;Release;RelWithDebInfo\n")
+            release = build/"Release"/binary_name; release.parent.mkdir(); release.touch()
+            self.assertEqual(native_runner_path(root), release)
+            release.unlink()
+            with self.assertRaisesRegex(FileNotFoundError, "Release"):
+                native_runner_path(root)
+            cache.write_text("CMAKE_CONFIGURATION_TYPES:STRING=Debug\n")
+            with self.assertRaisesRegex(FileNotFoundError, "Release"):
+                native_runner_path(root)
+
+    def reward_meta(self, scale):
+        return dict(reward_version="sum_max_wait_v3", max_wait_threshold_s=0., max_wait_penalty_weight=1.,
+            max_wait_penalty_curve="squared_wait", max_wait_scale_s=scale,
+            delay_population="camera_visible_stopped_vehicles", reward_discounting="continuous_rate_trace_v1",
+            green_history_rule="since_last_green_start")
+
+    def test_recorded_reward_scales_are_preserved_and_invalid_scales_rejected(self):
+        for version in ("sum_max_wait_v3", "mean_max_wait_v2"):
+            for scale in (6., 10., 17.):
+                meta = self.reward_meta(scale); meta["reward_version"] = version
+                if version == "mean_max_wait_v2":
+                    meta.update(mean_wait_scale_s=scale, mean_wait_penalty_weight=1.,
+                                mean_wait_population="active_vehicles_since_last_signal")
+                with self.subTest(version=version, scale=scale):
+                    self.assertEqual(training_reward_profile(meta)["max_wait_scale_s"], scale)
+                for key in ("max_wait_scale_s", "mean_wait_scale_s") if version == "mean_max_wait_v2" else ("max_wait_scale_s",):
+                    for invalid in (0., -1., math.inf, math.nan, True, "6"):
+                        with self.subTest(version=version, key=key, invalid=invalid), self.assertRaisesRegex(ValueError, "scale"):
+                            training_reward_profile({**meta, key: invalid})
+
+    def test_embedded_training_functions_match_the_tested_sources(self):
+        expected = {}
+        for file, name in (("export_notebook_weights.py", "training_reward_profile"),
+                           ("classification_notebook.py", "train_live_ddqn")):
+            tree = ast.parse((ROOT/"scripts"/file).read_text(encoding="utf-8"))
+            expected[name] = ast.dump(next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == name))
+        for file in ("train 1232026.ipynb", "train 1232026 colab.ipynb",
+                     "train_1232026_updated.ipynb", "train_1232026_updated copy.ipynb"):
+            book = json.loads((ROOT/"training script"/file).read_text(encoding="utf-8"))
+            for cell in book["cells"]:
+                if cell.get("id") not in ("helpers", "export-helper"): continue
+                tree = ast.parse("".join(cell["source"]))
+                functions = {n.name: ast.dump(n) for n in tree.body if isinstance(n, ast.FunctionDef)}
+                names = ["training_reward_profile"]
+                if cell["id"] == "helpers" and "colab" not in file: names.append("train_live_ddqn")
+                for name in names:
+                    with self.subTest(notebook=file, cell=cell["id"], function=name):
+                        self.assertEqual(functions.get(name), expected[name], "Refresh the embedded helper without replacing user settings/outputs")
+
     def test_masks_match_current_controller_and_all_locks(self):
         layout, x = self.observation()
         for order in ("free", "fixed"):
@@ -192,7 +363,7 @@ class NativeTraining20261210Tests(unittest.TestCase):
             for parameter in model.parameters(): parameter.zero_()
             model.group_head[-1].bias.fill_(10.)
         with tempfile.TemporaryDirectory() as temporary:
-            exported = export_policy(model, dict(camera_layout=layout, group_count=4), cfg, temporary)
+            exported = export_policy(model, dict(camera_layout=layout, group_count=4, **self.reward_meta(6.)), cfg, temporary)
             mask = model.compute_action_mask(torch.from_numpy(x)).numpy()[0].astype(int).tolist()
             for name in ("torchscript", "onnx"):
                 policy = Policy(exported[name]); self.assertEqual(policy.timing["group_order"], "fixed")
@@ -200,7 +371,7 @@ class NativeTraining20261210Tests(unittest.TestCase):
                 self.assertTrue(mask[requests.index(1) if any(requests) else 4])
                 # This transport check exercises the actual C++ policy client,
                 # independently of whether random initial Q values are useful.
-                binary = ROOT/"build/practical_policy_runtime_tests.exe"
+                binary = native_runner_path(ROOT).with_name("practical_policy_runtime_tests.exe")
                 if os.name == "nt" and binary.is_file():
                     result = subprocess.run([str(binary), sys.executable, str(ROOT/"scripts/rl_policy_worker.py"),
                         exported[name], "4", "5", "1", "fixed"], capture_output=True, text=True, timeout=45)
@@ -249,6 +420,7 @@ class NativeTraining20261210Tests(unittest.TestCase):
             for extension in ("torchscript", "onnx"):
                 policy = Policy(exported[extension]); self.assertTrue(policy.late_selection)
                 self.assertEqual(policy.config["architecture"], VERSION)
+                self.assertEqual(policy.config["reward_profile"], training_reward_profile(trainer.meta))
                 requests = policy.predict(sample["observation"].tolist(), sample["action_mask"].astype(int).tolist())
                 action = requests.index(1) if any(requests) else 4
                 self.assertTrue(sample["action_mask"][action])

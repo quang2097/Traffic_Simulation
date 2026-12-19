@@ -464,7 +464,12 @@ def main():
             settings["groups"] = args.camera_groups
         with TrafficLightEnv(args.map, args.nodes, args.signals, Path(args.output)/"online-data", **settings) as env:
             def reset_episode():
+                nonlocal matching_reward
                 choice=sampler.next();obs,info=env.reset(**choice)
+                actual=json.loads((Path(info['directory'])/'metadata.json').read_text(encoding='utf-8-sig'))
+                if matching_reward and training_reward_profile(actual)!=metadata.get('reward_profile'):
+                    replay.clear();matching_reward=False
+                    print('Live physical reward profile differs: offline replay is excluded.',flush=True)
                 entry=dict(index=len(online_episodes)+1,**choice,directory=info['directory'],initial_spawn_rates=info['spawn_rates'],vehicle_speed_profiles=info['vehicle_speed_profiles'],removed_open_junction_vehicles=info['removed_open_junction_vehicles'])
                 online_episodes.append(entry);online_seeds.add(choice['seed'])
                 log=Path(args.output)/'live_episode_settings.jsonl'

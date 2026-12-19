@@ -5,3 +5,4 @@ __pycache__/
 /build2/
 /build3/
 /build*/
+/output/

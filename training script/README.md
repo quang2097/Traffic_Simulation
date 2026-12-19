@@ -13,6 +13,12 @@ the actual camera calibration and load in **RL controller → Auto**.
 See [the complete new workflow and recovery guide](../docs/NATIVE_TRAINING_12102026.md).
 The earlier notebooks below remain separate and intact.
 
+Native training changes must pass the bounded `native_training_20261210` suite
+and the `native-training` CTest label, including in headless builds. The suite
+guards atomic dataset imports/retries, clocks and reward traces, action types,
+and exported camera bindings. See the guide's **Maintenance checks** before
+changing import, return reconstruction or export behavior.
+
 **v2 Hold fix:** restart the kernel and training from a new output folder; do not
 resume the v1 checkpoint. Forced maximum-red outcomes now remain in replay under
 the requested action, and observed returns span 60 simulated seconds by default.

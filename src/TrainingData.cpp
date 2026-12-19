@@ -461,12 +461,12 @@ namespace traffic
             if (!inserted && clock.category != q.category)
             {
                 queueChanges_.push_back({region.lightId, region.group, clock.category, q.category, now, now - clock.changed});
-                if ((clock.category > 0) != (q.category > 0))
-                    clock.changed = now;
-                clock.category = q.category;
+                // This model input is class age, including a stable None class.
+                // Occupied/empty duration is a different observation contract.
+                clock = {q.category, now};
             }
-            q.queueChanged = q.category > 0 ? clock.changed : now;
-            q.queueAge = q.category > 0 ? now - clock.changed : 0.;
+            q.queueChanged = clock.changed;
+            q.queueAge = now - clock.changed;
         }
         for (auto it = queueClocks_.begin(); it != queueClocks_.end();)
             if (!active.count(it->first))

@@ -371,10 +371,14 @@ Never reset queue age because a signal changes phase unless the camera's class a
 
 ```text
 cost = delta(camera_visible_stopped_vehicle_seconds)
-     + delta(integral((current_max_stop_s / 10)^2 dt))
+     + delta(integral((current_max_stop_s / max_wait_scale_s)^2 dt))
      + switch_penalty * actual_switches
 raw reward = -cost
 ```
+
+Use the recording's validated `max_wait_scale_s`: the current Native build uses
+6 seconds, while historical recordings can use 10. Preserve this value through
+loading/export and reject mixed-profile replay even when reward versions match.
 
 Stopped vehicles seen by overlapping cameras are deduplicated within each group before accumulating the visible-delay term. Group rewards partition the global terms and sum to the joint reward. Maximum-wait urgency uses the current simulator-wide since-light maximum, including waits outside a particular camera's visibility.
 
@@ -800,6 +804,10 @@ The deployment eligibility rule has multiple implementations that must remain eq
 - Current since-light stop timers, current stopped bursts and lifetime/trip statistics remain separate.
 - Whole-seed data separation survives augmentation and live replay.
 - Model metadata describes the graph/data actually used; changing a label alone does not convert it.
+- Dataset import failure leaves replay/priorities/ring position and used seeds unchanged; retrying cannot duplicate a partially committed batch.
+- Native transition duration agrees with the actual episode-clock advance. Validate all traces, including startup steps, and match export bindings to the network's membership buffer rather than input width alone.
+- Both Python training APIs use `native_runner.py` to select the configured single-config or Release output. Do not restore hard-coded build-root paths that can select an old executable after a generator change.
+- Preserve finite positive reward scales from recording metadata through export. Equal reward-version labels do not make different scales compatible for live/offline replay; compare full profiles and refresh embedded notebook helpers together.
 - Saving/loading or optimizing code must not silently change demand, camera framing or enabled removal/completion rules.
 
 ### Implemented boundaries and unresolved validation questions

@@ -504,7 +504,11 @@ struct SimulationViewTestAccess {
         while(view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Camera policy inference timed out");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
         require(view.policyHoldEnabled_,"Camera model could not control the simulation");
         auto state=view.trainingSnapshot();const auto& contract=view.policyRuntime_.contract();auto values=cameraClassificationFeatures(state,contract.cameras,contract.cameraTiming,contract.greenHistory);require(values.size()==(contract.greenHistory?36:contract.cameraTiming?32:24) && state.lights.size()==8,"Camera inference width differs from recording");
-        ImGui::NewFrame();ImGui::LogToBuffer();view.frame(0);const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
+        // Observations are intentionally collapsed in the normal sidebar. Open
+        // that section explicitly, as the group-observation smoke test does.
+        ImGui::NewFrame();ImGui::Begin("Camera policy observations test");
+        ImGui::GetStateStorage()->SetInt(ImGui::GetID("Live policy observations"),1);
+        ImGui::LogToBuffer();view.policyPanel();const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();
         require(text.find("Individual camera classifications")!=std::string::npos,"RL section does not display individual camera classes");
         if(contract.cameraTiming)require(text.find("queue ages")!=std::string::npos,"RL section omits the timed camera inputs");
         require(text.find("Loaded policy groups: 4")!=std::string::npos && text.find("Model actions: 4 group requests + Hold = 5")!=std::string::npos,"Panel reports the wrong model group/action count");
