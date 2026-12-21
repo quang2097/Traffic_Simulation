@@ -10,7 +10,8 @@ SETTING_DESCRIPTIONS={
     'RUN_LIVE_TRAINING': 'True runs Native DDQN after loading or offline training. False skips that learning stage even when ONLINE_STEPS is nonzero. Offline CQL can still run per-epoch Native validation when enabled in 3D. No need to edit the Title 6 code.',
     'PROJECT_ROOT': 'Local Traffic_Simulation project folder containing scripts/ and the built build/traffic_training.exe Native runner used for live training and validation.',
     'LIVE_MAP': 'PNG map image for the live Native scenario. Keep it matched to the node and signal files below.',
-    'LIVE_NODES': 'The .nodes road network for LIVE_MAP, including lanes, permitted turns, spawn nodes and destinations. Lane exits must be assigned before live training.',
+    'LIVE_METERS_PER_PIXEL': 'Physical map scale in meters per image pixel. Use the same Meters / pixel value shown in Project > Files and map scale when saving the network. Applies to CQL validation, live DDQN and greedy validation. For the current 1024-pixel 4_way map, use 0.08; 1.0 means a different physical map size.',
+    'LIVE_NODES': 'The .nodes road network for LIVE_MAP, including lanes, permitted turns, spawn nodes and destinations. Keep LIVE_METERS_PER_PIXEL matched to its authored coordinates; missing manual lane connections produce a warning.',
     'LIVE_SIGNALS': 'The .nodes.signals file containing the scenario traffic lights and their geometry. The observed camera/signal IDs must match the dataset and model layout.',
     'LIVE_GROUPS': 'One zero-based group number per signal in signal-file order, separated by commas. For signals 1-8 here, 0,1,0,1,2,3,2,3 gives four groups with two cameras each. The viewer labels these Groups 1-4.',
     'TRAINING_SEED': 'One integer controlling model initialization, learning samples/exploration and the offline whole-seed data split. It does not set every traffic episode to this seed. Use another value for a separate model-training run.',
@@ -77,6 +78,7 @@ def configuration_cells(values=None):
         ('OUTPUT_DIR','output_dir','C:/Users/Uokbr/Downloads/cql_weights_v3_run2'),('RESUME_WEIGHTS','resume_weights',''),
         ('RUN_LIVE_TRAINING',None,False),('PROJECT_ROOT','project_root','D:/whateveraboutit/Traffic_Simulation'),
         ('LIVE_MAP','live_map','D:/whateveraboutit/Traffic_Simulation/Map/4_Lanes.png'),
+        ('LIVE_METERS_PER_PIXEL','live_meters_per_pixel',1.),
         ('LIVE_NODES','live_nodes','D:/whateveraboutit/Traffic_Simulation/Map/4_Lanes.nodes'),
         ('LIVE_SIGNALS','live_signals','D:/whateveraboutit/Traffic_Simulation/Map/4_Lanes.nodes.signals'),
         ('LIVE_GROUPS','live_groups','0,1,0,1,2,3,2,3')],
@@ -85,7 +87,7 @@ def configuration_cells(values=None):
         'RUN_LIVE_TRAINING=False runs offline CQL only. No uncommenting in Title 6 is needed.\n'
         'Use a separate output folder to retain earlier exports for comparison.\n'
         'Live training and validation always use Native; no SUMO runtime is required.\n'
-        'Live paths select the local simulator scenario; LIVE_GROUPS uses zero-based group numbers.'),
+        'Live paths and LIVE_METERS_PER_PIXEL select the local simulator scenario; LIVE_GROUPS uses zero-based group numbers.'),
         ('configuration-offline','3B. Offline CQL and shared learning settings',[
         ('TRAINING_SEED','seed',42),('USE_GPU',None,True),('HIDDEN_DIMS','hidden_dims',(256,256,128)),
         ('CQL_EPOCHS','cql_epochs',200),('CQL_BATCH_SIZE','cql_batch_size',128),('CQL_LR','cql_lr',.0002),

@@ -24,7 +24,7 @@ from WaitFairnessTests import fair_fixture
 
 
 def record(root,late=True,reward="sum_max_wait_v3"):
-    with TrafficLightEnv(ROOT/'Map/hallo.png',ROOT/'Map/hallo.nodes',ROOT/'Map/hallo.nodes.signals',root,
+    with TrafficLightEnv(ROOT/'tests/fixtures/native-camera-groups/map.png',ROOT/'tests/fixtures/native-camera-groups/network.nodes',ROOT/'tests/fixtures/native-camera-groups/network.nodes.signals',root,
             observation_schema='cameras-timed',late_selection=late,reward_profile=reward,duration=40,tg=2,tr=2,yellow=1,min_green=1,
             max_red=0,max_vehicles=1,min_rate=2,max_rate=2,zero_probability=0) as env:
         for seed in (170,171,172):
@@ -89,7 +89,7 @@ class LateDecisionTests(unittest.TestCase):
                     self.assertTrue(r['action_mask'][requests.index(1)])
             command=[sys.executable,str(ROOT/'scripts/train_traffic_policy.py'),str(root/'data'),'--output',str(root/'cli'),
                      '--updates','1','--batch-size','4','--gamma-per-second','.97','--online-steps','2','--online-duration','8',
-                     '--map',str(ROOT/'Map/hallo.png'),'--nodes',str(ROOT/'Map/hallo.nodes'),'--signals',str(ROOT/'Map/hallo.nodes.signals')]
+                     '--map',str(ROOT/'tests/fixtures/native-camera-groups/map.png'),'--nodes',str(ROOT/'tests/fixtures/native-camera-groups/network.nodes'),'--signals',str(ROOT/'tests/fixtures/native-camera-groups/network.nodes.signals')]
             # A historical dataset can share the reward version yet have a
             # different physical scale. CLI live replay must exclude it too.
             for path in (root/'data').glob('*/metadata.json'):
@@ -119,7 +119,7 @@ class LateDecisionTests(unittest.TestCase):
             model=TrafficQNetwork(4,(16,),1,'free',meta['camera_layout'],True,True)
             restore_policy_weights(model,root/'old-weights/traffic_policy.pt',meta)
             cfg=TrainConfig(device='cpu',online_steps=2,online_duration=8,online_batch_size=2,project_root=str(ROOT),output_dir=str(root/'live'),
-                live_map=str(ROOT/'Map/hallo.png'),live_nodes=str(ROOT/'Map/hallo.nodes'),live_signals=str(ROOT/'Map/hallo.nodes.signals'))
+                live_map=str(ROOT/'tests/fixtures/native-camera-groups/map.png'),live_nodes=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes'),live_signals=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes.signals'))
             history=train_live_ddqn(model,data,split_dataset(data),cfg,1)
             self.assertTrue(model.late_selection);self.assertEqual(len(history['ddqn_loss']),2)
             self.assertFalse(history['offline_replay_enabled']);self.assertEqual(history['dataset_reward']['controller_mode'],'committed_v1')
@@ -154,8 +154,8 @@ class LateDecisionTests(unittest.TestCase):
                             module.RUN_LIVE_TRAINING=True
                             module.cfg.resume_weights=str(root/'nb-0/traffic_policy.pt');module.cfg.output_dir=str(root/'resumed')
                             module.cfg.cql_epochs=0;module.cfg.online_steps=2;module.cfg.online_duration=8;module.cfg.online_batch_size=2
-                            module.cfg.project_root=str(ROOT);module.cfg.live_map=str(ROOT/'Map/hallo.png')
-                            module.cfg.live_nodes=str(ROOT/'Map/hallo.nodes');module.cfg.live_signals=str(ROOT/'Map/hallo.nodes.signals')
+                            module.cfg.project_root=str(ROOT);module.cfg.live_map=str(ROOT/'tests/fixtures/native-camera-groups/map.png')
+                            module.cfg.live_nodes=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes');module.cfg.live_signals=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes.signals')
                             exec(compile(cells['network'],name,'exec'),module.__dict__)
                             exec(compile(cells['training'],name,'exec'),module.__dict__)
                             self.assertEqual(module.cql_hist['td_loss'],[]);self.assertEqual(len(module.ddqn_hist['ddqn_loss']),2)

@@ -62,6 +62,7 @@ class TrainConfig:
     replay_capacity: int = 100000
     project_root: str = ""
     live_map: str = ""
+    live_meters_per_pixel: float = 1.
     live_nodes: str = ""
     live_signals: str = ""
     live_groups: str = ""
@@ -97,9 +98,10 @@ class LiveEpisodeSampler:
             raise ValueError('Live vehicle limits require 1 <= minimum <= maximum <= 10000')
         if type(cfg.online_seed) is not int or not 0 <= cfg.online_seed <= 2**31-1:
             raise ValueError('Live starting seed must be an integer in 0..2147483647')
-        for name in ('online_duration','online_min_rate','online_max_rate','online_rate_change_min','online_rate_change_max','online_zero_probability'):
+        for name in ('live_meters_per_pixel','online_duration','online_min_rate','online_max_rate','online_rate_change_min','online_rate_change_max','online_zero_probability'):
             value=getattr(cfg,name)
             if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):raise ValueError(f'Invalid {name}')
+        if not .01 <= cfg.live_meters_per_pixel <= 100:raise ValueError('LIVE_METERS_PER_PIXEL must be 0.01..100, matching the map scale used to save the network')
         if not .1 <= cfg.online_duration <= 86400:raise ValueError('Live duration must be 0.1..86400 simulated seconds')
         if not 0 <= cfg.online_min_rate <= cfg.online_max_rate <= 100 or cfg.online_max_rate <= 0:
             raise ValueError('Live spawn rates require 0 <= minimum <= maximum <= 100, with maximum > 0')
@@ -791,7 +793,7 @@ def evaluate_live_policy(model, meta, cfg, settings, seeds, step=0,stage='ddqn')
                    open_junction_timeout_s=cfg.online_open_junction_timeout_s)
     overrides.update({f'speed_mean_{i}':v for i,v in enumerate(sampler.speed_means)})
     overrides.update({f'speed_std_{i}':v for i,v in enumerate(sampler.speed_stds)})
-    environment={**settings,'duration':cfg.online_validation_duration,'max_vehicles':cfg.online_validation_max_vehicles}
+    environment={'meters_per_pixel':cfg.live_meters_per_pixel,**settings,'duration':cfg.online_validation_duration,'max_vehicles':cfg.online_validation_max_vehicles}
     output=Path(cfg.output_dir)/('live-validation' if stage=='ddqn' else 'cql-validation')/f'{"step" if stage=="ddqn" else "epoch"}-{step:08d}'
     rows=[];was_training=model.training;model.eval()
     try:
@@ -859,7 +861,7 @@ def make_cql_traffic_validator(data,split,cfg):
     sys.path.insert(0,str(root/'scripts'))
     checked=copy.copy(cfg);checked.online_validation_interval=interval
     seeds=live_validation_seeds(checked,split);meta=data['meta'];run_id=f'cql-{time.time_ns()}'
-    settings=dict(duration=cfg.online_validation_duration,max_vehicles=cfg.online_validation_max_vehicles,
+    settings=dict(duration=cfg.online_validation_duration,max_vehicles=cfg.online_validation_max_vehicles,meters_per_pixel=cfg.live_meters_per_pixel,
         tg=meta['Tg_s'],tr=meta['Tr_s'],yellow=meta['yellow_s'],min_green=meta['min_green_s'],max_red=meta['max_red_s'],
         decision_interval=meta['decision_interval_s'],camera_range=meta['camera_range_m'],short_limit=meta['short_limit_m'],
         moderate_limit=meta['moderate_limit_m'],switch_penalty=meta['switch_penalty'],group_order=meta['group_order'],
@@ -930,7 +932,7 @@ def train_live_ddqn(model, data, split, cfg, reward_scale,offline_history=None):
     if cfg.online_late_selection and not model.green_history:print("Legacy inputs retain committed-phase control. Schema-9 green-history inputs are needed for late selection.",flush=True)
     if not isinstance(model,TrafficQNetwork):raise ValueError('Rebuild the model with the updated TrafficQNetwork and load its saved state before fine-tuning')
     model.late_selection=late_mode
-    settings = dict(duration=cfg.online_duration,max_vehicles=cfg.online_max_vehicles,
+    settings = dict(duration=cfg.online_duration,max_vehicles=cfg.online_max_vehicles,meters_per_pixel=cfg.live_meters_per_pixel,
                     tg=meta['Tg_s'],tr=meta['Tr_s'],yellow=meta['yellow_s'],min_green=meta['min_green_s'],
                     max_red=meta['max_red_s'],decision_interval=meta['decision_interval_s'],camera_range=meta['camera_range_m'],
                     short_limit=meta['short_limit_m'],moderate_limit=meta['moderate_limit_m'],switch_penalty=cfg.online_switch_penalty,

@@ -82,7 +82,7 @@ class WaitFairnessTests(unittest.TestCase):
     def test_default_live_recording_penalty_and_clock_reset(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
-            with TrafficLightEnv(ROOT/'Map/hallo.png',ROOT/'Map/hallo.nodes',ROOT/'Map/hallo.nodes.signals',root/'data',
+            with TrafficLightEnv(ROOT/'tests/fixtures/native-camera-groups/map.png',ROOT/'tests/fixtures/native-camera-groups/network.nodes',ROOT/'tests/fixtures/native-camera-groups/network.nodes.signals',root/'data',
                     observation_schema='cameras-timed',duration=120,tr=2,yellow=1,min_green=1,max_red=0,
                     max_vehicles=10,min_rate=2,max_rate=2,zero_probability=0) as env:
                 for seed in (70,71):
@@ -95,7 +95,7 @@ class WaitFairnessTests(unittest.TestCase):
             self.assertTrue(any(r['reward_components']['max_wait_penalty']>0 for r in data['all_rows']))
             layout=data['meta']['camera_layout'];model=TrafficQNetwork(4,(16,),1,'free',layout,True,True)
             cfg=TrainConfig(device='cpu',online_steps=1,online_duration=8,online_batch_size=2,project_root=str(ROOT),output_dir=str(root/'live'),
-                live_map=str(ROOT/'Map/hallo.png'),live_nodes=str(ROOT/'Map/hallo.nodes'),live_signals=str(ROOT/'Map/hallo.nodes.signals'))
+                live_map=str(ROOT/'tests/fixtures/native-camera-groups/map.png'),live_nodes=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes'),live_signals=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes.signals'))
             history=train_live_ddqn(model,data,split_dataset(data),cfg,1);self.assertEqual(len(history['ddqn_loss']),1)
             samples=np.asarray([r['observation'] for r in data['rows'][:4]],dtype=np.float32)
             export_notebook_weights(model,data['meta'],root/'weights',samples)
