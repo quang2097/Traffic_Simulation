@@ -364,12 +364,20 @@ endif()
 set(TRAFFIC_RL_PYTHON "${CMAKE_CURRENT_SOURCE_DIR}/.venv-rl313/Scripts/python.exe" CACHE FILEPATH "Python with numpy, onnx and onnxruntime for policy integration tests")
 if(EXISTS "${TRAFFIC_RL_PYTHON}")
   add_test(NAME native_training_20261210 COMMAND "${TRAFFIC_RL_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/NativeTraining20261210Tests.py")
+<<<<<<< HEAD
   add_test(NAME optional_connections COMMAND "${TRAFFIC_RL_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/OptionalConnectionsTests.py")
   add_test(NAME live_validation COMMAND "${TRAFFIC_RL_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/LiveValidationTests.py")
   add_test(NAME late_decision_training COMMAND "${TRAFFIC_RL_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/LateDecisionTests.py")
   set_tests_properties(native_training_20261210 optional_connections live_validation late_decision_training PROPERTIES LABELS "native-training" TIMEOUT 300)
 endif()
 set_tests_properties(tg_training max_red_training group_order late_selection training_data camera_timing destination_removal
+=======
+  add_test(NAME live_validation COMMAND "${TRAFFIC_RL_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/LiveValidationTests.py")
+  add_test(NAME late_decision_training COMMAND "${TRAFFIC_RL_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/LateDecisionTests.py")
+  set_tests_properties(native_training_20261210 live_validation late_decision_training PROPERTIES LABELS "native-training" TIMEOUT 300)
+endif()
+set_tests_properties(tg_training max_red_training group_order late_selection training_data camera_timing
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
   PROPERTIES LABELS "native-training")
 
 option(TRAFFIC_BUILD_UI "Build the Windows ImGui live viewer" ON)

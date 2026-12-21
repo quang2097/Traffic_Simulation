@@ -53,6 +53,7 @@ changed no rendered pages. All 366 PDF links resolve, all 183 Word page-referenc
 fields are cached, there are no out-of-page characters or replacement glyphs,
 and both the native Word cover and exact PDF cover retain the approved design.
 The 49 source files in source_manifest.json were unchanged at final verification.
+<<<<<<< HEAD
 
 
 Authorized student-name revision: four cover lines, in user-specified order:
@@ -87,3 +88,5 @@ all 366 PDF links and Word navigation remain intact. Both covers were
 visually checked; all 93 native body pages match the reviewed report.
 The previous exact-cover assertions describe the earlier revision;
 rebuilding from the old template must reapply this authorized name change.
+=======
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0

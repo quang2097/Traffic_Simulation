@@ -295,11 +295,15 @@ ctest --test-dir build -C Release --output-on-failure -j 1 -L native-training
 Configure with the correct `TRAFFIC_RL_PYTHON` and build `traffic_training`,
 `tg_training_tests`, `max_red_training_tests`, `group_order_tests`,
 <<<<<<< HEAD
+<<<<<<< HEAD
 `late_selection_tests`, `camera_timing_tests` and `training_data_tests` first. Confirm that
 =======
 `late_selection_tests`, `camera_timing_tests`, `training_data_tests` and
 `destination_removal_tests` first. Confirm that
 >>>>>>> TestBranch
+=======
+`late_selection_tests`, `camera_timing_tests` and `training_data_tests` first. Confirm that
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
 `ctest --test-dir build -C Release -N -L native-training` lists
 `native_training_20261210`; an absent Python interpreter skips that suite.
 Its registration also applies with `TRAFFIC_BUILD_UI=OFF`.

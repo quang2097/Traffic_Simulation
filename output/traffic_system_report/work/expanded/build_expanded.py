@@ -42,8 +42,19 @@ def flow(name,labels,side=None):
             b.arrow(dr,(right,y+52),(1080,y+52))
     save_figure(name,im)
 def sequence(name,actors,messages):
+<<<<<<< HEAD
     from uml_sequence import draw_sequence, RETURN_MESSAGES
     save_figure(name,draw_sequence(actors,messages,RETURN_MESSAGES.get(name,())))
+=======
+    width=1650;height=200+115*len(messages)
+    im=Image.new('RGB',(width,height),'white');dr=ImageDraw.Draw(im)
+    xs=[150+i*(width-300)/(len(actors)-1) for i in range(len(actors))]
+    for x,label in zip(xs,actors):
+        b.box(dr,(x-140,25,x+140,112),label,29,True)
+        for y in range(115,height-15,24):dr.line((x,y,x,y+12),fill='#999999',width=2)
+    for i,(a,c,label) in enumerate(messages):b.arrow(dr,(xs[a],180+i*115),(xs[c],180+i*115),label,29)
+    save_figure(name,im)
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
 def grid(name,labels,cols=2,links=None):
     rows=math.ceil(len(labels)/cols);w=1500;h=rows*225+50
     im=Image.new('RGB',(w,h),'white');dr=ImageDraw.Draw(im);centres=[]

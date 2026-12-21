@@ -1,1 +1,5 @@
+<<<<<<< HEAD
 D:\whateveraboutit\Traffic_Simulation\output\traffic_system_report\work\expanded\student-names\1797762252423697900\native\Bao_cao_mo_phong_giao_thong_mo_rong_bia_KMA.pdf
+=======
+D:\whateveraboutit\Traffic_Simulation\output\traffic_system_report\work\expanded\native-pdf\1797687525219063600\Bao_cao_mo_phong_giao_thong_mo_rong_bia_KMA.pdf
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0

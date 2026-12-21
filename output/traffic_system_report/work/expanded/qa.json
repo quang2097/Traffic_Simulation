@@ -1,5 +1,6 @@
 {
   "pages": 94,
+<<<<<<< HEAD
   "words": 32311,
   "figures": 24,
   "tables": 63,
@@ -20,4 +21,14 @@
     43,
     44
   ]
+=======
+  "words": 32306,
+  "figures": 24,
+  "tables": 63,
+  "headings": 151,
+  "docx_bytes": 1322247,
+  "pdf_bytes": 3228211,
+  "native_render": true,
+  "cover": "Exact approved KMA PDF cover; approved native DOCX cover elements retained"
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
 }

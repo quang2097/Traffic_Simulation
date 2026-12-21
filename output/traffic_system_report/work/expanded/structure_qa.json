@@ -6,6 +6,11 @@
   "navigation_links": 183,
   "cached_pagerefs": 183,
   "bounds_issues": [],
+<<<<<<< HEAD
+=======
+  "cover_native_elements_unchanged": true,
+  "cover_pdf_identical": true,
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
   "low_text_pages": [
     [
       1,
@@ -19,6 +24,7 @@
       42,
       35
     ]
+<<<<<<< HEAD
   ],
   "cover_pdf_unchanged_outside_student_names": true,
   "cover_word_unchanged_except_student_names_and_adjacent_spacing": true,
@@ -27,5 +33,7 @@
     "Trịnh Việt Cường - CT080209",
     "Đỗ Anh Hoàng - CT080226",
     "Bùi Tuấn Hải - CT080218"
+=======
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
   ]
 }
