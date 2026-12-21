@@ -27,8 +27,13 @@ cmake --build build --config Release --target traffic_demo --parallel 4
 
 # 6. Build and run the short Native checks (no Python or SUMO runtime needed).
 # sumo_ui_smoke is a legacy executable name; native_ui_startup uses Native.
+<<<<<<< HEAD
 cmake --build build --config Release --target sumo_ui_smoke tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests destination_removal_tests --parallel 4
 ctest --test-dir build -C Release --output-on-failure -j 1 -R '^(native_ui_startup|tg_training|max_red_training|group_order|late_selection|training_data|camera_timing|destination_removal)$'
+=======
+cmake --build build --config Release --target sumo_ui_smoke tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests --parallel 4
+ctest --test-dir build -C Release --output-on-failure -j 1 -R '^(native_ui_startup|tg_training|max_red_training|group_order|late_selection|training_data|camera_timing)$'
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
 
 # 7. Optional Python setup and complete Native training regression checks.
 # Create the environment once; install/update requirements when they change.
@@ -36,7 +41,11 @@ py -3.13 -m venv .venv-rl313
 .\.venv-rl313\Scripts\python.exe -m pip install -r requirements-training.txt
 # Reconfigure after Python exists so CMake registers the Python checks.
 cmake -S . -B build -G "Visual Studio 18 2026" -A x64 -DTRAFFIC_BUILD_UI=ON -DTRAFFIC_UI_OUTPUT_NAME=traffic_lab "-DTRAFFIC_RL_PYTHON=$PWD/.venv-rl313/Scripts/python.exe"
+<<<<<<< HEAD
 cmake --build build --config Release --target traffic_training tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests destination_removal_tests --parallel 4
+=======
+cmake --build build --config Release --target traffic_training tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests --parallel 4
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
 # Confirm native_training_20261210 appears in the test list below.
 ctest --test-dir build -C Release -N -L native-training
 ctest --test-dir build -C Release --output-on-failure -j 1 -L native-training
@@ -59,7 +68,11 @@ cmake --build build --config Release --clean-first --target traffic_ui traffic_t
 # The standard Python training APIs still use the main build/Release runner.
 # Requires the Python setup in step 7; confirm native_training_20261210 is listed.
 cmake -S . -B build-headless -G "Visual Studio 18 2026" -A x64 -DTRAFFIC_BUILD_UI=OFF "-DTRAFFIC_RL_PYTHON=$PWD/.venv-rl313/Scripts/python.exe"
+<<<<<<< HEAD
 cmake --build build-headless --config Release --target traffic_training tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests destination_removal_tests --parallel 4
+=======
+cmake --build build-headless --config Release --target traffic_training tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests --parallel 4
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
 ctest --test-dir build-headless -C Release -N -L native-training
 ctest --test-dir build-headless -C Release --output-on-failure -j 1 -L native-training
 # Standalone headless runner output: build-headless/Release/traffic_training.exe.

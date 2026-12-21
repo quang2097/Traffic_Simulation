@@ -491,9 +491,9 @@ struct SimulationViewTestAccess {
         std::cout<<"Episode dataset: "<<folder.u8string()<<'\n';
     }
     static void cameraPolicy(SimulationView& view,const char* python,const char* weights){
-        const auto root=std::filesystem::path(TRAFFIC_PROJECT_ROOT)/"Map";
-        view.source_=Map::fromPng((root/"hallo.png").u8string(),1);view.graph_=NodeGraph::load((root/"hallo.nodes").u8string());view.lights_.clear();view.running_=false;view.reset();
-        view.simulation_.loadTrafficLights((root/"hallo.nodes.signals").u8string());view.lights_=view.simulation_.trafficLights();view.policyRegions_=defaultSignalRegions(view.lights_);view.automatic_=false;view.workspace_=6;
+        const auto root=std::filesystem::path(TRAFFIC_PROJECT_ROOT)/"tests/fixtures/native-camera-groups";
+        view.source_=Map::fromPng((root/"map.png").u8string(),1);view.graph_=NodeGraph::load((root/"network.nodes").u8string());view.lights_.clear();view.running_=false;view.reset();
+        view.simulation_.loadTrafficLights((root/"network.nodes.signals").u8string());view.lights_=view.simulation_.trafficLights();view.policyRegions_=defaultSignalRegions(view.lights_);view.automatic_=false;view.workspace_=6;
         view.policyRuntime_.load(python,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",weights,"Auto");
         const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
         while(!view.policyRuntime_.loaded() || view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Camera policy load timed out: "+view.policyStatus_);std::this_thread::sleep_for(std::chrono::milliseconds(5));}

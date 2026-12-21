@@ -15,7 +15,7 @@ import torch
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts'));sys.path.insert(0,str(ROOT/'tests'))
 from classification_notebook import (TrainConfig,LiveEpisodeSampler,TrafficQNetwork,evaluate_live_policy,
-    live_validation_seeds,load_schema5_dataset,split_dataset,train_live_ddqn)
+    live_validation_seeds,load_schema5_dataset,split_dataset,train_live_ddqn,make_cql_traffic_validator)
 from local_notebook_configuration import configuration_cells
 from GroupOrderTests import dataset
 
@@ -50,6 +50,32 @@ class LiveValidationTests(unittest.TestCase):
         candidate=LiveEpisodeSampler(cfg).next()['seed']
         sampler=LiveEpisodeSampler(cfg,(),{candidate})
         self.assertNotEqual(sampler.next()['seed'],candidate)
+
+    def test_map_scale_is_forwarded_to_cql_live_and_greedy_native_runs(self):
+        class CapturedEnvironment(RuntimeError): pass
+        with tempfile.TemporaryDirectory() as temporary,contextlib.redirect_stdout(io.StringIO()):
+            root=Path(temporary);dataset(root/'data','free')
+            data=load_schema5_dataset(root/'data');split=split_dataset(data)
+            cfg=self.cfg(root);cfg.live_meters_per_pixel=.08
+            cfg.cql_validation_interval=1;cfg.online_validation_interval=0;cfg.online_steps=1
+            model=TrafficQNetwork(4,(16,),1,'free');calls=[]
+            def capture(*args,**settings):
+                calls.append((args,settings))
+                raise CapturedEnvironment('checked before Native reset')
+            with patch('traffic_rl_env.TrafficLightEnv',side_effect=capture):
+                validate=make_cql_traffic_validator(data,split,cfg)
+                with self.assertRaises(CapturedEnvironment):validate(1,model)
+                with self.assertRaises(CapturedEnvironment):evaluate_live_policy(model,data['meta'],cfg,{},(10001,))
+                with self.assertRaises(CapturedEnvironment):train_live_ddqn(model,data,split,cfg,1.)
+            self.assertEqual(len(calls),3)
+            for paths,settings in calls:
+                self.assertEqual(paths[:3],(cfg.live_map,cfg.live_nodes,cfg.live_signals))
+                self.assertEqual(settings['meters_per_pixel'],.08)
+
+    def test_map_scale_rejects_invalid_values(self):
+        for value in (0,-1,.009,101,True,float('nan'),float('inf'),'0.08'):
+            with self.subTest(scale=value),self.assertRaisesRegex(ValueError,'LIVE_METERS_PER_PIXEL|live_meters_per_pixel'):
+                LiveEpisodeSampler(TrainConfig(live_meters_per_pixel=value))
 
     def test_greedy_rollouts_are_repeatable_without_weight_or_rng_changes(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -95,7 +121,7 @@ class LiveValidationTests(unittest.TestCase):
             self.assertEqual([r['is_best'] for r in records],[True,True,False])
 
     def test_notebook_has_one_visible_source_for_each_setting(self):
-        cells=configuration_cells(dict(online_steps=17,online_max_vehicles=70,output_dir='my-output'))
+        cells=configuration_cells(dict(online_steps=17,online_max_vehicles=70,output_dir='my-output',live_meters_per_pixel=.08))
         self.assertEqual([c['id'] for c in cells if c['cell_type']=='code'],
             ['configuration-files','configuration-offline','configuration-live','configuration'])
         scope={}
@@ -106,6 +132,7 @@ class LiveValidationTests(unittest.TestCase):
                 if cell['cell_type']=='code':exec(compile(''.join(cell['source']),cell['id'],'exec'),scope)
         self.assertEqual(scope['cfg'].online_steps,17);self.assertEqual(scope['cfg'].online_max_vehicles,70)
         self.assertEqual(scope['cfg'].output_dir,'my-output');self.assertFalse(scope['RUN_LIVE_TRAINING'])
+        self.assertEqual(scope['cfg'].live_meters_per_pixel,.08)
         book=json.loads((ROOT/'training script/train 1232026.ipynb').read_text(encoding='utf-8'))
         self.assertNotIn('26e5ca8c',{c['id'] for c in book['cells']})
         sources={c['id']:''.join(c['source']) for c in book['cells']}
@@ -118,8 +145,8 @@ class LiveValidationTests(unittest.TestCase):
             root=Path(temporary);data=record(root/'data');split=split_dataset(data)
             cfg=self.cfg(root);cfg.online_steps=1;cfg.online_validation_interval=0
             cfg.online_reward_profile='dataset'
-            cfg.live_map=str(ROOT/'Map/hallo.png');cfg.live_nodes=str(ROOT/'Map/hallo.nodes')
-            cfg.live_signals=str(ROOT/'Map/hallo.nodes.signals');cfg.live_groups='0,1,0,1,2,3,2,3'
+            cfg.live_map=str(ROOT/'tests/fixtures/native-camera-groups/map.png');cfg.live_nodes=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes')
+            cfg.live_signals=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes.signals');cfg.live_groups='0,1,0,1,2,3,2,3'
             # The version/controller match, while historical data used another
             # physical wait scale. Such replay cannot share a Bellman objective.
             data['meta']['max_wait_scale_s']*=2
