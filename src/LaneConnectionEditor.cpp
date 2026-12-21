@@ -8,6 +8,7 @@ namespace traffic
 {
     bool SimulationView::validateRun()
     {
+        validationBlocking_ = false;
         try
         {
             validationIssues_ = graph_.missingLaneExits();
@@ -15,15 +16,24 @@ namespace traffic
         catch (const std::exception &e)
         {
             validationIssues_ = {e.what()};
+            validationBlocking_ = true;
         }
         laneExitsReady_ = validationIssues_.empty();
         if (laneExitsReady_)
+        {
+            validationNotice_ = false;
             return true;
-        running_ = false;
-        stepBatch_.cancel();
+        }
         validationNotice_ = true;
-        status_ = "Simulation refused: missing manual lane exits.";
-        return false;
+        if (validationBlocking_)
+        {
+            running_ = false;
+            stepBatch_.cancel();
+            status_ = "Cannot run: invalid lane connections. " + validationIssues_.front();
+            return false;
+        }
+        status_ = "Warning: " + std::to_string(validationIssues_.size()) + " lane exits have no manual connections. Connections are optional; available inferred routes will be used.";
+        return true;
     }
     void SimulationView::loadLaneDemo()
     {

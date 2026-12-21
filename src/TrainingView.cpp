@@ -157,7 +157,7 @@ namespace traffic
         if (trainingDataset_.active())
             throw std::runtime_error("Finish saving the previous dataset append before starting another run");
         if (!validateRun())
-            throw std::runtime_error("Assign all lane exits before collecting training data");
+            throw std::runtime_error("Fix invalid lane connections before collecting training data");
         trainingEpisode_ = trainingEpisodeSequence_.next();
         maximumVehicles_ = trainingEpisode_.maximumVehicles;
         auto episodeDemand = demandConfig_;
@@ -281,7 +281,7 @@ namespace traffic
         bool assigned = !policyRegions_.empty() && policyRegions_.size() == lights_.size();
         for (const auto &region : policyRegions_)
             assigned = assigned && region.group >= 0 && region.group < maximumSignalGroups;
-        bool ready = engine_ == SimulationEngine::Native && engineReady_ && laneExitsReady_ && !lights_.empty() && assigned && std::all_of(lights_.begin(), lights_.end(), [](auto &light)
+        bool ready = engine_ == SimulationEngine::Native && engineReady_ && !lights_.empty() && assigned && std::all_of(lights_.begin(), lights_.end(), [](auto &light)
                                                                                  { return light.enabled; });
         if (!recording && trainingDataset_.active())
         {

@@ -155,15 +155,15 @@ The main CMake library target is `traffic`. Desktop target `traffic_ui` links it
 - Native/display coordinates use screen-down Y. SUMO conversion handles its upward Y axis; preserve the conversion at the engine boundary.
 - The PNG is the road/background/collision mask. A `.nodes` graph supplies authored roads, spawn/destination nodes, lane widths, directions, exits and junction properties.
 - Road nodes can be spawn points, destinations, signal stations, marked turns, open junctions, or guided/internal junctions. Not every lane endpoint is a trip destination.
-- Explicit lane-exit rules can close or constrain movements. Missing exits must be resolved before recording/training. The runner checks these rather than inventing reachable routes.
+- Explicit lane-exit rules can close or constrain movements. Missing manual exits warn at each run start and do not block Native simulation, recording or evaluation. Existing inferred connectivity is used where available; explicitly closed exits remain closed, and invalid references are still rejected. Interactive Native resets report missing assignments in `connection_warnings`.
 - Road compilation creates directed lanes and internal connections; native planning still respects body width, road masks, dividers, permitted turns and destination reachability.
 
 Current text formats written by the source:
 
 | File | Format |
 | --- | --- |
-| `*.nodes` | `TRAFFIC_NODES 11`; readers retain older supported versions |
-| Saved engine lane network | `TRAFFIC_LANES 9` |
+| `*.nodes` | `TRAFFIC_NODES 11`, or 12 when per-node arrival removal is enabled; readers retain older supported versions |
+| Saved engine lane network | `TRAFFIC_LANES 9`, or 10 when arrival removal is enabled |
 | `*.signals` | `TRAFFIC_SIGNALS 9` |
 | Complete setup | Versioned, checksummed binary `.traffic` bundle |
 

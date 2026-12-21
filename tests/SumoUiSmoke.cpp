@@ -606,6 +606,35 @@ struct SimulationViewTestAccess {
         require(ImGui::GetDrawData()->TotalVtxCount<visibleVertices,"Hidden display still rendered the simulation canvas");
         time=view.simulation_.seconds();view.simulationDisplay_=true;render(view,.1);require(view.simulation_.seconds()>time,"Restoring display stopped physics");
     }
+    static void destinationRemoval(SimulationView& view){
+        NodeGraph graph;graph.explicitDestinations=true;
+        for(Vec2 point:{Vec2{15,40},Vec2{100,40},Vec2{185,40}})graph.addNode(point);
+        graph.nodes[0].spawn=true;graph.nodes[2].destination=true;
+        graph.connect(0,1,5,8);graph.connect(1,2,5,8);for(auto& road:graph.connections)road.roadType=1;
+        view.source_=Map(200,80,std::vector<Tile>(16000,Tile::Road));view.graph_=graph;view.lights_.clear();view.running_=false;view.reset();
+        view.workspace_=1;view.selectedNode_=1;view.nodePopupTab_=0;
+        auto panel=[&](const char* activate=nullptr){
+            ImGui::NewFrame();ImGui::Begin("Destination removal UI test");ImGui::OpenPopup("Node settings");
+            if(activate){
+                ImGuiWindow* content=nullptr;for(auto* window:GImGui->Windows)if(window->WasActive && std::string(window->Name).find("/Node content_")!=std::string::npos)content=window;
+                require(content!=nullptr,"Node settings content is missing");
+                GImGui->NavActivateId=GImGui->NavActivateDownId=content->GetID(activate);GImGui->NavInputSource=ImGuiInputSource_Keyboard;
+            }
+            ImGui::LogToBuffer();view.nodePopup();const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();return text;
+        };
+        panel();auto text=panel();require(text.find("Remove all arriving vehicles")!=std::string::npos,"Per-node removal checkbox is missing");
+        panel("Remove all arriving vehicles");
+        require(view.graph_.nodes[1].removeArrivingVehicles && view.graph_.nodes[1].destination,"Enabling removal did not mark the node as a destination");
+        require(!view.graph_.nodes[2].removeArrivingVehicles && view.laneExitsReady_ && !view.running_,"Checkbox affected another node or still requires exits");
+        require(view.graph_.connections.size()==2 && view.graph_.connections[0].laneTurns.empty(),"Checkbox modified the authored roads or invented manual exits");
+        const auto file=std::filesystem::temp_directory_path()/("traffic-arrival-removal-"+newSimulationRunId()+".traffic");
+        view.configurationIncludeWeights_=false;view.saveConfiguration(file.u8string());view.loadConfiguration(file.u8string());
+        require(view.graph_.nodes[1].removeArrivingVehicles && view.graph_.nodes[1].destination && !view.running_,"Configuration round trip lost the node checkbox");
+        std::filesystem::remove(file);view.selectedNode_=1;view.nodePopupTab_=0;panel();panel();
+        panel("Remove all arriving vehicles");require(!view.graph_.nodes[1].removeArrivingVehicles && view.graph_.nodes[1].destination,"Disabling removal unexpectedly cleared the destination");
+        panel();panel("Remove all arriving vehicles");panel();panel("Trip destination");
+        require(!view.graph_.nodes[1].destination && !view.graph_.nodes[1].removeArrivingVehicles,"Clearing the destination left arrival removal enabled");
+    }
     static void nativeWorkspace(){
         SimulationView view;
         require(view.engine_==SimulationEngine::Native && view.engineReady_ && !view.sumo_ && !view.running_,"Default desktop must start paused on Native without a SUMO runtime");
@@ -719,8 +748,14 @@ struct SimulationViewTestAccess {
         auto& editorIo=ImGui::GetIO();editorIo.AddKeyEvent(ImGuiKey_Escape,true);render(view);editorIo.AddKeyEvent(ImGuiKey_Escape,false);render(view);
         require(!view.laneExitEditorOpen_,"Escape left the map in lane-picking mode");
         view.graph_.connections[0].laneTurns.clear();view.running_=true;
-        require(!view.validateRun() && !view.running_ && !view.validationIssues_.empty(),"Unassigned exits did not refuse simulation");
-        render(view);require(ImGui::FindWindowByName("Lane exits required")->Active,"Missing-exit notification did not open");
+        require(view.validateRun() && view.running_ && !view.validationIssues_.empty() && !view.validationBlocking_,"Optional missing connections still block simulation");
+        auto time=view.simulation_.seconds();render(view,.1);
+        require(ImGui::FindWindowByName("Lane connection warning")->Active && view.simulation_.seconds()>time,"Missing-connection warning did not open or stopped ticking");
+        require(!view.validationNotice_,"Run warning was not consumed");
+        view.advanceTick(.1);require(!view.validationNotice_,"Missing connections warned again during an ordinary tick");
+        require(view.validateRun() && view.validationNotice_,"A later run with missing connections did not warn again");
+        view.graph_.connections[0].laneTurns.push_back({0,99,{}});
+        require(!view.validateRun() && !view.running_ && view.validationBlocking_,"Malformed lane connections were treated as merely missing");
     }
 };
 }
@@ -731,7 +766,7 @@ int main(int argc,char** argv){
         unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);
         std::string mode=argc>1?argv[1]:"sumo";
         {
-            traffic::SimulationView view(nullptr,mode=="audit-policy-setup" || mode=="policy-latency" || mode=="group-observations" || mode=="configuration" || mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-cleanup" || mode=="policy-notebook" || mode=="policy-notebook-native" || mode=="policy-cameras" || mode=="training" || mode=="training-episodes" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
+            traffic::SimulationView view(nullptr,mode=="destination-nodes" || mode=="audit-policy-setup" || mode=="policy-latency" || mode=="group-observations" || mode=="configuration" || mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-cleanup" || mode=="policy-notebook" || mode=="policy-notebook-native" || mode=="policy-cameras" || mode=="training" || mode=="training-episodes" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
             if(mode=="audit-policy-setup"){require(argc==10,"Expected configuration, Python, weights, output, duration, controller (model/fixed), seed and vehicle cap");const std::string controller=argv[7];require(controller=="model" || controller=="fixed","Expected controller model or fixed");traffic::SimulationViewTestAccess::auditSavedPolicy(view,argv[2],argv[3],argv[4],argv[5],std::stod(argv[6]),controller=="fixed",std::stoi(argv[8]),std::stoi(argv[9]));}
             else if(mode=="policy-latency" || mode=="policy-latency-sumo"){require(argc==6,"Expected Python, worker, weights and report path");traffic::SimulationViewTestAccess::policyLatency(view,argv[2],argv[3],argv[4],argv[5]);}
             else if(mode=="group-observations")traffic::SimulationViewTestAccess::groupObservations(view);
@@ -752,6 +787,7 @@ int main(int argc,char** argv){
             else if(mode=="green-clear")traffic::SimulationViewTestAccess::greenCompletion(view);
             else if(mode=="delete-vehicle")traffic::SimulationViewTestAccess::deleteVehicle(view);
             else if(mode=="tools")traffic::SimulationViewTestAccess::tools(view);
+            else if(mode=="destination-nodes")traffic::SimulationViewTestAccess::destinationRemoval(view);
             else if(mode=="switch")traffic::SimulationViewTestAccess::switching(view);
             else if(mode=="native"){traffic::SimulationViewTestAccess::nativeWorkspace();traffic::SimulationViewTestAccess::startup(view);}
             else traffic::SimulationViewTestAccess::startup(view);

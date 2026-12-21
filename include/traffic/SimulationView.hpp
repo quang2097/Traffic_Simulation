@@ -198,7 +198,7 @@ namespace traffic
         int nodePopupTab_ = -1;
         bool placingRoadSignal_ = false;
         bool validateRun();
-        bool validationNotice_ = false, laneExitsReady_ = false;
+        bool validationNotice_ = false, validationBlocking_ = false, laneExitsReady_ = false;
         std::vector<std::string> validationIssues_;
         NodeGraph graph_;
         int selectedNode_ = -1, connectionFrom_ = -1;

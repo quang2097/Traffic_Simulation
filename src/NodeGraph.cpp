@@ -285,6 +285,7 @@ namespace traffic
             lane.points = {start.position, end.position};
             lane.entry = start.spawn;
             lane.destination = end.destination;
+            lane.removeVehiclesAtEnd = end.removeArrivingVehicles;
             lane.allowTripEnd = !explicitDestinations || end.destination;
             lane.sourceNode = edge.from;
             lane.destinationNode = edge.to;
@@ -297,7 +298,7 @@ namespace traffic
             lane.turnSmoothing = edge.smoothing;
             lane.inferConnections = false;
             for (std::size_t i = 0; i < connections.size(); ++i)
-                if (connections[i].from == edge.to && connections[i].to != edge.from)
+                if (!lane.removeVehiclesAtEnd && connections[i].from == edge.to && connections[i].to != edge.from)
                     lane.successors.push_back(static_cast<int>(i));
             result.push_back(std::move(lane));
         }
@@ -315,6 +316,7 @@ namespace traffic
     NodeGraph NodeGraph::fromLanes(const std::vector<DirectedLane> &lanes)
     {
         NodeGraph graph;
+        const bool arrivalRemoval = std::any_of(lanes.begin(), lanes.end(), [](const auto &lane) { return lane.removeVehiclesAtEnd; });
         for (const auto &lane : lanes)
         {
             int previous = -1;
@@ -332,6 +334,12 @@ namespace traffic
                 {
                     graph.connect(previous, id, lane.width, lane.speedLimit);
                     graph.connections[graph.connection(previous, id)].smoothing = lane.turnSmoothing;
+                }
+                if (arrivalRemoval && i + 1 == lane.points.size() && lane.destination)
+                {
+                    graph.explicitDestinations = true;
+                    graph.nodes[id].destination = true;
+                    graph.nodes[id].removeArrivingVehicles = graph.nodes[id].removeArrivingVehicles || lane.removeVehiclesAtEnd;
                 }
                 previous = id;
             }
@@ -358,9 +366,14 @@ namespace traffic
     {
         validateLaneTurns();
         out.imbue(std::locale::classic());
-        out << std::setprecision(17) << "TRAFFIC_NODES 11 " << nodes.size() << ' ' << connections.size() << ' ' << explicitDestinations << '\n';
+        const int version = std::any_of(nodes.begin(), nodes.end(), [](const auto &node) { return node.removeArrivingVehicles; }) ? 12 : 11;
+        out << std::setprecision(17) << "TRAFFIC_NODES " << version << ' ' << nodes.size() << ' ' << connections.size() << ' ' << explicitDestinations << '\n';
         for (const auto &n : nodes)
-            out << n.position.x << ' ' << n.position.y << ' ' << n.spawn << ' ' << n.rate << ' ' << n.braking << ' ' << n.signal << ' ' << n.openRadius << ' ' << n.destination << ' ' << n.turn << ' ' << n.turnRadius << ' ' << n.excludeOwnDestination << ' ' << n.allowUTurn << ' ' << n.internalRadius << ' ' << n.roadStation << '\n';
+        {
+            out << n.position.x << ' ' << n.position.y << ' ' << n.spawn << ' ' << n.rate << ' ' << n.braking << ' ' << n.signal << ' ' << n.openRadius << ' ' << n.destination << ' ' << n.turn << ' ' << n.turnRadius << ' ' << n.excludeOwnDestination << ' ' << n.allowUTurn << ' ' << n.internalRadius << ' ' << n.roadStation;
+            if (version >= 12) out << ' ' << n.removeArrivingVehicles;
+            out << '\n';
+        }
         for (const auto &e : connections)
         {
             out << e.from << ' ' << e.to << ' ' << e.width << ' ' << e.speed << ' ' << e.smoothing << ' ' << e.roadType << ' ' << e.laneCount << ' ' << e.shape.size() << ' ' << e.reverseLaneCount << ' ' << e.lateralOffset << ' ' << e.endWidth << ' ' << e.forwardWidths.size() << ' ' << e.reverseWidths.size() << ' ' << e.shapeWidths.size() << ' ' << e.changeSections.size() << ' ' << e.laneTurns.size() << '\n';
@@ -405,7 +418,7 @@ namespace traffic
         std::string magic;
         int version;
         std::size_t n, e;
-        if (!(in >> magic >> version >> n >> e) || magic != "TRAFFIC_NODES" || version < 1 || version > 11 || n > 200000 || e > 200000)
+        if (!(in >> magic >> version >> n >> e) || magic != "TRAFFIC_NODES" || version < 1 || version > 12 || n > 200000 || e > 200000)
             throw std::runtime_error("Invalid node network");
         NodeGraph graph;
         graph.nodes.resize(n);
@@ -431,6 +444,8 @@ namespace traffic
                 throw std::runtime_error("Invalid internal junction extent");
             if (version >= 9 && !(in >> node.roadStation))
                 throw std::runtime_error("Invalid road-station flag");
+            if (version >= 12 && (!(in >> node.removeArrivingVehicles) || (node.removeArrivingVehicles && !node.destination)))
+                throw std::runtime_error("Arrival removal requires a destination node");
         }
         for (std::size_t i = 0; i < e; ++i)
         {

@@ -62,7 +62,7 @@ namespace traffic
         if (mapDirty_)
             refreshMap(true);
         if (!engineReady_ || !validateRun())
-            throw std::runtime_error("Choose an available engine and assign every lane exit before testing");
+            throw std::runtime_error("Choose an available engine and fix invalid lane connections before testing");
         stopPolicy();
         pollPolicy();
         if (testConfig_.controller != TestController::Fixed)
@@ -146,6 +146,8 @@ namespace traffic
         }
         if (!engineReady_)
             throw std::runtime_error("Test engine could not reset: " + status_);
+        if (!validateRun())
+            throw std::runtime_error("Fix invalid lane connections before this test trial");
         policyRegions_ = testRegions_;
         waitTracker_.reset();
         updateTraining();

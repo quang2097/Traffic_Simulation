@@ -81,6 +81,8 @@ namespace traffic
     {
         if (!policyRuntime_.loaded() || policyRuntime_.busy())
             throw std::runtime_error("Load a policy and wait for its worker before enabling control");
+        if (!validateRun())
+            throw std::runtime_error("Fix invalid lane connections before enabling policy control");
         const auto &cameras = policyRuntime_.contract().cameras;
         if (!cameras.empty())
         {
@@ -410,7 +412,7 @@ namespace traffic
                                                                      { return region.group >= 0 && region.group < maximumSignalGroups; });
         const int configuredGroups = assigned ? signalGroupCount(policyRegions_) : 0;
         const bool practical = policyRuntime_.groupedSchema();
-        bool ready = assigned && policyRuntime_.loaded() && !policyRuntime_.busy() && !holdTiming_.active() && enabled && engine_ == SimulationEngine::Native && engineReady_ && laneExitsReady_ && (practical ? configuredGroups == policyRuntime_.groupCount() : (twoGroups && lights_.size() <= 4 && policyObservation_.mask[0] > 0 && policyObservation_.mask[1] > 0));
+        bool ready = assigned && policyRuntime_.loaded() && !policyRuntime_.busy() && !holdTiming_.active() && enabled && engine_ == SimulationEngine::Native && engineReady_ && (practical ? configuredGroups == policyRuntime_.groupCount() : (twoGroups && lights_.size() <= 4 && policyObservation_.mask[0] > 0 && policyObservation_.mask[1] > 0));
         if (!policyTiming_.active() && !policyHoldEnabled_)
         {
             ImGui::BeginDisabled(!ready);

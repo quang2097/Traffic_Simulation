@@ -496,11 +496,6 @@ namespace traffic
                 }
             }
             double planningBefore = simulation_.totalSignalPlanningSeconds() + simulation_.totalTrafficRecoverySeconds();
-            if (!laneExitsReady_)
-            {
-                validateRun();
-                return false;
-            }
             if (testActive_)
                 spawnTestDemand();
             else if (randomDemand_.active())
@@ -642,7 +637,7 @@ namespace traffic
         const bool cameraReady = !forPolicy || !policyRuntime_.classificationSchema() ||
                                  (std::isfinite(queueConfig_.horizon) && std::isfinite(queueConfig_.shortLimit) && std::isfinite(queueConfig_.moderateLimit) &&
                                   0 < queueConfig_.shortLimit && queueConfig_.shortLimit < queueConfig_.moderateLimit && queueConfig_.moderateLimit < queueConfig_.horizon);
-        const bool ready = nativeReady && laneExitsReady_ && !lights_.empty() && !disabled && !unassigned && groupsMatch && cameraReady && (!forPolicy || policyRuntime_.loaded());
+        const bool ready = nativeReady && !lights_.empty() && !disabled && !unassigned && groupsMatch && cameraReady && (!forPolicy || policyRuntime_.loaded());
         ImGui::SeparatorText(ready ? "Setup ready" : "Setup checklist");
         ImGui::BeginDisabled(testActive_ || trainingRecorder_.active() || holdTiming_.active() || policyTiming_.active());
         if (!nativeReady && ImGui::Button("Activate Native simulation ->", ImVec2(-1, 0)))
@@ -651,7 +646,7 @@ namespace traffic
             selectEngine(SimulationEngine::Native);
             workspace_ = page;
         }
-        if (!laneExitsReady_ && ImGui::Button("Assign missing lane exits ->", ImVec2(-1, 0)))
+        if (!laneExitsReady_ && ImGui::Button("Review optional lane connections ->", ImVec2(-1, 0)))
         {
             workspace_ = 1;
             validateRun();
@@ -681,7 +676,7 @@ namespace traffic
         if (forPolicy && !policyRuntime_.loaded())
             ImGui::TextDisabled("%s", policyRuntime_.busy() ? "Loading weights..." : "Choose and load policy weights below.");
         if (ready)
-            ImGui::TextWrapped("Native, lane exits, lights and groups are ready.");
+            ImGui::TextWrapped("%s", laneExitsReady_ ? "Native, lights and groups are ready." : "Ready to run. Missing manual lane connections will show a warning.");
         ImGui::EndDisabled();
         ImGui::PopID();
     }
@@ -716,24 +711,28 @@ namespace traffic
         ImGui::EndDisabled();
         if (validationNotice_)
         {
-            ImGui::OpenPopup("Lane exits required");
+            ImGui::OpenPopup("Lane connection warning");
             validationNotice_ = false;
         }
         ImGui::SetNextWindowSize(ImVec2(520, 370), ImGuiCond_Appearing);
-        if (ImGui::BeginPopupModal("Lane exits required", nullptr, ImGuiWindowFlags_NoResize))
+        if (ImGui::BeginPopupModal("Lane connection warning", nullptr, ImGuiWindowFlags_NoResize))
         {
-            ImGui::TextWrapped("Simulation refused: assign at least one outgoing lane for every non-destination lane. Select each listed node, then open Lane exits.");
-            ImGui::BeginChild("Missing lane exits", ImVec2(0, -45));
+            ImGui::TextWrapped("%s", validationBlocking_ ? "Invalid lane connections prevent this run. Fix the listed settings before restarting." : "Manual lane connections are optional. This run will use available inferred routes; some destinations may be unreachable. Explicitly closed exits stay closed. This warning appears each time you start a run with connections missing.");
+            ImGui::BeginChild("Missing lane connections", ImVec2(0, -45));
             for (auto &issue : validationIssues_)
                 ImGui::BulletText("%s", issue.c_str());
             ImGui::EndChild();
-            if (ImGui::Button("Go to map design"))
+            ImGui::BeginDisabled(testActive_ || trainingRecorder_.active());
+            if (ImGui::Button("Pause and edit connections"))
             {
+                running_ = false;
+                stepBatch_.cancel();
                 workspace_ = 1;
                 ImGui::CloseCurrentPopup();
             }
+            ImGui::EndDisabled();
             ImGui::SameLine();
-            if (ImGui::Button("Close"))
+            if (ImGui::Button(validationBlocking_ ? "Close" : "Continue"))
                 ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
@@ -2040,7 +2039,7 @@ namespace traffic
             }
             if (workspace_ == 1 && ImGui::CollapsingHeader("3. Configure nodes and trips", ImGuiTreeNodeFlags_DefaultOpen))
             {
-                ImGui::TextWrapped("Click a node: General sets Spawn point and Trip destination. Lane exits sets where each incoming lane can go (required before Start).");
+                ImGui::TextWrapped("Click a node: General sets spawning, destinations and arrival removal. Lane exits optionally restricts where incoming lanes can go. Missing connections show a warning when you start.");
                 if (ImGui::Button("Select / inspect"))
                     cancelEditorAction();
                 if (ImGui::Button("Place signal node on road"))
@@ -2989,6 +2988,8 @@ namespace traffic
                 {
                     if (panel == 2)
                     {
+                        if (node.removeArrivingVehicles)
+                            ImGui::TextWrapped("This destination removes all arrivals. No lane-exit connections are required here; existing connections are kept in the design.");
                         ImGui::TextWrapped("Edit one incoming lane at a time beside the map. Pick lane numbers and click the outgoing lanes to see exactly where traffic can go.");
                         if (ImGui::Button("Edit lane connections on map", ImVec2(-1, 0)))
                         {
@@ -3024,9 +3025,26 @@ namespace traffic
                             auto proposed = graph_;
                             proposed.useExplicitDestinations();
                             proposed.nodes[selectedNode_].destination = destination;
+                            if (!destination) proposed.nodes[selectedNode_].removeArrivingVehicles = false;
                             applyGraph(proposed);
                             return;
                         }
+                        bool removeArrivals = node.removeArrivingVehicles;
+                        ImGui::BeginDisabled(engine_ != SimulationEngine::Native);
+                        const bool changedRemoval = ImGui::Checkbox("Remove all arriving vehicles", &removeArrivals);
+                        ui::help("Native: every vehicle arriving here finishes its trip and is removed. No outgoing lane-exit connections are needed. Enabling this also marks the node as a trip destination. Vehicles spawned here can still depart.");
+                        ImGui::EndDisabled();
+                        if (changedRemoval)
+                        {
+                            auto proposed = graph_;
+                            proposed.useExplicitDestinations();
+                            proposed.nodes[selectedNode_].removeArrivingVehicles = removeArrivals;
+                            if (removeArrivals) proposed.nodes[selectedNode_].destination = true;
+                            applyGraph(proposed);
+                            return;
+                        }
+                        if (node.removeArrivingVehicles)
+                            ImGui::TextDisabled("Arrivals complete here; no onward paths required.");
                         ImGui::Spacing();
                         ImGui::SeparatorText("Turn behavior");
                         bool changed = ImGui::Checkbox("This node is a turn", &node.turn);

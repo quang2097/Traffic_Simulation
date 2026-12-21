@@ -169,6 +169,22 @@ If you use a different Python environment, add
 
 ## Features
 
+**Optional lane connections:** Manual lane-exit assignments are optional for
+Native simulation, recording and evaluation. Starting with assignments missing
+shows a warning every time and lists the affected lanes. Traffic uses available
+inferred routes; explicitly closed exits remain closed. Invalid lane references
+and invalid geometry still require correction. Interactive Native runner resets
+include missing assignments in `connection_warnings`.
+
+**Remove arrivals at a destination:** In **Design → Roads and nodes**, click a
+node and open **General → Remove all arriving vehicles**. Enabling it also marks
+the node as a trip destination. Every incoming vehicle finishes there; no manual
+lane-exit connections are required at that destination. Existing onward roads
+and exit assignments stay in the design, and vehicles spawned at the node can
+still depart. Arrivals count as completed destination trips and retain their
+stopped-time statistics. This Native setting is saved in `.nodes`, lane snapshots
+and complete `.traffic` configurations; older files leave it off.
+
 **Workflow navigation:** The desktop groups its pages under **Design** (roads,
 nodes, lights), **Simulate** (Native, vehicles), **Train** (data, RL controller),
 **Evaluate** (results, testing), and **Project** (configuration, files, legacy SUMO).
@@ -246,7 +262,7 @@ The C++/ImGui application includes both implementations. Open **Native simulatio
 - An active map tool shows **Cancel (Esc)** at the bottom-left of the map. It cancels connection, sever, sketch, insertion, painting and line-placement modes without changing committed geometry. Sketches also support Undo last point.
 - Roads support up to **32 lanes per direction**. In a node popup, **Lane exits** assigns each incoming lane to specific outgoing node IDs and lane numbers. **File → Examples → Seven-lane routing** demonstrates this. See [lane connections and directional signals](docs/LANE_CONNECTIONS.md).
 - Lane exits opens a visual editor beside the map: select one incoming lane by number, then click outgoing lanes or their numbered buttons. Gold marks the source; teal arrows show only its chosen exits. Apply or discard before switching source lanes. Links cross free road-mask space even when roads have no common junction. Birth chooses only reachable trip destinations. Fixed-size node badges stay visible above lights and traffic.
-- Play, Step and manual spawning require explicitly assigned exits for every non-destination lane. The notification lists missing node/road/lane settings. Set per-target-lane priority in **Lane exits**; **Native simulation → Junction priority** offers optional starvation relief, off by default.
+- Manual lane-exit connections are optional. Each run started with connections missing shows a warning listing the affected nodes, roads and lanes; available inferred routes remain usable. Explicitly closed exits stay closed, and malformed lane references still block the run. Set per-target-lane priority in **Lane exits**; **Native simulation → Junction priority** offers optional starvation relief, off by default.
 - **Place signal node on road** inserts a station on the road guide. In **Signals**, choose the **Incoming approach**, select 1–3 **Timers on this approach**, set consecutive lane-group boundaries, and click **Apply road timers**. Each group has independent green/yellow/red/offset settings in **Traffic lights**; lane 1 is leftmost facing travel. One-way lights can cover all lanes; two-way lights cover only lanes entering the node. The **INCOMING** arrow points toward the node. Save the `.signals` companion to preserve groups and allowed-exit links.
 - **Linked light groups → Add group** creates more synchronization groups (up to 64). Assign lights and lane timers from any road in the membership table, then **Apply fixed-time rotation**. Lights in a group turn green together; occupied groups take turns in number order with all-red Tr between them. Save the `.signals` companion to retain assignments.
 - **Individual group timing → Apply individual group times** supports different green/yellow durations for different groups while preserving exclusive rotation and full Tr. Independent red/offset settings remain stored for use when the shared cycle is disabled; they cannot shift a rotating group's green into another group's turn.

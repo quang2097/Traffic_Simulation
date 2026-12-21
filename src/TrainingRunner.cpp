@@ -134,6 +134,7 @@ namespace
         Config config;
         std::unique_ptr<Simulation> sim;
         NodeGraph graph;
+        std::vector<std::string> connectionWarnings;
         std::vector<TrafficLight> lights;
         std::vector<SignalRegion> regions;
         SignalWaitTracker tracker;
@@ -191,9 +192,9 @@ namespace
                 finish("reset");
             config.seed = seed;
             graph = NodeGraph::load(config.nodes);
-            auto issues = graph.missingLaneExits();
-            if (!issues.empty())
-                throw std::runtime_error("Assign lane exits before training: " + issues.front());
+            connectionWarnings = graph.missingLaneExits();
+            if (!config.interactive && !connectionWarnings.empty())
+                std::cerr << "Warning: " << connectionWarnings.size() << " optional lane exits have no manual connections. Using available inferred routes. First: " << connectionWarnings.front() << '\n';
             if (config.roadSpeedLimit > 0)
                 for (auto &road : graph.connections)
                     road.speed = config.roadSpeedLimit;
@@ -441,6 +442,18 @@ namespace
             }
             std::cout << "],\"reward\":" << (previous ? recorder.reward(*previous, current) : 0) << ",\"duration_s\":" << (previous ? current.time - previous->time : 0) << ",\"terminated\":false,\"truncated\":" << (done ? "true" : "false") << ",\"done\":" << (done ? "true" : "false") << ",\"max_red_enabled\":" << (config.effectiveMaxRed() > 0 ? "true" : "false") << ",\"forced_switch\":" << (forced ? "true" : "false") << ",\"time\":" << current.time << ",\"observed_delay_s\":" << current.observedDelay << ",\"physical_collisions\":" << sim->physicalCollisionEvents() << ",\"mean_stopped_s\":" << sim->stopStatistics().meanSeconds << ",\"max_stopped_s\":" << sim->stopStatistics().maxSeconds << ",\"arrivals\":" << sim->completed() << ",\"removed_open_junction_vehicles\":" << sim->removedJunctionVehicles() << ",\"active_vehicles\":" << sim->entities().size() << ",\"requested_spawns\":" << requestedSpawns << ",\"inserted_spawns\":" << insertedSpawns << ",\"directory\":";
             jsonString(std::cout, recorder.directory());
+            if (!previous && !connectionWarnings.empty())
+            {
+                // Keep interactive stdout valid JSON and avoid filling an unread
+                // stderr pipe across many resets. Each reset carries its warning.
+                std::cout << ",\"connection_warnings\":[";
+                for (std::size_t i = 0; i < connectionWarnings.size(); ++i)
+                {
+                    if (i) std::cout << ',';
+                    jsonString(std::cout, connectionWarnings[i]);
+                }
+                std::cout << ']';
+            }
             if (previous && config.practical && (config.effectiveLate() || config.rewardProfile == RewardProfile::SumMaxWaitV3))
             {
                 std::cout << ",\"reward_discounting\":\"continuous_rate_trace_v1\",\"reward_trace\":[";
