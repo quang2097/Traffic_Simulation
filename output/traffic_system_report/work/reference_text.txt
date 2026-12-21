@@ -1,0 +1,892 @@
+1 [Normal] BAN CƠ YẾU CHÍNH PHỦ
+2 [Normal] HỌC VIỆN KỸ THUẬT MẬT MÃ
+3 [Normal] KHOA CÔNG NGHỆ THÔNG TIN
+4 [Normal] ================
+10 [Normal] BÁO CÁO THỰC TẬP CƠ SỞ
+11 [Normal] MÔN HỌC: CHUYÊN ĐỀ CƠ SỞ
+12 [Normal] Đề tài:
+13 [Normal] HỆ THỐNG QUẢN LÝ SIÊU THỊ
+14 [Normal] SỬ DỤNG JAVA SPRING BOOT
+15 [Normal] Người hướng dẫn: TS. Lê Anh Tiến
+16 [Normal] Khoa Công nghệ thông tin – Học viện Kỹ thuật mật mã
+17 [Normal] Sinh viên thực hiện:
+18 [Normal] Trần Hồng Quang - CT080245
+19 [Normal] Bùi Quốc Trung - CT080257
+20 [Normal] Đỗ Anh Hoàng - CT080226
+21 [Normal] Hà Nội - 2026
+23 [Normal] MỤC LỤC
+24 [toc 1] LỜI CẢM ƠN	5
+25 [toc 1] LỜI MỞ ĐẦU	6
+26 [toc 1] DANH MỤC KÝ HIỆU VÀ CHỮ VIẾT TẮT	7
+27 [toc 1] TÓM TẮT	9
+28 [toc 2] Phạm vi trình bày và mục tiêu nghiên cứu	9
+29 [toc 3] 1. Tính cấp thiết của đề tài	9
+30 [toc 3] 2. Mục tiêu nghiên cứu của đề tài	9
+31 [toc 1] CHƯƠNG 1. BÀI TOÁN QUẢN LÝ SIÊU THỊ VÀ YÊU CẦU HỆ THỐNG	11
+32 [toc 2] 1.1. Tổng quan và lý do chọn đề tài	11
+33 [toc 2] 1.2. Mục tiêu nghiên cứu	11
+34 [toc 2] 1.3. Đối tượng và phạm vi nghiên cứu	11
+35 [toc 2] 1.4. Ý nghĩa khoa học và thực tiễn	12
+36 [toc 2] 1.5. Phương pháp tiếp cận và nghiên cứu	12
+37 [toc 2] 1.6. Phân tích các tác nhân hệ thống	12
+38 [toc 2] 1.7. Yêu cầu nghiệp vụ	13
+39 [toc 3] 1.7.1. Yêu cầu chức năng	13
+40 [toc 3] 1.7.2. Yêu cầu phi chức năng	14
+41 [toc 3] 1.7.3. Yêu cầu giao diện	14
+42 [toc 2] 1.8. Lựa chọn công cụ và công nghệ phát triển	15
+43 [toc 3] 1.8.1. Môi trường lập trình và công cụ quản lý dự án	15
+44 [toc 3] 1.8.2. Backend: Ngôn ngữ Java 17+ và Framework Spring Boot 3.5.7	15
+45 [toc 3] 1.8.3. Frontend: Framework Vue.js 3, Vite, Pinia và Chart.js	15
+46 [toc 3] 1.8.4. Hệ quản trị cơ sở dữ liệu PostgreSQL 17 và Flyway	15
+47 [toc 3] 1.8.5. Giao diện lập trình ứng dụng RESTful API và Server-Sent Events (SSE)	15
+48 [toc 3] 1.8.6. Cổng thanh toán chuyển khoản VietQR động và Webhook HMAC-SHA256	15
+49 [toc 3] 1.8.7. Trí tuệ nhân tạo đa mô hình (Groq, Mistral, Ollama) và kiến trúc dự báo/gợi ý	16
+50 [toc 2] 1.9. Yêu cầu kỹ thuật và giải pháp kiến trúc	16
+51 [toc 2] 1.10. Tiêu chí đánh giá theo quy trình vận hành	16
+52 [toc 3] 1.10.1. Từ lúc mở ca đến lúc bàn giao két	16
+53 [toc 3] 1.10.2. Đối chiếu theo biến thể và vị trí lưu kho	17
+54 [toc 3] 1.10.3. Điều kiện chấp nhận kết quả tự động	17
+55 [toc 2] 1.11. Phương pháp kiểm chứng và giới hạn khảo sát	17
+56 [toc 2] 1.12. Phân tích các tình huống gián đoạn tại cửa hàng	18
+57 [toc 2] 1.13. Thiết kế phép đo tại điểm bán	19
+58 [toc 2] 1.14. Lựa chọn dữ liệu cho đợt vận hành thử	19
+59 [toc 1] CHƯƠNG 2. PHÂN TÍCH CA SỬ DỤNG VÀ HÀNH VI HỆ THỐNG	21
+60 [toc 2] 2.1. Phân tích Ca sử dụng (Use Case)	21
+61 [toc 3] 2.1.1. Biểu đồ ca sử dụng mức tổng quát của hệ thống:	21
+62 [toc 3] 2.1.2. Biểu đồ ca sử dụng mức chi tiết và Đặc tả các Use Case cốt lõi.	21
+63 [toc 2] 2.2. Phân tích hành vi hệ thống	38
+64 [toc 3] 2.2.1. Hệ thống biểu đồ hoạt động (Activity Diagram)	38
+65 [toc 3] 2.2.2. Hệ thống biểu đồ tuần tự (Sequence Diagram)	44
+66 [toc 1] CHƯƠNG 3. THIẾT KẾ VÀ ĐÁNH GIÁ HỆ THỐNG	50
+67 [toc 2] 3.1. Kiến trúc ba tầng và mô hình miền	50
+68 [toc 3] 3.1.1. Kiến trúc hệ thống 3 tầng	50
+69 [toc 3] 3.1.2. Mô hình miền (Domain Model)	50
+70 [toc 3] 3.1.3. Các biểu đồ lớp ngữ cảnh cho các phân hệ cốt lõi	52
+71 [toc 2] 3.2. Thiết kế cơ sở dữ liệu chi tiết	53
+72 [toc 3] 3.2.1. Sơ đồ thực thể liên kết (ERD)	53
+73 [toc 3] 3.2.2. Các ràng buộc toàn vẹn dữ liệu	54
+74 [toc 2] 3.3. Quy tắc xử lý giao dịch và dự báo	55
+75 [toc 3] 3.3.1. Các cơ chế thiết kế	55
+76 [toc 3] 3.3.2. Chiết khấu, điểm hội viên và thuế trên hóa đơn	57
+77 [toc 3] 3.3.3. Phân phối yêu cầu AI và dự báo nhu cầu nhập hàng	57
+78 [toc 2] 3.4. Đối chiếu thiết kế với các tình huống kiểm thử	59
+79 [toc 3] 3.4.1. Phân bổ giảm giá trên hóa đơn có hai mức thuế	59
+80 [toc 3] 3.4.2. Xác nhận chuyển khoản và bàn giao tiền mặt	59
+81 [toc 3] 3.4.3. Hai quầy cùng bán một biến thể sắp hết	59
+82 [toc 3] 3.4.4. Đọc kết quả dự báo trong điều kiện thiếu hàng	60
+83 [toc 2] 3.5. Phạm vi và kết quả kiểm thử tự động	60
+84 [toc 1] KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN	62
+85 [toc 2] 1. Các kết quả đã đạt được	62
+86 [toc 2] 2. Các điểm hạn chế của đề tài	62
+87 [toc 2] 3. Định hướng mở rộng trong tương lai	63
+88 [toc 1] TÀI LIỆU THAM KHẢO	64
+89 [toc 1] PHỤ LỤC A. CẤU TRÚC MÃ NGUỒN VÀ CƠ CHẾ CÀI ĐẶT	65
+90 [toc 2] A.1. Các tầng xử lý và cấu trúc gói mã nguồn	65
+91 [toc 2] A.2. Xác minh thông báo thanh toán bằng HMAC-SHA256	68
+92 [toc 1] PHỤ LỤC B. TỪ ĐIỂN DỮ LIỆU VÀ GIAO DIỆN LẬP TRÌNH	69
+93 [toc 2] B.1. Từ điển dữ liệu	69
+94 [toc 2] B.2. Các điểm truy cập API	87
+95 [toc 1] PHỤ LỤC C. GIAO DIỆN ỨNG DỤNG	90
+96 [toc 2] C.1. Quầy thu ngân và đối soát VietQR	90
+97 [toc 2] C.2. Quản lý kho và duyệt phiếu nhập	90
+98 [toc 2] C.3. Báo cáo, dự báo và trợ lý AI	91
+99 [toc 2] C.4. Tài khoản, danh mục và lịch sử giao dịch	92
+100 [toc 1] PHỤ LỤC D. CÀI ĐẶT VÀ KHỞI CHẠY	93
+101 [toc 2] D.1. Môi trường và cấu hình	93
+102 [toc 1] PHỤ LỤC E. KẾ HOẠCH THỰC HIỆN	94
+104 [Heading 1] LỜI CẢM ƠN
+105 [Normal] Trước hết, nhóm sinh viên thực hiện đề tài xin bày tỏ lòng biết ơn sâu sắc tới Ban Giám hiệu Học viện Kỹ thuật Mật mã cùng các thầy cô giảng viên trong Khoa Công nghệ thông tin đã tận tâm giảng dạy, trang bị cho chúng em nền tảng kiến thức chuyên môn vững chắc về kỹ nghệ phần mềm, cơ sở dữ liệu, phân tích thiết kế hệ thống và an toàn thông tin.
+106 [Normal] Đặc biệt, nhóm xin gửi lời cảm ơn chân thành nhất tới TS. Lê Anh Tiến – Giảng viên trực tiếp hướng dẫn học phần Thực tập cơ sở (Chuyên đề cơ sở). Thầy đã định hướng bài toán sát với thực tế vận hành doanh nghiệp, hướng dẫn chi tiết cách tổ chức kiến trúc phân tầng trên Java Spring Boot, kiểm soát tranh chấp giao dịch đồng thời cũng như phương pháp chuẩn hóa tài liệu thiết kế hệ thống.
+107 [Normal] Trong khuôn khổ thời gian thực hiện học phần, mặc dù cả nhóm đã nỗ lực hoàn thiện toàn diện các phân hệ phần mềm và bộ kiểm thử tự động, báo cáo khó tránh khỏi những hạn chế nhất định. Nhóm kính mong nhận được những ý kiến đóng góp quý báu của quý Thầy Cô để tiếp tục hoàn thiện đề tài.
+108 [Normal] Nhóm sinh viên xin trân trọng cảm ơn!
+109 [Heading 1] LỜI MỞ ĐẦU
+110 [Normal] Sự phát triển nhanh của mô hình bán lẻ hiện đại tại các đô thị lớn đang đặt ra yêu cầu chuyển đổi số toàn diện đối với các siêu thị vừa và nhỏ (Mini-mart) cũng như các chuỗi cửa hàng tiện lợi đa chi nhánh. Trong thực tế vận hành, bài toán quản lý bán lẻ không dừng lại ở thao tác tính tiền đơn thuần tại quầy, mà là sự phối hợp chặt chẽ theo thời gian thực giữa quản lý danh mục hàng hóa đa biến thể (SKU), kiểm soát tồn kho đa điểm giữa kho tổng và cửa hàng lẻ, đối soát két tiền mặt theo từng ca thu ngân, thanh toán chuyển khoản không dùng tiền mặt tự động và xử lý chứng từ giao hàng từ nhà cung cấp.
+111 [Normal] Xuất phát từ yêu cầu thực tiễn đó, nhóm đã nghiên cứu và xây dựng đề tài "Hệ thống quản lý siêu thị sử dụng Java Spring Boot" (hệ thống Market Chain). Ứng dụng được phát triển theo kiến trúc Web Fullstack hiện đại kết hợp Java Spring Boot 3.5.7 ở tầng máy chủ, Vue.js 3 ở tầng trình diễn và hệ quản trị cơ sở dữ liệu PostgreSQL 17, đồng thời tích hợp chuẩn thanh toán VietQR đối soát chữ ký số HMAC-SHA256, kiểm soát giao dịch đồng thời bằng khóa lạc quan và tự động hóa nhập kho không chạm bằng Trí tuệ nhân tạo.
+112 [Heading 1] DANH MỤC KÝ HIỆU VÀ CHỮ VIẾT TẮT
+113 [Normal] Bảng 1. Các thuật ngữ và chữ viết tắt
+115 [Heading 1] TÓM TẮT
+116 [Normal] Báo cáo trình bày quá trình khảo sát nghiệp vụ, phân tích thiết kế hướng đối tượng theo chuẩn UML và cài đặt thực nghiệm Hệ thống quản lý siêu thị Market Chain trên nền tảng Java Spring Boot. Hệ thống được tổ chức theo kiến trúc 3 tầng tách biệt, sử dụng PostgreSQL 17 với 25 bảng dữ liệu chuẩn hóa được kiểm soát phiên bản tự động qua Flyway. Các giải pháp kỹ thuật trọng tâm bao gồm: cơ chế xác thực phiên ca làm việc kép kết hợp Bearer JWT ngắn hạn trên RAM với Cookie HttpOnly 12 giờ và khóa màn hình mã PIN 4 số; phân hệ POS hỗ trợ quét mã vạch tốc độ cao, giải mã Barcode trực tiếp tại trình duyệt, giữ đơn nháp, tích điểm hội viên, phân bổ thuế GTGT đa mức, kiểm quỹ ca trực và đối soát thanh toán VietQR tự động qua Webhook ký số HMAC-SHA256 lũy đẳng; kiểm soát tranh chấp tồn kho bằng khóa lạc quan @Version và điều chuyển đa kho chống Deadlock; cùng cơ chế điều phối AI đa tầng hỗ trợ nhận diện hàng mất tem, tự động đọc ảnh phiếu giao hàng không chạm khử trùng SHA-256 và trợ lý hỏi đáp số liệu đi kèm dự báo nhu cầu 7 ngày. Chương 3 đối chiếu các quy tắc nghiệp vụ với dữ liệu kiểm thử và phân tích những giới hạn khi áp dụng vào hoạt động bán lẻ.
+117 [Heading 2] Phạm vi trình bày và mục tiêu nghiên cứu
+118 [Heading 3] 1. Tính cấp thiết của đề tài
+119 [Normal] Sự bùng nổ của thị trường bán lẻ và xu hướng tiêu dùng hiện đại tại các đô thị lớn kéo theo sự mở rộng nhanh chóng của hệ thống các siêu thị và chuỗi cửa hàng tiện lợi. Tuy nhiên, công tác vận hành tại nhiều cơ sở hiện nay vẫn phụ thuộc nhiều vào các quy trình thủ công hoặc phần mềm rời rạc, dẫn đến tình trạng sai lệch dữ liệu tồn kho, thất thoát hàng hóa, nhầm lẫn trong tính toán doanh thu ca trực và ùn tắc tại khâu thanh toán vào giờ cao điểm. Về phía người quản lý, việc thiếu hụt công cụ báo cáo theo thời gian thực và nhập liệu hóa đơn giấy thủ công gây khó khăn cho quá trình dự báo nhu cầu thị trường và điều phối nguồn hàng. Trước thực trạng đó, việc xây dựng một hệ thống quản lý siêu thị chuyên nghiệp trên nền tảng Java Spring Boot là giải pháp cấp thiết nhằm số hóa toàn diện quy trình vận hành, đảm bảo tính bảo mật, tối ưu hóa chi phí và nâng cao năng lực cạnh tranh cho doanh nghiệp trong kỷ nguyên số.
+120 [Heading 3] 2. Mục tiêu nghiên cứu của đề tài
+121 [Normal] Trên cơ sở phân tích thực trạng và nhu cầu cấp thiết của ngành bán lẻ, đề tài hướng tới các mục tiêu cụ thể sau:
+122 [Normal] •  Tối ưu hóa và đơn giản hóa quy trình giao dịch thanh toán: Xây dựng mô hình điểm bán hàng (POS) hiện đại, hỗ trợ quét mã vạch, giữ đơn nháp, tính tiền và thuế VAT chính xác, tự động áp dụng chiết khấu/đổi điểm hội viên và đối soát thanh toán VietQR tự động, qua đó giảm thiểu thời gian chờ đợi của khách hàng tại quầy.
+123 [Normal] •  Thiết lập công cụ quản trị tập trung cho hoạt động nhân sự và ca làm việc: Lưu trữ hồ sơ nhân viên, phân quyền theo cấp bậc, quản lý phiên ca 12 giờ, mở/kết ca kiểm quỹ tiền mặt và ghi vết nhật ký kiểm toán trên một giao diện thống nhất.
+124 [Normal] •  Thiết kế và chuẩn hóa cơ sở dữ liệu hiệu quả, dễ bảo trì: Cơ cấu hệ thống lưu trữ trên PostgreSQL có tính toàn vẹn cao, chống bán âm tồn kho dưới tải đồng thời, tối ưu hóa truy vấn đối với danh mục hàng hóa lớn (SKU) và thuận tiện nâng cấp qua Flyway.
+125 [Normal] •  Phát triển giao diện trực quan, tối ưu trải nghiệm người dùng: Màn hình làm việc trên Vue.js 3 được thiết kế rõ ràng, phân hóa đúng vai trò công việc (Nhân viên thu ngân, Quản lý cửa hàng, Quản trị viên hệ thống).
+126 [Normal] •  Tích hợp cơ chế phân quyền đa cấp, bảo mật mật mã và trợ lý AI: Áp dụng RBAC kết hợp JWT, Cookie HttpOnly, chữ ký HMAC-SHA256 và kiến trúc AI đa mô hình ổn định để tự động hóa đọc phiếu giao hàng giấy cũng như tư vấn số liệu kinh doanh.
+127 [Heading 1] CHƯƠNG 1. BÀI TOÁN QUẢN LÝ SIÊU THỊ VÀ YÊU CẦU HỆ THỐNG
+128 [Heading 2] 1.1. Tổng quan và lý do chọn đề tài
+129 [Normal] Hoạt động vận hành của một siêu thị hoặc chuỗi cửa hàng bán lẻ là sự giao thoa liên tục giữa dòng chảy hàng hóa vật lý (từ nhà cung cấp về kho tổng, điều chuyển từ kho tổng ra từng cửa hàng bán lẻ, xuất bán qua quầy thu ngân tới tay người tiêu dùng) và dòng chảy tài chính – dữ liệu (tiền mặt trong ngăn kéo ca trực, giao dịch chuyển khoản ngân hàng qua mã QR, điểm tích lũy khách hàng thân thiết, biến động giá vốn và thuế giá trị gia tăng).
+130 [Normal] Khi khối lượng giao dịch tăng lên và nhiều nhân viên cùng thao tác đồng thời trên hệ thống mạng, các phần mềm quản lý đơn giản thường bộc lộ nhiều điểm yếu nghiêm trọng: lệch tồn kho khi hai thu ngân cùng chốt đơn chứa mặt hàng sắp hết trên kệ; kẹt khóa dữ liệu (Deadlock) khi các kho chuyển hàng chéo nhau; rủi ro mất an toàn phiên đăng nhập trên máy tính dùng chung tại quầy; tốn nhiều nhân lực gõ tay từng dòng phiếu giao hàng giấy và thiếu công cụ dự báo định lượng để lên kế hoạch nhập hàng. Việc lựa chọn nền tảng Java Spring Boot kết hợp PostgreSQL và Vue.js 3 cho phép giải quyết bài bản toàn bộ các thách thức trên bằng những cơ chế kỹ thuật chuẩn doanh nghiệp.
+131 [Heading 2] 1.2. Mục tiêu nghiên cứu
+132 [Normal] •  Về mặt lý thuyết: Nắm vững quy trình phân tích và thiết kế hệ thống thông tin quản lý cấp doanh nghiệp theo chuẩn UML (biểu đồ hoạt động, biểu đồ ca sử dụng, biểu đồ tuần tự BCE, mô hình miền, biểu đồ lớp ngữ cảnh và sơ đồ ERD); làm chủ kiến trúc phân lớp trong Java Spring Boot, cơ chế phân quyền RBAC, quản lý giao dịch ACID, khóa lạc quan @Version và tích hợp AI có kiểm soát dữ liệu.
+133 [Normal] •  Về mặt thực nghiệm: Xây dựng hoàn chỉnh hệ thống phần mềm quản lý chuỗi siêu thị Market Chain vận hành ổn định trên PostgreSQL 17 với đầy đủ các phân hệ dành cho nhân viên thu ngân, quản lý kho/cửa hàng và quản trị viên, được kiểm chứng bằng bộ 24 kịch bản kiểm thử tích hợp tự động.
+134 [Heading 2] 1.3. Đối tượng và phạm vi nghiên cứu
+135 [Normal] •  Đối tượng nghiên cứu:
+136 [Normal] •  Hệ thống phần mềm quản lý vận hành siêu thị và chuỗi cửa hàng bán lẻ đa điểm kho.
+137 [Normal] •  Kiến trúc ứng dụng Web Fullstack (Backend: Java 17+ / Spring Boot 3.5.7; Frontend: Vue.js 3 / Vite / Pinia; Cơ sở dữ liệu: PostgreSQL 17 & Flyway).
+138 [Normal] •  Các giải pháp tích hợp thực tế: đầu đọc mã vạch HID & giải mã Barcode trên trình duyệt (BarcodeDetector), mẫu hóa đơn máy in nhiệt khổ 80mm, thanh toán VietQR Napas 247 đối soát qua Webhook ký HMAC-SHA256, dịch vụ Email OTP và hệ thống AI Vision/LLM đa nhà cung cấp (Groq, Mistral, Ollama).
+139 [Normal] •  Phạm vi nghiên cứu:
+140 [Normal] •  Phân hệ Quản trị, Bảo mật & Nhân sự: Phân quyền RBAC 3 cấp (ADMIN, MANAGER, STAFF), quản lý hồ sơ nhân viên, phiên ca 12 giờ, khóa tạm màn hình bằng mã PIN, khôi phục mật khẩu OTP/yêu cầu nội bộ và nhật ký kiểm toán (Audit Log).
+141 [Normal] •  Phân hệ Danh mục & Kho chuỗi đa điểm: Quản lý nhóm hàng, sản phẩm, SKU, thuế VAT, nhà cung cấp, kho tổng (CENTRAL) và kho bán lẻ (RETAIL), điều chuyển nội bộ chống Deadlock và nhập kho AI không chạm từ ảnh phiếu giao hàng.
+142 [Normal] •  Phân hệ Bán hàng (POS) & Kiểm quỹ ca: Mở/kết ca kiểm đếm tiền mặt, quét mã vạch, nhận diện ảnh sản phẩm mất tem, gợi ý mua kèm, giữ đơn nháp (Hold Bill), tích/tiêu điểm hội viên, thanh toán tiền mặt hoặc VietQR động và xuất phiếu in nhiệt.
+143 [Normal] •  Phân hệ Báo cáo, Dự báo & Trợ lý AI: Thống kê KPI doanh thu, biểu đồ trực quan theo chi nhánh, xuất báo cáo CSV UTF-8 BOM, dự báo nhu cầu nhập hàng 7 ngày bằng thuật toán WMA 4 tuần và trợ lý Chat hỏi đáp số liệu tiếng Việt.
+144 [Heading 2] 1.4. Ý nghĩa khoa học và thực tiễn
+145 [Normal] Đề tài thể hiện tính chuẩn mực trong việc kết hợp mật mã học ứng dụng và an toàn phần mềm (băm BCrypt hệ số 12, xác thực chữ ký HMAC-SHA256 thời gian hằng số, vé kết nối SSE tự hủy sau một lần dùng, khử trùng chứng từ bằng SHA-256, vô hiệu hóa token tức thời qua accountVersion) vào một hệ thống giao dịch thương mại có độ tranh chấp dữ liệu cao. Về mặt thực tiễn, giải pháp giúp cửa hàng tự động hóa khâu đọc hóa đơn nhập kho giấy, rút ngắn thời gian thanh toán tại quầy và kiểm soát minh bạch dòng tiền trong từng ca trực.
+146 [Heading 2] 1.5. Phương pháp tiếp cận và nghiên cứu
+147 [Normal] Nhóm tiếp cận đề tài theo quy trình kỹ nghệ phần mềm hướng đối tượng gồm 5 bước tuần tự: (1) Khảo sát quy trình bán lẻ tại quầy và kho chuỗi để xác định danh sách tác nhân cùng yêu cầu nghiệp vụ; (2) Mô hình hóa hành vi và cấu trúc hệ thống bằng bộ biểu đồ UML thống nhất; (3) Thiết kế cơ sở dữ liệu quan hệ chuẩn hóa 3NF và lập trình kịch bản di trú Flyway V1–V5; (4) Phát triển song song các phân hệ Backend Spring Boot và giao diện SPA Vue.js 3; (5) Viết bộ kiểm thử tích hợp tự động bằng JUnit 5 & MockMvc để kiểm chứng từng ràng buộc bảo mật và giao dịch đồng thời.
+148 [Heading 2] 1.6. Phân tích các tác nhân hệ thống
+149 [Normal] Hệ thống quản lý siêu thị Market Chain phục vụ 3 nhóm tác nhân người dùng nội bộ theo cơ chế kế thừa quyền hạn tăng dần và giao tiếp với 3 nhóm tác nhân tích hợp bên ngoài:
+150 [Normal] •  Nhân viên thu ngân (STAFF): Thực hiện đăng nhập ca, khóa tạm màn hình bằng mã PIN khi rời quầy, mở ca kiểm quỹ đầu ngày, quét mã vạch hoặc quét ảnh sản phẩm, giữ/gọi lại hóa đơn nháp, đăng ký nhanh hội viên và áp dụng tích/tiêu điểm, thu tiền mặt hoặc tạo mã VietQR động, in hóa đơn nhiệt 80mm và chốt đếm tiền mặt kết ca.
+151 [Normal] •  Quản lý cửa hàng / chuỗi (MANAGER): Kế thừa toàn bộ quyền của STAFF, đồng thời quản lý danh mục nhóm hàng – sản phẩm – mã SKU – thuế suất – nhà cung cấp, rà soát và duyệt phiếu giao hàng AI không chạm, lập phiếu nhập kho thủ công, cài đặt ngưỡng cảnh báo tồn kho tối thiểu, thực hiện điều chuyển hàng hóa giữa các kho, xem báo cáo – dự báo nhập hàng 7 ngày, xuất Excel CSV, hỏi đáp với Trợ lý số liệu AI và quản lý tài khoản nhân viên cấp STAFF.
+152 [Normal] •  Quản trị viên hệ thống (ADMIN): Cấp quyền cao nhất, kế thừa toàn bộ quyền của MANAGER, trực tiếp quản lý tài khoản cấp MANAGER và ADMIN, cấu hình phân loại kho (CENTRAL / RETAIL) cùng chính sách thời gian tự động khóa màn hình chờ (0, 30, 60 phút) và tra cứu toàn bộ Nhật ký kiểm toán (Audit Log).
+153 [Normal] •  Các tác nhân hệ thống tích hợp: Cổng thanh toán VietQR / Webhook đối soát chuyển khoản; Hệ thống AI đa mô hình (Groq, Mistral, Ollama LAN) xử lý nhận diện ảnh và ngôn ngữ tự nhiên; Máy chủ thư điện tử SMTP gửi mã khôi phục mật khẩu OTP và dịch vụ giám sát thư mục máy scan (WatchService).
+154 [Heading 2] 1.7. Yêu cầu nghiệp vụ
+155 [Heading 3] 1.7.1. Yêu cầu chức năng
+156 [Normal] 1. Nhóm chức năng Xác thực, Phiên ca và Quản trị nhân sự:
+157 [Normal] •  Đăng nhập cấp phát đồng thời mã Bearer JWT thời hạn 15 phút (giữ trên RAM trình duyệt) và Cookie HttpOnly MC_SHIFT thời hạn 12 giờ để duy trì ca trực liên tục.
+158 [Normal] •  Thiết lập mã PIN 4 chữ số để khóa tạm màn hình; tự động thu hồi toàn bộ JWT và phiên ca nếu nhập sai PIN 5 lần liên tiếp.
+159 [Normal] •  Khôi phục mật khẩu tự động qua mã Email OTP 6 chữ số (hạn 5 phút) hoặc gửi yêu cầu xác minh mã nhân viên lên cấp quản lý; quản lý vòng đời tài khoản theo đúng trật tự phân cấp vai trò và ghi nhận Audit Log.
+160 [Normal] 2. Nhóm chức năng Bán hàng POS, Hội viên và Kiểm quỹ ca:
+161 [Normal] •  Mở ca gắn với cửa hàng bán lẻ (RETAIL) và quỹ tiền lẻ đầu ca; theo dõi tách biệt doanh thu tiền mặt và doanh thu chuyển khoản QR; đối soát tiền thực đếm cuối ca.
+162 [Normal] •  Quét mã Barcode cứng, giải mã ảnh Barcode ngay trên trình duyệt hoặc nhận diện ảnh mặt hàng mất tem qua AI Vision theo đúng tồn kệ chi nhánh đang trực; gợi ý mặt hàng khách thường mua kèm.
+163 [Normal] •  Lưu giữ nhiều đơn nháp (Hold Bill), gọi lại để chỉnh sửa hoặc hủy nháp; tra cứu và mở thẻ hội viên tích điểm, tính chiết khấu phần trăm kết hợp quy đổi điểm và phân bổ thuế GTGT (0%, 8%, 10%).
+164 [Normal] •  Thanh toán tiền mặt hoặc sinh mã VietQR động đối soát tự động qua Webhook ký HMAC-SHA256 kèm chế độ mô phỏng Sandbox; xuất hóa đơn in nhiệt khổ 80mm.
+165 [Normal] 3. Nhóm chức năng Danh mục, Kho đa điểm và Nhập kho AI Không chạm:
+166 [Normal] •  Quản lý danh mục, sản phẩm, biến thể SKU, giá bán (tự động ghi kiểm toán khi đổi giá) và nhà cung cấp.
+167 [Normal] •  Quản lý tồn kho đa điểm giữa Kho Tổng (CENTRAL) và các chi nhánh bán lẻ (RETAIL); tự động đề xuất và thực thi điều chuyển hàng nội bộ nguyên tử không xảy ra Deadlock.
+168 [Normal] •  Giám sát thư mục incoming-receipts/ hoặc nhận ảnh phiếu giao hàng tải lên: chặn ảnh trùng bằng mã băm SHA-256, trích xuất JSON dòng hàng bằng AI Vision/OCR, khớp mờ mã SKU, cảnh báo dòng hàng tăng giá nhập, đẩy thông báo tức thời qua SSE và cộng tồn kho chính thức khi Quản lý bấm Duyệt.
+169 [Normal] 4. Nhóm chức năng Báo cáo, Dự báo và Trợ lý số liệu AI:
+170 [Normal] •  Tổng hợp KPI doanh thu hôm nay, 7 ngày, tháng hiện tại, biểu đồ doanh thu theo ngày và xếp hạng sản phẩm bán chạy theo từng chi nhánh hoặc toàn chuỗi.
+171 [Normal] •  Dự báo sản lượng tiêu thụ 7 ngày tới bằng thuật toán trung bình động có trọng số 4 tuần (WMA) cộng đệm an toàn 20%; xuất tệp báo cáo CSV UTF-8 BOM mở trực tiếp trên Excel; hỏi đáp số liệu đa lượt bằng tiếng Việt với Trợ lý AI.
+172 [Heading 3] 1.7.2. Yêu cầu phi chức năng
+173 [Normal] •  Bảo mật thông tin: Mật khẩu và PIN băm bằng BCrypt hệ số 12; kiểm tra đối chiếu accountVersion của tài khoản trên từng yêu cầu JWT; bảo vệ endpoint làm mới phiên khỏi CSRF bằng SameSite=Strict và header X-Requested-With: MarketChain; xác thực chữ ký Webhook và hash cookie theo thời gian hằng số (MessageDigest.isEqual); lọc ký tự công thức độc hại khi xuất báo cáo CSV; xác thực kênh SSE bằng vé dùng một lần sống 30 giây.
+174 [Normal] •  Xử lý đồng thời và toàn vẹn giao dịch: Đảm bảo đầy đủ tính chất ACID; chống bán âm tồn kho và âm điểm hội viên bằng khóa lạc quan @Version; đảm bảo không thất thoát hay ghi đè doanh thu khi nhiều quầy thu ngân chốt đơn cùng thời điểm.
+175 [Normal] •  Tính ổn định và khả năng chịu lỗi của AI: Điều tiết lưu lượng gọi Cloud AI qua hàng đợi công bằng (Semaphore), tự động thử lại khi gặp lỗi 429/503, lưu đệm kết quả ảnh theo SHA-256 trong 15 phút và tự động chuyển đổi dự phòng từ Cloud AI (Groq / Mistral) về AI mạng LAN (Ollama) hoặc bộ xử lý nội bộ Java (LOCAL).
+176 [Heading 3] 1.7.3. Yêu cầu giao diện
+177 [Normal] •  Giao diện Web Responsive tối ưu cho màn hình máy trạm thu ngân và máy tính quản lý, sử dụng chữ số đồng rộng (tabular-nums) để căn thẳng hàng mọi cột đơn giá, thuế và tồn kho.
+178 [Normal] •  Xử lý an toàn bộ gõ tiếng Việt (IME-safe Enter) trên ô quét mã và khung chat; sử dụng hộp thoại nổi chuẩn Top Layer Popover cho Trợ lý AI để người quản lý vừa hỏi đáp vừa thao tác trên bảng báo cáo phía sau.
+179 [Heading 2] 1.8. Lựa chọn công cụ và công nghệ phát triển
+180 [Heading 3] 1.8.1. Môi trường lập trình và công cụ quản lý dự án
+181 [Normal] Dự án được phát triển trên môi trường Visual Studio Code và IntelliJ IDEA, quản lý mã nguồn bằng Git, đóng gói Backend bằng Apache Maven, biên dịch giao diện bằng Vite 6 và hỗ trợ ảo hóa dịch vụ phụ trợ (PostgreSQL, MailHog, Ollama) qua Docker Compose cùng bộ kịch bản khởi chạy tự động PowerShell.
+182 [Heading 3] 1.8.2. Backend: Ngôn ngữ Java 17+ và Framework Spring Boot 3.5.7
+183 [Normal] Tầng máy chủ sử dụng ngôn ngữ Java 17+ (vận hành trên JDK 21 LTS) và nền tảng Spring Boot 3.5.7 gồm các thành phần: Spring Web MVC xây dựng RESTful API và luồng SseEmitter; Spring Security 6.5 cùng OAuth2 Resource Server xử lý xác thực JWT (HMAC-SHA256) và phân quyền RBAC; Spring Data JPA / Hibernate 6.6 quản lý ánh xạ đối tượng – quan hệ với chế độ open-in-view=false; Jakarta Validation kiểm soát chặt dữ liệu đầu vào và Spring Mail phục vụ gửi mã khôi phục mật khẩu OTP.
+184 [Heading 3] 1.8.3. Frontend: Framework Vue.js 3, Vite, Pinia và Chart.js
+185 [Normal] Tầng giao diện người dùng được xây dựng dưới dạng ứng dụng đơn trang (SPA) bằng Vue.js 3 (Composition API), kết hợp Pinia để lưu trữ accessToken thuần trong RAM cùng giỏ hàng POS xuyên suốt ca trực, Vue Router 4 kiểm soát điều hướng theo vai trò và thư viện Chart.js trực quan hóa biểu đồ doanh thu.
+186 [Heading 3] 1.8.4. Hệ quản trị cơ sở dữ liệu PostgreSQL 17 và Flyway
+187 [Normal] Hệ thống sử dụng PostgreSQL 17 để lưu trữ toàn bộ 25 bảng nghiệp vụ với kiểu số thập phân chính xác NUMERIC(19,2) cho mọi đại lượng tiền tệ, đi kèm công cụ Flyway tự động thực thi và kiểm chứng 5 phiên bản di trú lược đồ (V1 đến V5) ngay khi khởi động máy chủ.
+188 [Heading 3] 1.8.5. Giao diện lập trình ứng dụng RESTful API và Server-Sent Events (SSE)
+189 [Normal] Các phân hệ giao tiếp qua hệ thống RESTful API định dạng JSON phi trạng thái kết hợp kênh đẩy sự kiện một chiều Server-Sent Events (text/event-stream) để thông báo tức thời lên trình duyệt ngay khi luồng nền đọc xong ảnh phiếu giao hàng mới.
+190 [Heading 3] 1.8.6. Cổng thanh toán chuyển khoản VietQR động và Webhook HMAC-SHA256
+191 [Normal] Hệ thống tích hợp chuẩn mã thanh toán liên ngân hàng VietQR Napas 247 gắn mã tham chiếu đơn hàng động cho từng lượt giao dịch, kết hợp cổng nhận thông báo đối soát tự động /api/payments/webhook xác thực chữ ký mật mã HMAC-SHA256 xử lý lũy đẳng (Idempotent) và bộ mô phỏng Sandbox tích hợp sẵn phục vụ kiểm thử.
+192 [Heading 3] 1.8.7. Trí tuệ nhân tạo đa mô hình (Groq, Mistral, Ollama) và kiến trúc dự báo/gợi ý
+193 [Normal] Để khắc phục hiện tượng chập chờn và giới hạn tần suất của các dịch vụ AI đơn lẻ, hệ thống thiết kế tầng CloudAiClient theo chuẩn giao tiếp OpenAI-Compatible kết nối tốc độ cao tới Groq (openai/gpt-oss-120b cho phân tích ngôn ngữ tự nhiên tiếng Việt và qwen/qwen3.8-27b cho thị giác máy tính bóc tách JSON hóa đơn / nhận diện sản phẩm), kết hợp kênh dự phòng Mistral AI, Ollama nội bộ (qwen2.5vl:3b), bộ giải mã BarcodeDetector ngay trên trình duyệt và các mô hình thống kê xác định (WMA 4 tuần dự báo nhu cầu nhập hàng, thống kê giỏ hàng gợi ý mua kèm).
+194 [Heading 2] 1.9. Yêu cầu kỹ thuật và giải pháp kiến trúc
+195 [Normal] Bốn giải pháp kiến trúc kỹ thuật trọng tâm được thiết lập xuyên suốt hệ thống bao gồm: (1) Mô hình phiên kép Short-lived RAM JWT + 12h HttpOnly Shift Cookie + 4-digit PIN Lock cân bằng giữa tính tiện lợi tại quầy thu ngân và khả năng phòng chống XSS/CSRF; (2) Tách rời lượt chờ thanh toán QR (payment_attempts) khỏi bản ghi thanh toán chốt sổ (payments), không khóa tồn kho khi đơn còn ở trạng thái nháp; (3) Sắp xếp thứ tự định danh bản ghi tồn kho tăng dần cố định trước khi cập nhật điều chuyển đa kho nhằm loại bỏ hoàn toàn nguy cơ Deadlock; (4) Nguyên tắc Data-Grounding & Human-in-the-loop đối với AI: AI chỉ đọc bản chụp số liệu do Java tính sẵn và chỉ sinh phiếu nhập kho ở trạng thái nháp DRAFT chờ người quản lý phê duyệt.
+196 [Heading 2] 1.10. Tiêu chí đánh giá theo quy trình vận hành
+197 [Heading 3] 1.10.1. Từ lúc mở ca đến lúc bàn giao két
+198 [Normal] Một ca bán hàng có ba mốc cần đối chiếu. Khi mở ca, người nhận quầy xác định cửa hàng và tiền đầu ca. Trong ca, mỗi hóa đơn hoàn tất phải gắn với đúng quầy, phương thức thanh toán và thời điểm ghi nhận. Khi kết ca, người bàn giao đếm số tiền thực có. Nếu thiếu một trong ba mốc, người quản lý khó xác định chênh lệch phát sinh trước hay sau khi đổi ca.
+199 [Normal] Giả sử khách đưa 150.000 đồng cho hóa đơn 110.000 đồng. Thu ngân trả lại 40.000 đồng. Giá trị làm tăng số dư két là 110.000 đồng. Nếu báo cáo cộng toàn bộ số tiền khách đưa thì mỗi lần trả tiền thừa đều tạo ra một khoản thiếu giả. Vì vậy, khi kiểm tra báo cáo cần giữ cả số tiền khách đưa lẫn số tiền trả lại để giải thích biến động thực tế.
+200 [Normal] Một trường hợp khác là khách đổi ý sau khi thu ngân đã giữ đơn. Nếu báo cáo lấy tổng giá trị mọi đơn được tạo trong ngày, đơn đang giữ sẽ làm tăng doanh thu dù quầy chưa thu tiền. Tiêu chí chấp nhận là có thể tra cứu đơn để bán tiếp trong khi doanh thu đã thu vẫn giữ nguyên. Khi thanh toán thành công, giá trị của đơn chỉ được ghi nhận một lần.
+201 [Heading 3] 1.10.2. Đối chiếu theo biến thể và vị trí lưu kho
+202 [Normal] Cùng một tên sản phẩm có thể đại diện cho nhiều dung tích và quy cách đóng gói. Một cửa hàng còn sữa hộp nhỏ không có nghĩa là còn loại một lít mà khách yêu cầu. Khóa tra cứu tồn phải xác định cả biến thể và kho. Khi đánh giá kết quả tìm kiếm tại quầy, cần chọn hai biến thể cùng tên và đặt số dư khác nhau tại hai cửa hàng để phát hiện việc lấy nhầm dữ liệu.
+203 [Normal] Để truy nguyên một chênh lệch, người quản lý chọn một SKU và một khoảng thời gian khép kín. Số dư cuối kỳ dự kiến bằng số dư đầu kỳ cộng lượng nhập và nhận điều chuyển, trừ lượng bán và lượng chuyển đi. Phép tính này giả định không có trả hàng hoặc điều chỉnh kiểm kê trong kỳ. Nếu có, cần bổ sung từng loại chứng từ tương ứng trước khi so sánh với số đếm thực tế.
+204 [Normal] Ở cấp toàn chuỗi, lượng chuyển đi của kho nguồn phải bằng lượng nhận của kho đích. Khi cộng gộp hai kho, các khoản này triệt tiêu nhau. Nếu dùng số lượng nhập tại cửa hàng làm chỉ tiêu mua hàng từ nhà cung cấp, cùng một lô hàng có thể bị đếm lần thứ hai. Vì vậy, báo cáo mua hàng cần phân biệt nguồn nhập nội bộ và nguồn nhập bên ngoài.
+205 [Heading 3] 1.10.3. Điều kiện chấp nhận kết quả tự động
+206 [Normal] Mỗi tác vụ nhận diện cần có một kết quả đối chứng. Với hàng mất mã vạch, người kiểm tra có thể đối chiếu tên, quy cách và giá trên bao bì với danh mục. Với phiếu giao hàng, đối chứng là các dòng trên chứng từ và hàng thực nhận. Với báo cáo, căn cứ là số liệu đã lọc theo cửa hàng và thời gian. Ba tác vụ này cần các phép đo riêng vì hậu quả của một sai sót khác nhau.
+207 [Normal] Chẳng hạn, một phiếu gồm mười dòng có thể được đọc đúng chín dòng nhưng sai số lượng ở dòng có giá trị cao nhất. Tỷ lệ đúng theo dòng là 90%, trong khi giá trị chênh lệch có thể chiếm phần lớn giá trị phiếu. Khi đánh giá thử nghiệm, nhóm đề xuất ghi cả số dòng cần sửa, tổng chênh lệch số lượng theo SKU và thời gian người duyệt phải bỏ ra.
+208 [Normal] Đối với chức năng dự báo, một ngày không phát sinh giao dịch có thể là ngày hết hàng. Dữ liệu bán ra trong ngày đó không cho biết số khách muốn mua. Cần đánh dấu khoảng thời gian hết hàng khi phân tích sai số và tách trường hợp thiếu dữ liệu khỏi trường hợp nhu cầu thực sự bằng không.
+209 [Heading 2] 1.11. Phương pháp kiểm chứng và giới hạn khảo sát
+210 [Normal] Các ca sử dụng ở Chương 2 mô tả tác nhân và điều kiện thực hiện. Để kiểm chứng, nhóm chọn trạng thái ban đầu có thể tính được, thay đổi một yếu tố và so sánh dữ liệu sau giao dịch với kết quả dự kiến. Chẳng hạn, khi kiểm tra thông báo chuyển khoản gửi lặp, cần giữ nguyên mã tham chiếu và số tiền. Nếu thay cả mã, phép thử đã chuyển sang tình huống giao dịch khác.
+211 [Normal] Một phép thử có thể cho kết quả đúng trên giao diện trong khi dữ liệu liên quan chưa đồng nhất. Với hóa đơn hội viên, cần đọc lại hóa đơn, điểm và tồn kho. Với giao dịch chuyển kho, cần đọc lại cả hai số dư. Với việc thu hồi quyền, cần gửi một yêu cầu mới bằng phiên cũ. Các điểm quan sát này quyết định dữ liệu cần chuẩn bị và bằng chứng cần lưu sau mỗi lần thử.
+212 [Normal] Phạm vi đánh giá trong báo cáo là các tình huống nghiệp vụ và mã kiểm thử của dự án. Các số liệu minh họa không đại diện cho doanh số của một siêu thị cụ thể. Để kết luận về thời gian chờ tại quầy hoặc mức giảm thất thoát, cần đo cùng chỉ tiêu trước và sau khi đưa hệ thống vào sử dụng trong các ca có lượng khách tương đương.
+213 [Heading 2] 1.12. Phân tích các tình huống gián đoạn tại cửa hàng
+214 [Normal] Sau khi gửi một yêu cầu, nhân viên có thể mất kết nối trước khi nhìn thấy kết quả. Quầy lúc này chưa biết máy chủ đã ghi nhận giao dịch hay chưa. Quyết định thực hiện lại phụ thuộc vào dấu vết còn lưu ở máy chủ. Bảng 1.1 đề xuất cách xử lý theo từng thời điểm phát sinh sự cố.
+215 [Normal] Bảng 1.1. Quyết định nghiệp vụ khi thao tác bị gián đoạn
+216 [Normal] Trong các tình huống trên, mất phản hồi tại quầy và thất bại giao dịch là hai sự kiện khác nhau. Trường hợp máy in hết giấy cho thấy một thao tác ở cuối quy trình có thể hỏng dù giao dịch đã hoàn tất. Nếu thu ngân lập lại đơn để lấy bản in, cả doanh thu lẫn số lượng hàng xuất đều bị ghi nhận thêm.
+217 [Heading 2] 1.13. Thiết kế phép đo tại điểm bán
+218 [Normal] Để đánh giá hệ thống trong một đợt vận hành thử, nhóm đề xuất ghi nhận sự kiện theo mã ca, mã quầy và mã giao dịch. Mỗi chỉ tiêu cần có mốc bắt đầu và kết thúc cụ thể. Ví dụ, thời gian từ lúc quét sản phẩm đầu tiên đến lúc in hóa đơn bao gồm cả thời gian khách chọn phương thức thanh toán. Dùng khoảng này để đánh giá riêng tốc độ truy vấn sản phẩm sẽ dẫn đến kết luận sai.
+219 [Normal] Bảng 1.2. Chỉ tiêu đề xuất cho giai đoạn vận hành thử
+220 [Normal] Giả sử ca sáng thiếu 20.000 đồng và ca chiều thừa 20.000 đồng. Chênh lệch ròng trong ngày bằng 0, nhưng tổng độ lệch tuyệt đối là 40.000 đồng. Khi đánh giá độ chính xác của thao tác kiểm quỹ, người quản lý cần đọc cả hai con số và đối chiếu từng ca. Chỉ xem số dư cuối ngày sẽ che khuất hai sai lệch có thể xuất phát từ những nguyên nhân khác nhau.
+221 [Heading 2] 1.14. Lựa chọn dữ liệu cho đợt vận hành thử
+222 [Normal] Bộ dữ liệu cần có ít nhất hai cửa hàng cùng kinh doanh một mặt hàng với số lượng tồn khác nhau. Trong mỗi cửa hàng, chọn thêm hai biến thể dễ nhầm lẫn về tên nhưng khác mã và giá bán. Khi đổi cửa hàng mà kết quả tra cứu không đổi, người đánh giá có thể xác định lỗi nằm ở phạm vi kho. Khi đổi biến thể mà giá không đổi, cần kiểm tra cách ánh xạ mã hàng.
+223 [Normal] Đối với hội viên, có thể chuẩn bị các trường hợp số dư bằng không, vừa đủ và thấp hơn một điểm so với yêu cầu đổi. Với hóa đơn sát ngưỡng tích điểm, chọn ba giá trị thực trả lần lượt là 99.999, 100.000 và 100.001 đồng. Theo cấu hình mặc định, số điểm phát sinh tương ứng là 0, 1 và 1. Ba giá trị này giúp phát hiện sai sót do làm tròn hoặc dùng sai điều kiện tại ngưỡng.
+224 [Normal] Để thử nghiệm lặp lại được, mỗi lần chạy cần bắt đầu từ cùng số dư, cùng bảng giá và cùng chính sách quy đổi. Nếu lần trước đã làm giảm tồn hoặc cộng điểm, lần sau có thể cho kết quả khác dù chương trình không thay đổi. Các ví dụ dùng dữ liệu giả định và tài khoản thử nghiệm, không cần thông tin cá nhân của khách hàng thật.
+225 [Heading 1] CHƯƠNG 2. PHÂN TÍCH CA SỬ DỤNG VÀ HÀNH VI HỆ THỐNG
+226 [Heading 2] 2.1. Phân tích Ca sử dụng (Use Case)
+227 [Heading 3] 2.1.1. Biểu đồ ca sử dụng mức tổng quát của hệ thống:
+228 [Normal] Biểu đồ ca sử dụng mức tổng quát dưới đây mô tả phạm vi tương tác giữa các tác nhân người dùng (Nhân viên thu ngân, Quản lý cửa hàng, Quản trị viên) và các hệ thống tích hợp (Cổng VietQR, Hệ thống AI) với 11 nhóm ca sử dụng chính của hệ thống Market Chain.
+230 [Normal] Hình 2.1. Tổng quan các ca sử dụng
+231 [Heading 3] 2.1.2. Biểu đồ ca sử dụng mức chi tiết và Đặc tả các Use Case cốt lõi.
+232 [Heading 4] 2.1.2.1. Biểu đồ ca sử dụng đăng nhập và quản lý phiên ca mức chi tiết:
+234 [Normal] Hình 2.2. Biểu đồ ca sử dụng đăng nhập và quản lý phiên ca mức chi tiết:
+235 [Normal] Bảng 2.1. Đặc tả đăng nhập và quản lý phiên ca
+237 [Heading 4] 2.1.2.2. Biểu đồ ca sử dụng khôi phục mật khẩu mức chi tiết:
+239 [Normal] Hình 2.3. Biểu đồ ca sử dụng khôi phục mật khẩu mức chi tiết:
+240 [Normal] Bảng 2.2. Đặc tả khôi phục mật khẩu
+242 [Heading 4] 2.1.2.3. Biểu đồ ca sử dụng mở ca và kiểm quỹ kết ca mức chi tiết:
+244 [Normal] Hình 2.4. Biểu đồ ca sử dụng mở ca và kiểm quỹ kết ca mức chi tiết:
+245 [Normal] Bảng 2.3. Đặc tả mở ca và kiểm quỹ kết ca
+247 [Heading 4] 2.1.2.4. Biểu đồ ca sử dụng bán hàng tại quầy POS mức chi tiết:
+249 [Normal] Hình 2.5. Biểu đồ ca sử dụng bán hàng tại quầy POS mức chi tiết:
+250 [Normal] Bảng 2.4. Đặc tả bán hàng tại quầy POS
+252 [Heading 4] 2.1.2.5. Biểu đồ ca sử dụng thanh toán chuyển khoản VietQR động mức chi tiết:
+254 [Normal] Hình 2.6. Biểu đồ ca sử dụng thanh toán chuyển khoản VietQR động mức chi tiết:
+255 [Normal] Bảng 2.5. Đặc tả thanh toán chuyển khoản VietQR động
+257 [Heading 4] 2.1.2.6. Biểu đồ ca sử dụng nhập kho AI không chạm mức chi tiết:
+259 [Normal] Hình 2.7. Biểu đồ ca sử dụng nhập kho AI không chạm mức chi tiết:
+260 [Normal] Bảng 2.6. Đặc tả nhập kho AI không chạm
+262 [Heading 4] 2.1.2.7. Biểu đồ ca sử dụng điều chuyển kho nội bộ mức chi tiết:
+264 [Normal] Hình 2.8. Biểu đồ ca sử dụng điều chuyển kho nội bộ mức chi tiết:
+265 [Normal] Bảng 2.7. Đặc tả điều chuyển kho nội bộ
+267 [Heading 4] 2.1.2.8. Biểu đồ ca sử dụng báo cáo dự báo và trợ lý AI mức chi tiết:
+269 [Normal] Hình 2.9. Biểu đồ ca sử dụng báo cáo dự báo và trợ lý AI mức chi tiết:
+270 [Normal] Bảng 2.8. Đặc tả báo cáo dự báo và trợ lý AI
+272 [Heading 2] 2.2. Phân tích hành vi hệ thống
+273 [Heading 3] 2.2.1. Hệ thống biểu đồ hoạt động (Activity Diagram)
+274 [Heading 4] 2.2.1.1. Biểu đồ hoạt động đăng nhập phiên ca và khóa màn hình PIN:
+276 [Normal] Hình 2.10. Biểu đồ hoạt động đăng nhập phiên ca và khóa màn hình PIN:
+277 [Normal] Khi nhân viên quay lại quầy, hệ thống cần phân biệt màn hình bị khóa và phiên đã hết hạn. Mã PIN chỉ dùng để tiếp tục phiên còn hiệu lực. Nếu quản trị viên đã khóa tài khoản, thao tác mở màn hình không được khôi phục quyền bán hàng. Vì vậy, cần kiểm tra cả yêu cầu nghiệp vụ đầu tiên sau khi mở khóa.
+278 [Heading 4] 2.2.1.2. Biểu đồ hoạt động mở ca, bán hàng và đối soát kiểm quỹ kết ca:
+280 [Normal] Hình 2.11. Biểu đồ hoạt động mở ca, bán hàng và đối soát kiểm quỹ kết ca:
+281 [Normal] Tiền đầu ca là số dư để trả lại khách. Khi chốt ca, thu ngân đếm tiền thực tế trước khi xác nhận chênh lệch. Hóa đơn chuyển khoản làm tăng doanh thu nhưng không làm tăng tiền trong két. Việc tách hai dòng tiền giúp người quản lý xác định khoản cần kiểm tra khi số dư cuối ca không khớp.
+282 [Heading 4] 2.2.1.3. Biểu đồ hoạt động bán hàng tại quầy POS và tích điểm hội viên:
+284 [Normal] Hình 2.12. Biểu đồ hoạt động bán hàng tại quầy POS và tích điểm hội viên:
+285 [Normal] Một mã hàng có thể xuất hiện nhiều lần do thu ngân quét từng sản phẩm. Khi kiểm tra tồn, hệ thống phải xét tổng số lượng của cùng biến thể trong giỏ. Chẳng hạn, với ba hộp còn lại, hai lần quét mỗi lần hai hộp đều hợp lệ nếu xét riêng, nhưng cả giỏ vượt tồn một hộp.
+286 [Heading 4] 2.2.1.4. Biểu đồ hoạt động thanh toán VietQR động và đối soát Webhook:
+288 [Normal] Hình 2.13. Biểu đồ hoạt động thanh toán VietQR động và đối soát Webhook:
+289 [Normal] Thời điểm hiển thị mã QR và thời điểm xác nhận tiền về có thể cách nhau nhiều giây. Nếu khách đã chuyển tiền nhưng quầy chưa nhận xác nhận, thu ngân cần tra cứu lại hóa đơn trước khi đề nghị thanh toán lần nữa. Mã tham chiếu là căn cứ nối giao dịch với đúng đơn hàng đang chờ.
+290 [Heading 4] 2.2.1.5. Biểu đồ hoạt động nhập kho AI không chạm từ ảnh phiếu giao hàng:
+292 [Normal] Hình 2.14. Biểu đồ hoạt động nhập kho AI không chạm từ ảnh phiếu giao hàng:
+293 [Normal] Ảnh phiếu có thể chứa cùng một mặt hàng với hai đơn vị tính. Nếu nhà cung cấp giao hai thùng, mỗi thùng 24 hộp, việc đọc đúng số 2 chưa đủ để ghi nhận 48 hộp. Người duyệt cần đối chiếu đơn vị trên phiếu với đơn vị quản lý của SKU trước khi cập nhật kho.
+294 [Heading 4] 2.2.1.6. Biểu đồ hoạt động điều chuyển hàng hóa nội bộ đa kho:
+296 [Normal] Hình 2.15. Biểu đồ hoạt động điều chuyển hàng hóa nội bộ đa kho:
+297 [Normal] Để kiểm tra một lần điều chuyển, cần đọc đồng thời số dư ở kho đi và kho đến. Với 12 sản phẩm tại kho tổng và 3 tại cửa hàng, chuyển 5 sản phẩm cho kết quả lần lượt là 7 và 8. Nếu chỉ kiểm tra tổng 15 sản phẩm, một giao dịch bị bỏ qua hoàn toàn vẫn có thể được đánh giá nhầm là đúng.
+298 [Heading 3] 2.2.2. Hệ thống biểu đồ tuần tự (Sequence Diagram)
+299 [Normal] Các biểu đồ tuần tự dưới đây sử dụng bộ ký hiệu chuẩn BCE (Actor – Boundary – Control – Entity) để mô tả chi tiết trình tự trao đổi thông điệp và rẽ nhánh điều kiện (alt) giữa các thành phần trong hệ thống.
+300 [Heading 4] 2.2.2.1. Biểu đồ tuần tự đăng nhập phiên ca 12h và mở khóa màn hình PIN:
+302 [Normal] Hình 2.16. Biểu đồ tuần tự đăng nhập phiên ca 12h và mở khóa màn hình PIN:
+303 [Normal] Trình duyệt có thể gửi nhiều yêu cầu cùng lúc khi tải lại trang. Nếu phiên đã bị thu hồi trong lúc đó, phản hồi cũ không được xem là bằng chứng cho phép mở lại ca. Điểm cần kiểm tra là quyết định của máy chủ khi nhận yêu cầu mới sau khi người dùng đã đăng xuất.
+304 [Heading 4] 2.2.2.2. Biểu đồ tuần tự khôi phục mật khẩu qua Email OTP 6 số:
+306 [Normal] Hình 2.17. Biểu đồ tuần tự khôi phục mật khẩu qua Email OTP 6 số:
+307 [Normal] Một lần khôi phục mật khẩu liên quan đến tài khoản, mã xác nhận và phiên đang hoạt động. Sau khi đổi mật khẩu, cần thử dùng lại mã vừa nhập và thử truy cập bằng phiên cũ. Hai thao tác này phát hiện hai lỗi khác nhau, gồm tái sử dụng mã và duy trì quyền truy cập sau khi thay đổi thông tin đăng nhập.
+308 [Heading 4] 2.2.2.3. Biểu đồ tuần tự bán hàng tại quầy POS và thu tiền mặt:
+310 [Normal] Hình 2.18. Biểu đồ tuần tự bán hàng tại quầy POS và thu tiền mặt:
+311 [Normal] Giữa lúc lấy thông tin sản phẩm và lúc xác nhận thanh toán, một quầy khác có thể bán hết mặt hàng. Khi đó, số lượng hiển thị ban đầu chỉ có giá trị tham khảo. Nếu giao dịch bị từ chối, thu ngân cần biết mặt hàng nào thiếu để điều chỉnh giỏ mà không tạo thêm một hóa đơn đã thu tiền.
+312 [Heading 4] 2.2.2.4. Biểu đồ tuần tự sinh mã VietQR động và đối soát Webhook HMAC-SHA256:
+314 [Normal] Hình 2.19. Biểu đồ tuần tự sinh mã VietQR động và đối soát Webhook HMAC-SHA256:
+315 [Normal] Khi phía gửi chưa nhận được phản hồi, cùng một thông báo có thể đến lần thứ hai. Lần xử lý sau phải nhận ra giao dịch trước đó. Ngoài trạng thái hóa đơn, cần đối chiếu số dư điểm và số lượng tồn vì cả hai có thể sai dù màn hình chỉ hiển thị một hóa đơn đã thanh toán.
+316 [Heading 4] 2.2.2.5. Biểu đồ tuần tự nhập kho AI không chạm và thông báo đẩy SSE:
+318 [Normal] Hình 2.20. Biểu đồ tuần tự nhập kho AI không chạm và thông báo đẩy SSE:
+319 [Normal] Hai bản sao giống hệt nhau của một tệp có thể được nhận diện từ nội dung tệp. Nếu nhân viên chụp lại cùng phiếu ở góc khác, dữ liệu ảnh thay đổi. Khi rà soát phiếu nghi trùng cần đối chiếu thêm nhà cung cấp, số chứng từ và ngày giao hàng. Đây là giới hạn của việc chỉ so sánh tệp.
+320 [Heading 4] 2.2.2.6. Biểu đồ tuần tự hỏi đáp trợ lý số liệu AI và dự báo nhu cầu:
+322 [Normal] Hình 2.21. Biểu đồ tuần tự hỏi đáp trợ lý số liệu AI và dự báo nhu cầu:
+323 [Normal] Với câu hỏi về doanh thu hôm qua, người dùng cần biết câu trả lời áp dụng cho cửa hàng nào và khoảng thời gian nào. Cách đối chiếu là mở báo cáo cùng phạm vi, lọc các hóa đơn đã thanh toán và cộng lại. Nếu kết quả khác nhau, cần kiểm tra điều kiện lọc trước khi đánh giá phần diễn giải của trợ lý.
+324 [Heading 1] CHƯƠNG 3. THIẾT KẾ VÀ ĐÁNH GIÁ HỆ THỐNG
+325 [Heading 2] 3.1. Kiến trúc ba tầng và mô hình miền
+326 [Heading 3] 3.1.1. Kiến trúc hệ thống 3 tầng
+327 [Normal] Hệ thống Market Chain được thiết kế theo mô hình kiến trúc phân tầng 3-Tier Architecture tách biệt rạch ròi giữa tầng trình diễn phía trình duyệt, tầng xử lý nghiệp vụ bảo mật phía máy chủ và tầng lưu trữ dữ liệu bền vững, đồng thời mở rộng các cổng kết nối tiêu chuẩn sang hệ sinh thái dịch vụ bên ngoài.
+329 [Normal] Hình 3.1. Kiến trúc ba tầng của Market Chain
+330 [Heading 3] 3.1.2. Mô hình miền (Domain Model)
+331 [Normal] Mô hình miền phản ánh bức tranh tổng thể về các khái niệm thực thể cốt lõi trong nghiệp vụ vận hành chuỗi siêu thị cùng mối quan hệ bội số (Multiplicity) giữa chúng, độc lập với chi tiết kỹ thuật giao diện.
+333 [Normal] Hình 3.2. Mô hình miền của hệ thống
+334 [Normal] Trong mô hình miền của hệ thống:
+335 [Normal] •  Mỗi nhân viên (Employee) gắn kết 1 - 1 với một tài khoản định danh (Account), trực thuộc một kho hoặc cửa hàng mặc định (Warehouse) và là chủ thể mở các ca thu ngân (PosShift), lập hóa đơn bán lẻ (Invoice), tạo phiếu nhập hàng (ImportReceipt) hoặc lệnh điều chuyển nội bộ (StockTransfer).
+336 [Normal] •  Thực thể sản phẩm được tách thành 2 cấp độ chuẩn hóa bán lẻ: Product lưu thông tin chung (tên thương mại, mô tả, ngành hàng Category, trạng thái kinh doanh), còn Sku đại diện cho từng đơn vị lưu kho cụ thể gắn với mã vạch duy nhất (ví dụ: lon lẻ 330ml, lốc 6 lon, thùng 24 lon), đơn vị tính, giá bán niêm yết và mức thuế suất GTGT riêng (0%, 8% hoặc 10%).
+337 [Normal] •  Thực thể Inventory đóng vai trò bảng giao kết tồn kho đa điểm giữa Warehouse và Sku với ràng buộc duy nhất trên cặp (warehouse_id, sku_id), cho phép hệ thống theo dõi độc lập số lượng tồn thực tế và ngưỡng cảnh báo tồn tối thiểu tại từng kho tổng (CENTRAL) cũng như từng cửa hàng bán lẻ (RETAIL).
+338 [Normal] •  Hóa đơn bán hàng (Invoice) liên kết với các dòng chi tiết (InvoiceLine), khách hàng hội viên (Customer), ca làm việc (PosShift), bản ghi thanh toán chốt sổ (Payment) và danh sách các lượt sinh mã QR chờ đối soát (PaymentAttempt). Tách riêng PaymentAttempt (1 - *) khỏi Payment (1 - 0..1) giúp thu ngân có thể hủy mã QR cũ để tạo lại mã QR mới khi khách đổi ý hoặc sửa giỏ hàng mà không vi phạm ràng buộc duy nhất một giao dịch thanh toán thành công trên mỗi hóa đơn.
+339 [Heading 3] 3.1.3. Các biểu đồ lớp ngữ cảnh cho các phân hệ cốt lõi
+340 [Heading 4] 3.1.3.1. Biểu đồ lớp ngữ cảnh – Phân hệ Bán hàng POS và Đối soát Thanh toán:
+341 [Normal] Biểu đồ lớp ngữ cảnh dưới đây mô tả chi tiết cấu trúc thuộc tính, phương thức và mối quan hệ phụ thuộc giữa tầng Điều khiển (PosController, VietQrWebhookController), tầng Dịch vụ nghiệp vụ (PosService, PosShiftService, PosSseHub), tầng Truy cập dữ liệu (JpaRepository) và các lớp Thực thể (Invoice, InvoiceLine, Payment, PaymentAttempt, PosShift, Customer) trong phân hệ bán hàng tại quầy.
+343 [Normal] Hình 3.3. Các lớp tham gia bán hàng
+344 [Heading 4] 3.1.3.2. Biểu đồ lớp ngữ cảnh – Phân hệ Quản lý Kho đa điểm và Nhập kho AI Không chạm:
+345 [Normal] Biểu đồ lớp ngữ cảnh dưới đây thể hiện kiến trúc kết nối giữa quản lý tồn kho đa điểm (StockController, StockService), luồng giám sát thư mục hóa đơn tự động (ReceiptWatcherService), bộ trích xuất thị giác máy tính kết hợp khớp mờ mã hàng (ReceiptVisionExtractor) và bộ điều phối AI đa đám mây chống nghẽn (CloudAiClient, OllamaClient).
+347 [Normal] Hình 3.4. Các lớp quản lý kho
+348 [Heading 2] 3.2. Thiết kế cơ sở dữ liệu chi tiết
+349 [Heading 3] 3.2.1. Sơ đồ thực thể liên kết (ERD)
+350 [Normal] Sơ đồ thực thể liên kết (Entity-Relationship Diagram) của hệ thống bao gồm 25 bảng dữ liệu chuẩn hóa đạt dạng chuẩn 3 (3NF), đảm bảo loại bỏ dư thừa dữ liệu, giữ vững lịch sử giá bán/giá vốn tại thời điểm phát sinh giao dịch và duy trì toàn vẹn tham chiếu trên toàn bộ vòng đời chứng từ.
+352 [Normal] Hình 3.5. Quan hệ giữa các thực thể dữ liệu
+353 [Heading 3] 3.2.2. Các ràng buộc toàn vẹn dữ liệu
+354 [Normal] Các ràng buộc dưới đây giúp phát hiện sai lệch khi nhiều quầy cùng xử lý dữ liệu. Phụ lục B liệt kê các trường và khóa liên quan.
+355 [Normal] 1. Độ chính xác số học tiền tệ tuyệt đối (NUMERIC(19, 2) & BigDecimal): Toàn bộ các cột giá bán, giá vốn, tổng tiền, tiền thuế GTGT và quỹ ca đều sử dụng kiểu số thập phân dấu phẩy tĩnh NUMERIC(19, 2) kết hợp java.math.BigDecimal với quy tắc làm tròn RoundingMode.HALF_UP ở tầng Java, loại bỏ hoàn toàn sai số dấu phẩy động (double/float).
+356 [Normal] 2. Ràng buộc miền giá trị chống âm kho và sai lệch trạng thái (CHECK Constraints): Cột inventory.quantity gắn CHECK (quantity >= 0) không bao giờ cho phép xuất âm kho trong mọi tình huống; stock_transfers gắn CHECK (from_warehouse_id <> to_warehouse_id) chặn tự chuyển hàng cho chính kho nguồn; các cột role, status, method, vat_rate, idle_lock_minutes đều bị giới hạn tập giá trị hợp lệ.
+357 [Normal] 3. Ràng buộc chống trùng lặp dữ liệu (UNIQUE Constraints): Áp đặt khóa duy nhất kép trên inventory(warehouse_id, sku_id), invoice_lines(invoice_id, sku_id), stock_transfer_lines(transfer_id, sku_id) cùng khóa duy nhất đơn trên payments(invoice_id), payment_attempts(merchant_order_ref) và receipt_ingestions(file_sha256).
+358 [Normal] 4. Bảo mật mật mã một chiều cho thông tin nhạy cảm (BCrypt): Hệ thống tuyệt đối không lưu mật khẩu, mã PIN mở khóa ca, Refresh Token hay mã Email OTP 6 số dưới dạng văn bản rõ (Plaintext); toàn bộ đều được băm một chiều bằng BCryptPasswordEncoder (độ mạnh 12 đối với mật khẩu) hoặc đối chiếu hằng thời gian (Constant-time comparison).
+359 [Normal] 5. Bảo toàn dấu vết lịch sử kiểm toán (Immutable Audit Trail): Bảng audit_logs lưu trực tiếp định danh actor_account dưới dạng chuỗi độc lập thay vì khóa ngoại xóa lan truyền, đồng thời receipt_ingestions dùng ON DELETE SET NULL trên handled_by, giúp bảo toàn trọn vẹn hồ sơ truy vết pháp lý ngay cả khi nhân sự nghỉ việc hoặc bị vô hiệu hóa tài khoản.
+360 [Heading 2] 3.3. Quy tắc xử lý giao dịch và dự báo
+361 [Heading 3] 3.3.1. Các cơ chế thiết kế
+362 [Normal] Bảng dưới đây ánh xạ các cơ chế phân tích kiến trúc sang các mẫu thiết kế kỹ thuật (Design Patterns & Mechanisms) được cài đặt trực tiếp trong mã nguồn hệ thống:
+363 [Normal] Bảng 3.1. Cơ chế xử lý theo yêu cầu thiết kế
+364 [Heading 3] 3.3.2. Chiết khấu, điểm hội viên và thuế trên hóa đơn
+365 [Normal] Trong phân hệ PosService, khi thu ngân lập hóa đơn gồm n dòng sản phẩm với số lượng qᵢ, đơn giá niêm yết pᵢ và mức thuế suất GTGT rᵢ ∈ \0, 8, 10\ (%), hệ thống tính toán chính xác theo trình tự chuẩn kế toán bán lẻ như sau:
+366 [Normal] 1. Tổng tiền hàng gốc trước giảm giá (subtotal):
+367 [Normal] S = tổng các tích số lượng × đơn giá của từng dòng.
+368 [Normal] 2. Chiết khấu phần trăm và quy đổi điểm hội viên (discount_amount):
+369 [Normal] Gọi S là tổng tiền hàng, d là tỷ lệ giảm giá (%) và P là số điểm yêu cầu đổi. Theo cấu hình mặc định của PosService, một điểm tương ứng 1.000 đồng. Số điểm thực dùng chỉ tính theo đơn vị nguyên và không vượt quá phần tiền còn lại.
+370 [Normal] Mức giảm theo tỷ lệ G = làm tròn(S × d / 100).
+371 [Normal] Số điểm dùng U = min(P, ⌊(S − G) / 1.000⌋). Tổng giảm D = G + 1.000 × U.
+372 [Normal] 3. Phân bổ thuế GTGT theo tỷ lệ sau giảm giá (vat_amount) và Tổng thanh toán (total):
+373 [Normal] Do một hóa đơn siêu thị thường chứa hỗn hợp các mặt hàng chịu thuế suất khác nhau (ví dụ: rau củ sơ chế 0%, thực phẩm thiết yếu giảm thuế 8%, hóa mỹ phẩm/đồ uống có cồn 10%), khoản giảm giá chung của hóa đơn được phân bổ đều theo tỷ trọng thành tiền của từng dòng hàng trước khi nhân thuế suất rᵢ:
+374 [Normal] Với S > 0, giá trị sau giảm của mỗi dòng bằng giá trị gốc nhân với (S − D) / S, làm tròn đến bốn chữ số thập phân. Khi S bằng 0, thuế bằng 0.
+375 [Normal] Thuế mỗi dòng bằng giá trị sau giảm nhân với thuế suất của dòng đó, làm tròn đến đồng. Tổng thuế T là tổng các khoản thuế đã làm tròn.
+376 [Normal] Số tiền phải trả = S − D + T.
+377 [Normal] 4. Tích điểm thưởng mới cho hội viên (points_earned):
+378 [Normal] Theo cấu hình mặc định, hội viên nhận một điểm cho mỗi 100.000 đồng thực trả. Hóa đơn không gắn với hội viên không phát sinh điểm.
+379 [Normal] Điểm sau thanh toán = điểm ban đầu − U + ⌊(S − D + T) / 100.000⌋.
+380 [Heading 3] 3.3.3. Phân phối yêu cầu AI và dự báo nhu cầu nhập hàng
+381 [Normal] Hệ thống tích hợp Trí tuệ nhân tạo vào 3 bài toán giá trị cao mà các thuật toán truyền thống không tự giải quyết được, trong khi tách bạch hoàn toàn tác vụ quét mã vạch chuẩn sang bộ giải mã cục bộ BarcodeDetector để tối ưu tốc độ:
+382 [Normal] 1. Phân vai rõ ràng 3 tác vụ AI chuyên biệt:
+383 [Normal] •  Nhận diện sản phẩm không mã vạch tại quầy POS (/api/ai/vision-sku): Dành cho rau củ quả tươi, nông sản cân ký hoặc hàng hóa bị rách/mờ tem mã vạch; AI đối chiếu ảnh chụp thực tế với danh sách mặt hàng đang còn tồn trên kệ của đúng chi nhánh (warehouseId) để gợi ý Top SKU sát nhất.
+384 [Normal] •  Nhập kho AI không chạm (ReceiptWatcherService + ReceiptVisionExtractor): Luồng ngầm java.nio.file.WatchService tự động bắt sự kiện khi thủ kho thả ảnh chụp phiếu giao hàng của nhà cung cấp vào thư mục incoming-receipts, gọi mô hình Vision bóc tách JSON có cấu trúc (tên nhà cung cấp, danh sách mặt hàng, số lượng, đơn giá nhập), khớp mờ với danh mục SKU, đối chiếu đơn giá nhập gần nhất để gắn cờ cảnh báo nếu giá vốn tăng vượt 15%, rồi lưu thành phiếu nháp DRAFT chờ quản lý duyệt một chạm.
+385 [Normal] •  Trợ lý phân tích số liệu kinh doanh tiếng Việt (/api/ai/chat): Truy vấn số liệu tổng hợp thực tế từ CSDL (doanh thu kỳ hiện tại, mặt hàng bán chậm/bán chạy, tồn kho dưới định mức) làm ngữ cảnh xác thực (Grounding Context) để trả lời câu hỏi quản trị bằng tiếng Việt tự nhiên, chống hiện tượng ảo giác số liệu (Hallucination).
+386 [Normal] 2. Kiến trúc chống nghẽn đa người dùng và chuyển đổi dự phòng (CloudAiClient):
+387 [Normal] •  Tất cả yêu cầu gọi Cloud AI từ nhiều quầy đi qua bộ điều tiết Semaphore công bằng (fair = true) kết hợp cơ chế thử lại lũy tiến có nhiễu ngẫu nhiên (Exponential Backoff with Jitter) khi gặp mã giới hạn tốc độ HTTP 429.
+388 [Normal] •  Bộ nhớ đệm băm ảnh SHA-256 lưu kết quả nhận diện trong 15 phút giúp tránh gọi lặp API cho cùng một bức ảnh.
+389 [Normal] •  Chuỗi chuyển đổi dự phòng tự động: Groq Cloud (openai/gpt-oss-120b → openai/gpt-oss-20b cho hội thoại; qwen/qwen3.8-27b cho thị giác JSON) → Mistral AI → Ollama cục bộ → chế độ phân tích quy tắc an toàn tại chỗ, đảm bảo ứng dụng không bao giờ bị treo hay gián đoạn bán hàng kể cả khi mất kết nối Internet ra đám mây.
+390 [Normal] 3. Thuật toán dự báo nhu cầu nhập hàng trung bình trượt có trọng số 4 tuần (4-Week Weighted Moving Average – WMA):
+391 [Normal] Trong phân hệ ReportService, để gợi ý số lượng cần nhập bù cho từng SKU mà không bị nhiễu bởi biến động đột biến ngắn hạn và không bị nhân bản dòng khi siêu thị có nhiều kho, hệ thống tổng hợp tồn kho toàn chuỗi (hoặc theo kho được lọc) và thống kê sản lượng tiêu thụ thực tế của 4 chu kỳ 7 ngày liên tiếp gần nhất (W₁ là 7 ngày gần nhất, tiếp theo lùi dần về W₂, W₃, W₄) với bộ trọng số ưu tiên xu hướng mới nhất (0.4, 0.3, 0.2, 0.1):
+392 [Normal] D̂_7d = ⌈ 0.4 W₁ + 0.3 W₂ + 0.2 W₃ + 0.1 W₄ ⌉
+393 [Normal] Lượng cần nhập = max(0, dự báo 7 ngày + tồn tối thiểu − tồn hiện có).
+394 [Normal] Trong đó D̂_7d là sản lượng tiêu thụ dự báo cho 7 ngày tới, Q_min là định mức tồn tối thiểu an toàn và Q_current là tổng tồn kho khả dụng hiện tại.
+395 [Heading 2] 3.4. Đối chiếu thiết kế với các tình huống kiểm thử
+396 [Heading 3] 3.4.1. Phân bổ giảm giá trên hóa đơn có hai mức thuế
+397 [Normal] Kịch bản PosShiftLoyaltyAndQrWebhookTest dùng giỏ hàng trị giá 500.000 đồng. Hai đơn vị giá 200.000 đồng chịu thuế suất 8%, một đơn vị giá 100.000 đồng chịu thuế suất 10%. Các mức thuế này là dữ liệu kiểm thử. Khách có 30 điểm, yêu cầu đổi 20 điểm và được giảm 10% trên tổng giá trị hàng.
+398 [Normal] Khoản giảm theo tỷ lệ là 50.000 đồng. Hai mươi điểm được quy đổi thành 20.000 đồng, đưa tổng mức giảm lên 70.000 đồng. Phần tiền hàng còn lại là 430.000 đồng, tương ứng 86% giá trị ban đầu. Áp dụng cùng tỷ lệ cho từng dòng giữ nguyên tỷ trọng của hai nhóm hàng sau giảm giá.
+399 [Normal] Dòng thứ nhất còn 344.000 đồng và phát sinh 27.520 đồng thuế. Dòng thứ hai còn 86.000 đồng và phát sinh 8.600 đồng thuế. Cộng hai khoản thuế được 36.120 đồng. Tổng thanh toán là 466.120 đồng. Nếu áp dụng mức 10% cho toàn bộ 430.000 đồng thì khách sẽ trả thừa 6.880 đồng.
+400 [Normal] Theo cấu hình mặc định, giao dịch này tạo thêm bốn điểm. Số dư dự kiến sau thanh toán là 30 − 20 + 4 = 14 điểm. Nếu chỉ kiểm tra số điểm được cộng, một lỗi bỏ qua bước trừ điểm vẫn có thể lọt qua. Vì vậy, số dư cuối cùng là một chỉ tiêu đối chiếu độc lập với tổng tiền trên hóa đơn.
+401 [Heading 3] 3.4.2. Xác nhận chuyển khoản và bàn giao tiền mặt
+402 [Normal] Trong cùng kịch bản, mã QR mang giá trị 466.120 đồng. Trước khi xác nhận, số dư của biến thể thứ nhất là 20. Sau giao dịch, số dư phải là 18. Khi nhận lại thông báo đã xử lý, máy chủ trả kết quả ALREADY_PROCESSED. Nếu lần gọi thứ hai cũng trừ hàng, số dư sẽ còn 16. Kiểm tra số lượng sau lần gọi lặp giúp phát hiện lỗi này.
+403 [Normal] Cuối ca, tổng chuyển khoản là 576.120 đồng và doanh số tiền mặt là 110.000 đồng. Quỹ đầu ca có 2.000.000 đồng nên số tiền dự kiến trong két là 2.110.000 đồng. Với số đếm thực tế 2.105.000 đồng, mức chênh lệch là âm 5.000 đồng. Tổng doanh thu của ca là 686.120 đồng. Hai chỉ tiêu trả lời hai câu hỏi riêng về số tiền phải bàn giao và giá trị hàng đã bán.
+404 [Heading 3] 3.4.3. Hai quầy cùng bán một biến thể sắp hết
+405 [Normal] InventoryConcurrencyTest khởi tạo năm đơn vị sữa một lít tại kho MAIN. Hai giao dịch cùng đọc phiên bản ban đầu rồi mỗi giao dịch yêu cầu xuất bốn đơn vị. Cơ chế đồng bộ trong phép thử buộc cả hai đọc trước khi tiến hành cập nhật. Nhờ đó, kịch bản kiểm tra trực tiếp trường hợp dữ liệu vừa đọc đã trở nên lỗi thời.
+406 [Normal] Kết quả cần đạt gồm đúng một giao dịch thành công và số dư cuối bằng một. Chỉ kiểm tra số dư cuối chưa đủ vì hai lần ghi đè cùng giá trị một có thể che giấu việc cả hai quầy đều nhận thông báo thành công. Kịch bản còn kiểm tra yêu cầu xuất thêm hai đơn vị và yêu cầu xuất số lượng âm. Hai trường hợp này lần lượt kiểm tra giới hạn tồn và miền giá trị đầu vào.
+407 [Normal] Phép thử trên chỉ xét hai giao dịch cùng tranh chấp một bản ghi. Để đánh giá khi nhiều quầy cùng bán giỏ hàng có nhiều SKU, cần tăng dần số quầy, thay đổi thứ tự mặt hàng và ghi nhận thời gian chờ, số giao dịch phải thực hiện lại cùng số dư cuối từng SKU.
+408 [Heading 3] 3.4.4. Đọc kết quả dự báo trong điều kiện thiếu hàng
+409 [Normal] Giả sử lượng bán từ tuần gần nhất đến tuần xa nhất lần lượt là 40, 30, 20 và 10 sản phẩm. Với các trọng số 0,4, 0,3, 0,2 và 0,1, dự báo tuần tới là 30 sản phẩm. Nếu mức tồn tối thiểu là 8 và số dư hiện có là 12, lượng nhập gợi ý là 26. Nếu tồn hiện có tăng lên 40, lượng nhập gợi ý giảm về 0.
+410 [Normal] Để đánh giá mô hình, có thể lần lượt chọn từng tuần làm kỳ kiểm tra và chỉ sử dụng dữ liệu của bốn tuần trước đó. Với mỗi SKU, so sánh sai số tuyệt đối của dự báo có trọng số với phương án lấy lượng bán tuần gần nhất. Cách so sánh này cho biết việc đưa thêm lịch sử vào phép tính có cải thiện kết quả hay không. Ví dụ trên minh họa quy tắc tính, chưa đo độ chính xác trên dữ liệu bán hàng thực tế.
+411 [Heading 2] 3.5. Phạm vi và kết quả kiểm thử tự động
+412 [Normal] Nhóm dùng JUnit và MockMvc để kiểm tra các quy tắc nghiệp vụ. Các phép thử tích hợp sử dụng H2 ở chế độ tương thích PostgreSQL. Bảng 3.2 phân loại theo lớp kiểm thử. Một phương thức có thể bao gồm nhiều bước và nhiều phép đối chiếu.
+413 [Normal] Bảng 3.2. Phạm vi kiểm thử theo lớp
+414 [Normal] Khi biên dịch từ bản sao sạch của mã nguồn bằng JDK 21 và Maven, cả 24 phép thử thuộc chín lớp đều đạt, không có lỗi và không bỏ qua trường hợp nào. Kết quả này phụ thuộc vào môi trường thử nghiệm. Các dịch vụ AI được mô phỏng trong phép thử chuyển đổi nhà cung cấp. Thời gian phản hồi của ngân hàng, độ chính xác nhận diện trên ảnh chụp tại cửa hàng và khả năng chịu tải của PostgreSQL cần được đánh giá riêng.
+415 [Normal] Một lần chạy trên thư mục đã biên dịch trước đó gặp hai tệp chuyển đổi cơ sở dữ liệu cùng mang phiên bản V5. Quá trình khởi tạo dừng trước khi các phép thử tích hợp có thể chạy. Kiểm tra thư mục mã nguồn cho thấy chỉ có một tệp V5. Việc biên dịch lại trong thư mục mới giúp tách lỗi do tệp cũ khỏi lỗi nghiệp vụ và cho phép tái lập kết quả ở Bảng 3.2.
+416 [Heading 1] KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN
+417 [Heading 2] 1. Các kết quả đã đạt được
+418 [Normal] Sau quá trình khảo sát nghiệp vụ, phân tích thiết kế chuẩn UML và triển khai lập trình thực nghiệm, nhóm sinh viên đã hoàn thành trọn vẹn các mục tiêu đề ra của đề tài "Hệ thống quản lý siêu thị sử dụng Java Spring Boot" với các kết quả nổi bật sau:
+419 [Normal] 1. Hoàn thiện kiến trúc Web Fullstack phân tầng chuẩn mực, bảo mật cao: Xây dựng thành công hệ thống Backend Java Spring Boot 3.5.7 kết hợp Frontend Vue.js 3 và CSDL PostgreSQL 17 (25 bảng chuẩn hóa 3NF quản lý qua 5 bản di trú Flyway). Cơ chế xác thực kết hợp In-Memory JWT + Cookie HttpOnly phiên ca 12h + Khóa màn hình chờ bằng PIN + Khôi phục mật khẩu Email OTP 6 số đáp ứng sát thực tiễn vận hành quầy thu ngân dùng chung máy tính tại siêu thị.
+420 [Normal] 2. Giải quyết triệt để bài toán toàn vẹn tồn kho đa điểm và tranh chấp giao dịch đồng thời: Thiết lập mô hình đa kho (CENTRAL và RETAIL), điều chuyển hàng hóa nội bộ nguyên tử và ứng dụng khóa lạc quan @Version kết hợp sắp xếp thứ tự khóa tăng dần, ngăn chặn tuyệt đối hiện tượng xuất âm kho, thanh toán kép hoặc xung đột doanh thu giữa các ca thu ngân.
+421 [Normal] 3. Tự động hóa thanh toán không tiền mặt với VietQR động và SSE thời gian thực: Xây dựng trọn vẹn luồng sinh mã VietQR khóa cứng số tiền/mã tham chiếu, đối soát Webhook bằng chữ ký số HMAC-SHA256 đảm bảo tính lũy đẳng và đẩy thông báo xác nhận tức thì qua kênh Server-Sent Events (SSE) kèm vé dùng một lần an toàn.
+422 [Normal] 4. Ứng dụng Trí tuệ nhân tạo thực tiễn, tốc độ cao và chịu lỗi đa tầng: Tách bạch quét mã vạch chuẩn bằng BarcodeDetector cục bộ (< 30ms) khỏi 3 tác vụ AI chuyên sâu (nhận diện nông sản/hàng mất mã vạch tại quầy, luồng WatchService nhập kho AI không chạm phát hiện biến động giá vốn và trợ lý hỏi đáp số liệu kinh doanh tiếng Việt), đi kèm kiến trúc hàng đợi Semaphore và chuyển đổi dự phòng tự động giữa Groq, Mistral và Ollama.
+423 [Normal] 5. Kiểm thử nghiệp vụ. Nhóm xây dựng 24 phép thử thuộc chín lớp. Các kịch bản tập trung vào tính nhất quán giữa hóa đơn, thanh toán, điểm hội viên, phiên làm việc và biến động kho.
+424 [Heading 2] 2. Các điểm hạn chế của đề tài
+425 [Normal] Bên cạnh những kết quả đã đạt được, trong phạm vi thời gian của học phần Thực tập cơ sở, hệ thống vẫn còn một số điểm hạn chế nhất định:
+426 [Normal] 1. Chưa quản lý hạn sử dụng theo từng lô hàng vật lý (Batch/Lot & FEFO): Hệ thống hiện quản lý số lượng tồn kho tổng hợp của từng SKU tại từng kho, chưa tách sâu đến hạn sử dụng riêng biệt của từng lô sữa/thực phẩm tươi sống để tự động gợi ý xuất hàng cận hạn trước (First-Expired, First-Out).
+427 [Normal] 2. Chưa tích hợp trực tiếp cổng phát hành hóa đơn điện tử có mã của Cơ quan Thuế: Hệ thống đã tính toán đầy đủ thuế GTGT hỗn hợp (0%, 8%, 10%) và in phiếu hóa đơn nhiệt K80 tại quầy, nhưng chưa kết nối API ký số XML trực tiếp lên hệ thống hóa đơn điện tử quốc gia.
+428 [Normal] 3. Phụ thuộc trạng thái trực tuyến của máy chủ khi bán hàng: Ứng dụng SPA cần kết nối mạng nội bộ/Internet tới máy chủ Spring Boot để chốt giao dịch trừ kho; chưa có chế độ lưu hàng đợi ngoại tuyến (Offline PWA IndexedDB Sync) khi cửa hàng chi nhánh mất mạng hoàn toàn.
+429 [Heading 2] 3. Định hướng mở rộng trong tương lai
+430 [Normal] Để nâng cấp Market Chain trở thành nền tảng ERP bán lẻ quy mô lớn, nhóm định hướng phát triển các hạng mục tiếp theo:
+431 [Normal] 1. Bổ sung phân hệ Quản lý Lô – Hạn sử dụng (Lot/Expiry Tracking) và gợi ý giảm giá tự động: Theo dõi ngày hết hạn theo từng phiếu nhập, tự động cảnh báo hàng cận đát trước 15–30 ngày và đề xuất chương trình khuyến mãi xả hàng thông minh.
+432 [Normal] 2. Tích hợp phần cứng ngoại vi chuyên dụng và chế độ Bán hàng Ngoại tuyến (Offline-First POS): Kết nối trực tiếp cân điện tử tự sinh mã vạch trọng lượng, ngăn kéo đựng tiền tự bung qua giao thức WebSerial / ESC/POS và đồng bộ hóa đơn ngoại tuyến qua Service Worker + IndexedDB.
+433 [Normal] 3. Phát triển ứng dụng di động dành cho Khách hàng Hội viên và Tích hợp Hóa đơn điện tử: Cho phép khách hàng tra cứu lịch sử mua sắm, điểm tích lũy, nhận ưu đãi cá nhân hóa trên điện thoại và tự động xuất hóa đơn điện tử GTGT có chữ ký số ngay sau khi đối soát VietQR thành công.
+434 [Heading 1] TÀI LIỆU THAM KHẢO
+435 [Normal] [1] VMware / Broadcom, Spring Boot 3.5 Reference Documentation & Spring Security 6 Architecture Guide, https://docs.spring.io/spring-boot/index.html, truy cập năm 2026.
+436 [Normal] [2] PostgreSQL Global Development Group, PostgreSQL 17 Official Documentation – Concurrency Control, Transactions and Data Types, https://www.postgresql.org/docs/17/, truy cập năm 2026.
+437 [Normal] [3] Evan You & Vue Core Team, Vue.js 3 Composition API, Pinia State Management & Vite Build Tool Documentation, https://vuejs.org/guide/introduction.html, truy cập năm 2026.
+438 [Normal] [4] Công ty Cổ phần Thanh toán Quốc gia Việt Nam (NAPAS), Tài liệu Đặc tả Kỹ thuật Chuẩn Hiển thị Mã QR Thanh toán Xuyên suốt VietQR (EMVCo QR Code Specification for Payment Systems), truy cập năm 2026.
+439 [Normal] [5] Grady Booch, James Rumbaugh, Ivar Jacobson, The Unified Modeling Language User Guide (2nd Edition), Addison-Wesley Professional.
+440 [Normal] [6] Martin Kleppmann, Designing Data-Intensive Applications: The Big Ideas Behind Reliable, Scalable, and Maintainable Systems, O'Reilly Media.
+441 [Normal] [7] GroqCloud & Ollama Documentation, OpenAI-Compatible Chat Completions & Multimodal Vision JSON Extraction API Reference, https://console.groq.com/docs, truy cập năm 2026.
+442 [Heading 1] PHỤ LỤC A. CẤU TRÚC MÃ NGUỒN VÀ CƠ CHẾ CÀI ĐẶT
+443 [Heading 2] A.1. Các tầng xử lý và cấu trúc gói mã nguồn
+444 [Normal] Chi tiết vai trò và cơ chế vận hành của từng tầng trong kiến trúc hệ thống:
+445 [Normal] 1. Tầng Trình diễn (Presentation Tier – Vue.js 3 SPA):
+446 [Normal] •  Được đóng gói bằng công cụ Vite 6, sử dụng Vue.js 3 Composition API kết hợp Pinia Store (stores/auth.js, stores/toast.js, stores/idleLock.js) và Vue Router 4.
+447 [Normal] •  Lưu trữ Access Token JWT duy nhất trên bộ nhớ khả biến (RAM) của ứng dụng để loại bỏ nguy cơ đánh cắp token qua lỗ hổng XSS trên localStorage; khi người dùng tải lại trang (F5), interceptor tự động gọi POST /api/auth/refresh kèm Cookie HttpOnly (MC_SHIFT) để khôi phục phiên ca mượt mà.
+448 [Normal] •  Tích hợp trực tiếp tập lệnh phần cứng trình duyệt Native BarcodeDetector API giải mã khung hình mã vạch EAN-13/Code-128 cục bộ với độ trễ dưới 30ms và HTML5 Canvas nén ảnh về 1024px JPEG trước khi gửi nhận diện thị giác AI.
+449 [Normal] •  Duy trì kết nối luồng sự kiện một chiều EventSource (SSE) sử dụng vé một lần (Single-Use Ticket hiệu lực 30 giây) để nhận thông báo đẩy tức thời khi cổng VietQR báo thanh toán thành công hoặc khi luồng ngầm AI bóc tách xong phiếu giao hàng mới.
+450 [Normal] 2. Tầng Nghiệp vụ (Business Logic Tier – Java Spring Boot 3.5.7):
+451 [Normal] •  Tổ chức theo kiến trúc Modular Monolith đặt dưới gói gốc com.supermarket, phân tách thành các gói hạ tầng dùng chung (config, common, security) và 9 phân hệ nghiệp vụ độc lập (auth, account, catalog, stock, shift, loyalty, pos, report, ai).
+452 [Normal] •  Lớp bảo vệ đầu vào do Spring Security 6 Filter Chain đảm nhiệm: kiểm tra chữ ký HMAC-SHA256 của JWT, đối chiếu danh sách thu hồi revoked_tokens, kiểm chứng phiên accountVersion chống dùng lại token cũ sau khi khóa/đổi quyền, và áp đặt phân quyền RBAC ở cả mức URL lẫn @PreAuthorize trên từng phương thức.
+453 [Normal] •  Các lớp @Service quản lý biên giao dịch nguyên tử @Transactional, phối hợp kiểm soát đồng thời bằng khóa lạc quan (@Version) trên tồn kho, hóa đơn, tài khoản, hội viên và lượt thanh toán, kết hợp khóa theo thứ tự định danh SKU tăng dần để triệt tiêu hoàn toàn hiện tượng khóa chết (Deadlock).
+454 [Normal] 3. Tầng Dữ liệu (Data Access Tier – Spring Data JPA & PostgreSQL 17):
+455 [Normal] •  Ánh xạ mô hình hướng đối tượng sang cơ sở dữ liệu quan hệ thông qua Hibernate / Spring Data JPA với 25 giao diện JpaRepository.
+456 [Normal] •  Toàn bộ cấu trúc lược đồ 25 bảng dữ liệu, khóa ngoại, chỉ mục tìm kiếm và ràng buộc miền giá trị (CHECK, UNIQUE) được quản lý phiên bản tự động bởi Flyway qua 5 tập tin di trú tuần tự (V1__supermarket.sql đến V5__chain_shift_loyalty_ai.sql). Hệ thống tương thích đồng thời với PostgreSQL 17 khi vận hành thực tế và H2 Database (MODE=PostgreSQL) khi chạy kiểm thử tích hợp tự động.
+457 [Normal] 4. Khối Dịch vụ Tích hợp Ngoài (External Integration):
+458 [Normal] •  Cổng VietQR & Webhook Ngân hàng: Sinh chuỗi EMVCo/VietQR động chứa mã tham chiếu MC-INV... và tiếp nhận callback đối soát tự động xác thực bằng chữ ký số HMAC-SHA256.
+459 [Normal] •  Hệ thống AI Đa nhà cung cấp (CloudAiClient & OllamaClient): Điều phối hàng đợi công bằng Semaphore, tự động chuyển đổi dự phòng (Failover) từ Groq Cloud (openai/gpt-oss-120b, openai/gpt-oss-20b, qwen/qwen3.8-27b) sang Mistral AI và mô hình cục bộ Ollama (qwen2.5:7b, qwen2.5vl:3b).
+460 [Normal] •  Máy chủ thư điện tử SMTP: Gửi mã xác thực OTP 6 chữ số có thời hạn 5 phút phục vụ khôi phục mật khẩu tự động.
+461 [Normal] Cấu trúc tổ chức các gói mã nguồn (Package) phía Backend của hệ thống được trình bày trong bảng dưới đây:
+462 [Normal] Bảng A.1. Các gói mã nguồn phía máy chủ
+463 [Heading 2] A.2. Xác minh thông báo thanh toán bằng HMAC-SHA256
+464 [Normal] Khi cổng thanh toán gửi gói tin JSON rawBody tới POST /api/webhooks/vietqr kèm tiêu đề X-Webhook-Signature, hệ thống tính chữ ký kỳ vọng bằng khóa bí mật VIETQR_WEBHOOK_SECRET (Kₛ):
+465 [Normal] Sig_expected = HexLower(HMAC-SHA256(Kₛ, rawBody))
+466 [Normal] Chỉ khi MessageDigest.isEqual xác nhận hai chữ ký trùng khớp hoàn toàn, số tiền giao dịch khớp đúng PaymentAttempt.amount và trạng thái đang là PENDING, hệ thống mới chốt hóa đơn PAID và phát sự kiện SSE PAYMENT_CONFIRMED tới quầy. Đồng thời, doanh thu của mỗi nhân viên được ghi nhận vào đúng bản ghi ca pos_shifts riêng biệt của chính nhân viên đó (shift_id), do đó khi nhiều thu ngân tại các quầy cùng bấm thu tiền mặt hoặc nhận chuyển khoản tại cùng một thời điểm, các giao dịch cập nhật trên các dòng pos_shifts độc lập nên hoàn toàn không xảy ra xung đột hay sai lệch quỹ ca.
+467 [Heading 1] PHỤ LỤC B. TỪ ĐIỂN DỮ LIỆU VÀ GIAO DIỆN LẬP TRÌNH
+468 [Heading 2] B.1. Từ điển dữ liệu
+469 [Normal] Toàn bộ 25 bảng trong cơ sở dữ liệu PostgreSQL 17 của hệ thống được phân chia thành 4 nhóm nghiệp vụ chức năng như sau:
+470 [Normal] 1. Nhóm Nhân sự, Xác thực, Phiên ca & Kiểm toán (7 bảng):
+471 [Normal] Bảng B.1. Nhân sự và xác thực
+472 [Normal] 2. Nhóm Danh mục Hàng hóa, Biến thể SKU & Nhà cung cấp (4 bảng):
+473 [Normal] Bảng B.2. Danh mục hàng hóa
+474 [Normal] 3. Nhóm Quản lý Kho đa điểm, Điều chuyển nội bộ & Nhập kho AI không chạm (8 bảng):
+475 [Normal] Bảng B.3. Kho và điều chuyển
+476 [Normal] 4. Nhóm Khách hàng Hội viên, Ca Thu ngân, Hóa đơn POS & Thanh toán (6 bảng):
+477 [Normal] Bảng B.4. Hội viên và bán hàng
+478 [Heading 2] B.2. Các điểm truy cập API
+479 [Normal] Giao diện lập trình ứng dụng của hệ thống tuân thủ chuẩn RESTful JSON dưới tiền tố /api, phân tách quyền truy cập rõ ràng theo từng phân hệ:
+480 [Normal] Bảng B.5. Các dịch vụ và quyền truy cập
+481 [Heading 1] PHỤ LỤC C. GIAO DIỆN ỨNG DỤNG
+482 [Normal] Giao diện người dùng của Market Chain được thiết kế tối ưu cho thao tác nghiệp vụ cường độ cao tại siêu thị: bố cục rõ ràng, độ tương phản cao, hỗ trợ đầy đủ phím tắt bàn phím, sử dụng phần tử chuẩn HTML5 <dialog> Top Layer cho các hộp thoại trọng yếu và hiển thị tức thời các luồng cập nhật SSE mà không cần tải lại trang.
+483 [Heading 2] C.1. Quầy thu ngân và đối soát VietQR
+484 [Normal] Màn hình Quầy Thu ngân POS chia làm hai vùng thao tác trực quan: cột bên trái cho phép quét mã vạch tức thời dưới 30ms bằng camera (BarcodeDetector), chụp ảnh nhận diện mặt hàng không mã vạch qua AI hoặc lọc nhanh sản phẩm đang còn trên kệ chi nhánh; cột bên phải quản lý giỏ hàng, định danh số điện thoại hội viên để đổi điểm tích lũy, tự động bóc tách thuế GTGT (0% / 8% / 10%), thu tiền mặt tính tiền thối hoặc hiển thị mã VietQR động tự động đóng hộp thoại và bật phiếu in nhiệt K80 (ThermalReceiptModal) ngay khi nhận tín hiệu SSE thanh toán thành công.
+486 [Normal] Hình C.1. Quầy thu ngân
+487 [Heading 2] C.2. Quản lý kho và duyệt phiếu nhập
+488 [Normal] Màn hình Quản lý Kho cung cấp cái nhìn toàn cảnh về lượng tồn thực tế trên từng kho tổng (CENTRAL) và cửa hàng bán lẻ (RETAIL), nổi bật các dòng hàng chạm ngưỡng cảnh báo tồn tối thiểu. Đặc biệt, phân hệ tích hợp bảng Phiếu giao hàng AI không chạm cập nhật thời gian thực qua SSE: hiển thị ảnh phiếu gốc, nhà cung cấp khớp tự động, mức độ tin cậy từng dòng SKU, nhãn cảnh báo biến động giá vốn tăng vượt 15% và nút phê duyệt một chạm để chuyển thành phiếu nhập kho chính thức.
+490 [Normal] Hình C.2. Quản lý kho và điều chuyển
+491 [Heading 2] C.3. Báo cáo, dự báo và trợ lý AI
+492 [Normal] Màn hình Báo cáo trực quan hóa các chỉ số KPI doanh thu thuần, số lượng đơn hoàn tất, tỷ trọng tiền mặt so với chuyển khoản VietQR bằng biểu đồ Chart.js, đồng thời cung cấp bảng dự báo nhu cầu tiêu thụ 7 ngày tới theo mô hình WMA 4 tuần kèm lượng hàng gợi ý cần nhập bù. Ở cạnh phải màn hình, ngăn kéo Trợ lý AI (AiAssistantDrawer) cho phép cấp quản lý đặt câu hỏi tự nhiên bằng tiếng Việt để nhận phân tích và đề xuất hành động dựa trực tiếp trên số liệu sống của chuỗi siêu thị.
+494 [Normal] Hình C.3. Báo cáo quản trị
+495 [Heading 2] C.4. Tài khoản, danh mục và lịch sử giao dịch
+496 [Normal] Bên cạnh 3 màn hình nghiệp vụ trọng tâm trên, ứng dụng SPA hoàn thiện đầy đủ toàn bộ các màn hình quản trị và hộp thoại chuyên dụng:
+497 [Normal] •  Cổng Đăng nhập & Khôi phục mật khẩu Email OTP (AuthPortal): Giao diện xác thực tập trung tích hợp luồng yêu cầu gửi mã OTP 6 chữ số qua Email và đặt lại mật khẩu mới theo từng bước rõ ràng.
+498 [Normal] •  Lớp phủ Khóa màn hình chờ bằng PIN (PinLockModal): Tự động kích hoạt dựa trên bộ đếm không thao tác (idle_lock_minutes = 30 hoặc 60 phút của chi nhánh), che toàn bộ dữ liệu nhạy cảm trên quầy POS cho đến khi thu ngân nhập đúng mã PIN 4–6 số hoặc chuyển sang tài khoản khác.
+499 [Normal] •  Màn hình Quản lý Danh mục & Biến thể SKU (CatalogView): Hỗ trợ thêm/sửa nhóm ngành hàng, sản phẩm gốc, cấu hình nhiều biến thể mã vạch SKU, đơn vị tính, giá bán lẻ và mức thuế GTGT trên cùng một biểu mẫu.
+500 [Normal] •  Màn hình Tra cứu Lịch sử Hóa đơn & Phiếu in nhiệt (InvoicesView & ThermalReceiptModal): Lọc hóa đơn theo trạng thái, phương thức thanh toán, ca thu ngân và xuất bản in khổ giấy nhiệt 80mm chuẩn siêu thị.
+501 [Normal] •  Màn hình Quản trị Nhân sự, Tài khoản & Nhật ký Kiểm toán (AccountsView & PasswordView): Quản lý danh sách nhân viên, phân quyền ADMIN/MANAGER/STAFF, cấu hình mã PIN cá nhân, duyệt yêu cầu đổi mật khẩu nội bộ và tra cứu bảng audit_logs.
+502 [Heading 1] PHỤ LỤC D. CÀI ĐẶT VÀ KHỞI CHẠY
+503 [Heading 2] D.1. Môi trường và cấu hình
+504 [Normal] 1. Yêu cầu phần mềm tối thiểu:
+505 [Normal] •  Hệ điều hành: Windows 10/11 (PowerShell 5.1+) hoặc Linux/macOS.
+506 [Normal] •  Bộ phát triển Java: JDK 17 trở lên (khuyến nghị JDK 21 LTS) và Apache Maven 3.9+.
+507 [Normal] •  Môi trường biên dịch giao diện: Node.js 20 LTS / 22+ kèm npm.
+508 [Normal] •  Cơ sở dữ liệu sản xuất: PostgreSQL 17 (hoặc Docker Desktop để khởi chạy container PostgreSQL tự động).
+509 [Normal] 2. Cấu hình biến môi trường (code/.env):
+510 [Normal] Sao chép tập tin mẫu code/.env.example thành code/.env và thiết lập các khóa cấu hình bảo mật (tập tin .env đã được loại trừ trong .gitignore để bảo vệ khóa bí mật khi làm việc nhóm trên GitHub):
+511 [Normal] •  JWT_SECRET: Khóa bí mật ký Access Token HS256 (tối thiểu 32 ký tự).
+512 [Normal] •  VIETQR_WEBHOOK_SECRET: Khóa bí mật xác thực chữ ký số đối soát Webhook VietQR.
+513 [Normal] •  GROQ_API_KEY (và tùy chọn MISTRAL_API_KEY hoặc OLLAMA_ENABLED=true): Khóa kết nối dịch vụ AI đám mây / mô hình cục bộ.
+514 [Normal] •  BOOTSTRAP_ADMIN_PASSWORD: Mật khẩu khởi tạo lần đầu cho tài khoản quản trị gốc admin (mã nhân viên NV000).
+515 [Normal] 3. Khởi chạy nhanh toàn bộ hệ thống một chạm:
+516 [Normal] Từ thư mục gốc của dự án, nơi chứa tệp Start-Supermarket.cmd, thực hiện các bước sau.
+517 [Normal] •  Trên Windows CMD / PowerShell: .\Start-Supermarket.cmd (hoặc powershell -ExecutionPolicy Bypass -File .\scripts\start.ps1).
+518 [Normal] •  Tập lệnh sẽ tự động nạp biến môi trường từ .env, kiểm tra kết nối PostgreSQL, thực thi Flyway Migration V1–V5, biên dịch giao diện Vue.js và khởi chạy máy chủ Spring Boot tại địa chỉ http://localhost:8080.
+519 [Heading 1] PHỤ LỤC E. KẾ HOẠCH THỰC HIỆN
+520 [Normal] Tiến độ triển khai và phân công thực hiện các hạng mục của nhóm sinh viên trong suốt học phần Thực tập cơ sở được tổng hợp trong bảng dưới đây:
+521 [Normal] Bảng E.1. Tiến độ và phân công
+522 [Normal] Hà Nội, ngày ...... tháng ...... năm 2026
+TABLE 0
+Ký hiệu /​ Từ viết tắt | Thuật ngữ đầy đủ | Ý nghĩa tiếng Việt
+ACID | Atomicity, Consistency, Isolation, Durability | Bốn tính chất toàn vẹn của giao dịch cơ sở dữ liệu
+AI /​ VLM | Artificial Intelligence /​ Vision-Language Model | Trí tuệ nhân tạo /​ Mô hình thị giác – ngôn ngữ
+API | Application Programming Interface | Giao diện lập trình ứng dụng
+BCE | Boundary – Control – Entity | Ba lớp đối tượng phân tích chuẩn trong biểu đồ tuần tự UML
+CSRF | Cross-Site Request Forgery | Tấn công giả mạo yêu cầu liên trang
+ERD | Entity-Relationship Diagram | Sơ đồ thực thể – mối quan hệ cơ sở dữ liệu
+HMAC-SHA256 | Hash-based Message Authentication Code (SHA-256) | Mã xác thực thông điệp dùng hàm băm mật mã SHA-256
+JPA /​ ORM | Jakarta Persistence API /​ Object-Relational Mapping | Giao diện ánh xạ đối tượng – quan hệ trong Java
+JWT | JSON Web Token | Chuẩn mã xác thực phi trạng thái ký số
+OTP | One-Time Password | Mật khẩu xác thực dùng một lần
+PK /​ FK | Primary Key /​ Foreign Key | Khóa chính /​ Khóa ngoại trong bảng dữ liệu
+POS | Point of Sale | Điểm bán hàng /​ Quầy thu ngân trực tiếp
+RBAC | Role-Based Access Control | Kiểm soát truy cập dựa trên vai trò
+SKU | Stock Keeping Unit | Đơn vị định danh lưu kho và quản lý mã vạch sản phẩm
+SPA | Single-Page Application | Ứng dụng Web đơn trang
+SSE | Server-Sent Events | Kênh đẩy sự kiện một chiều thời gian thực từ máy chủ
+VAT | Value-Added Tax | Thuế giá trị gia tăng (0%, 8%, 10%)
+WMA | Weighted Moving Average | Phương pháp dự báo trung bình động có trọng số
+TABLE 1
+Tình huống | Dữ liệu cần kiểm tra | Hướng xử lý đề xuất
+Mất kết nối khi lưu đơn | Mã đơn, quầy, thời điểm sửa gần nhất và số dòng hàng đã lưu. | Tìm lại đơn theo ca và đối chiếu giỏ trước khi tạo bản mới.
+Khách đã chuyển tiền | Mã tham chiếu, số tiền cần thu và trạng thái xác nhận từ ngân hàng. | Tạm giữ đơn để đối soát. Tránh yêu cầu khách chuyển lại trong thời gian chờ.
+Máy in hết giấy | Trạng thái thanh toán và số hóa đơn đã cấp cho giao dịch. | In lại từ lịch sử, giữ nguyên số hóa đơn và không ghi nhận thêm doanh thu.
+Sai kho khi mở ca | Kho gắn với ca và các hóa đơn phát sinh sau thời điểm mở. | Ngừng bán tại quầy, báo quản lý đối chiếu các giao dịch trước khi mở ca đúng kho.
+Lỗi khi duyệt phiếu | Trạng thái phiếu, người duyệt, số dư từng SKU và lịch sử nhập. | Đối chiếu biến động đã ghi nhận trước khi quyết định duyệt lại.
+Bàn giao khi còn đơn chờ | Các đơn chưa xác nhận, người tạo và thời điểm khách thanh toán. | Lập danh sách bàn giao có mã tham chiếu để ca sau tiếp tục tra cứu.
+TABLE 2
+Chỉ tiêu | Cách xác định | Điều kiện phân tích
+Thời gian tra cứu | Đo từ lúc nhận mã đến lúc hiện đúng SKU và đơn giá trên quầy. | Tách lần tra cứu đầu tiên với các lần quét lại cùng mã.
+Độ trễ xác nhận | Đo từ lúc máy chủ nhận thông báo hợp lệ đến khi quầy hiển thị đã thu tiền. | Đối chiếu cùng mã tham chiếu, tách thời gian khách thao tác trên điện thoại.
+Tỷ lệ sửa phiếu | Chia số dòng người duyệt phải sửa cho tổng số dòng đã đối chiếu. | Phân nhóm theo mẫu phiếu, điều kiện ánh sáng và đơn vị đóng gói.
+Sai lệch tồn | Tính trị tuyệt đối của chênh lệch giữa số đếm thực và số trên hệ thống theo SKU. | Chốt cùng thời điểm và quy về cùng đơn vị tính trước khi cộng gộp.
+Chênh lệch két | Lấy tiền thực đếm trừ số dư dự kiến của từng ca. | Giữ dấu của chênh lệch để phân biệt ca thừa và ca thiếu tiền.
+Tỷ lệ đơn chờ | Chia số đơn chưa nhận xác nhận khi bàn giao cho số đơn chuyển khoản của ca. | Nếu ca không có đơn chuyển khoản, ghi nhận chỉ tiêu không áp dụng.
+TABLE 3
+Use Case | Đăng nhập và quản lý phiên ca làm việc
+Actor | Nhân viên thu ngân (STAFF), Quản lý cửa hàng (MANAGER), Quản trị viên (ADMIN)
+Brief Description (Mô tả tóm tắt) | Ca sử dụng cho phép nhân sự xác thực tài khoản để khởi tạo phiên ca làm việc 12 giờ, nhận mã Bearer JWT 15 phút lưu trên RAM và sử dụng mã PIN 4 chữ số để khóa/​mở khóa tạm màn hình tại quầy mà không làm mất dữ liệu giỏ hàng đang thao tác.
+Pre-Conditions (Điều kiện tiên quyết) | Tài khoản của nhân sự đã được khởi tạo trong hệ thống và có trạng thái hoạt động bình thường (enabled = true).
+Basic Flows (Luồng sự kiện chính) | 1. Nhân sự nhập tên đăng nhập (account​Name) và mật khẩu (password) trên cổng xác thực.
+2. Hệ thống kiểm tra định dạng đầu vào và đối chiếu băm mật khẩu qua BCrypt (strength = 12).
+3. Hệ thống sinh mã JWT ký HS256 (hiệu lực 15 phút, nhúng roles và account​Version) đồng thời lưu phiên ca shift_​sessions (băm SHA-256, hiệu lực 12 giờ).
+4. Hệ thống trả về thông tin người dùng, chính sách tự khóa màn hình theo kho trực thuộc và gắn Cookie Http​Only MC_​SHIFT.
+5. Khi nhân sự tạm rời quầy bấm khóa màn hình (hoặc hết thời gian chờ), hộp thoại yêu cầu mã PIN bật lên; nhân sự nhập đúng mã PIN 4 số để tiếp tục làm việc.
+Alternative Flows (Luồng rẽ nhánh/​Ngoại lệ) | - Sai tài khoản, sai mật khẩu hoặc tài khoản bị vô hiệu hóa: Hệ thống từ chối truy cập với mã 401 cùng thông báo đồng nhất để chống dò quét tài khoản.
+- Làm mới phiên khi tải lại trang (F5): Trình duyệt tự gửi Cookie MC_​SHIFT kèm header X-Requested-With: Market​Chain tới /​api/​auth/​refresh để nhận JWT 15 phút mới.
+- Nhập sai mã PIN 5 lần liên tiếp: Hệ thống tự động thu hồi JWT hiện tại, hủy toàn bộ phiên ca 12 giờ của tài khoản, xóa cookie, ghi nhật ký PIN_​LOCKOUT và buộc đăng nhập lại từ đầu.
+Post-Conditions (Điều kiện hậu quyết) | Nhân sự truy cập đúng không gian chức năng được phân quyền; phiên ca làm việc được theo dõi an toàn trong suốt 12 giờ trực.
+Special Requirements (Yêu cầu đặc biệt) | Access Token tuyệt đối không lưu vào local​Storage; mọi thay đổi mật khẩu hoặc hạ quyền tài khoản làm tăng accounts.version phải vô hiệu hóa các JWT cũ ngay lập tức.
+TABLE 4
+Use Case | Khôi phục mật khẩu tài khoản nhân sự
+Actor | Nhân viên quên mật khẩu, Quản lý /​ Quản trị viên, Máy chủ SMTP
+Brief Description (Mô tả tóm tắt) | Ca sử dụng cung cấp cơ chế lấy lại quyền truy cập khi nhân sự quên mật khẩu thông qua mã xác thực OTP 6 chữ số gửi qua thư điện tử hoặc gửi phiếu yêu cầu xác minh hồ sơ lên cấp quản lý trực tiếp.
+Pre-Conditions (Điều kiện tiên quyết) | Hồ sơ nhân sự và tài khoản đã tồn tại trong cơ sở dữ liệu (đã cập nhật địa chỉ email công việc đối với luồng nhận mã OTP tự động).
+Basic Flows (Luồng sự kiện chính) | 1. Người dùng chọn chức năng quên mật khẩu qua Email OTP và nhập địa chỉ email đã đăng ký.
+2. Hệ thống sinh ngẫu nhiên mã OTP 6 chữ số bằng Secure​Random, lưu bản băm BCrypt vào bảng password_​otps với thời hạn 5 phút và gửi email qua máy chủ SMTP.
+3. Người dùng kiểm tra hộp thư, nhập mã OTP 6 chữ số cùng mật khẩu mới (từ 12 đến 72 ký tự ASCII).
+4. Hệ thống xác thực mã OTP hợp lệ, cập nhật password_​hash mới, tăng accounts.version, thu hồi toàn bộ các phiên ca cũ và ghi nhận vào Audit Log.
+Alternative Flows (Luồng rẽ nhánh/​Ngoại lệ) | - Nhân sự chưa đăng ký email: Chuyển sang biểu mẫu gửi yêu cầu nội bộ (nhập tên tài khoản, họ tên, mã nhân viên và lý do). Hệ thống đối chiếu khớp cả 3 thông tin mới tạo yêu cầu PENDING chờ MANAGER (đối với STAFF) hoặc ADMIN phê duyệt cấp mật khẩu mới.
+- Nhập sai mã OTP quá 5 lần hoặc mã đã quá hạn 5 phút: Hệ thống khóa hiệu lực mã OTP hiện tại và yêu cầu gửi lại mã mới.
+Post-Conditions (Điều kiện hậu quyết) | Mật khẩu mới có hiệu lực ngay; toàn bộ các phiên đăng nhập cũ trên mọi thiết bị khác bị đăng xuất cưỡng bức.
+Special Requirements (Yêu cầu đặc biệt) | Endpoint gửi mã OTP luôn trả mã 202 Accepted với cùng một thông báo cho cả email tồn tại và không tồn tại để chống lộ danh sách email nhân sự.
+TABLE 5
+Use Case | Mở ca thu ngân và đối soát kiểm quỹ kết ca
+Actor | Nhân viên thu ngân (STAFF, MANAGER, ADMIN)
+Brief Description (Mô tả tóm tắt) | Ca sử dụng quản lý trách nhiệm tài chính của thu ngân theo từng ca trực tại cửa hàng bán lẻ, tự động tách biệt tiền mặt thu tại két và tiền chuyển khoản QR để tính toán chính xác độ chênh lệch tiền mặt khi bàn giao cuối ca.
+Pre-Conditions (Điều kiện tiên quyết) | Thu ngân đã đăng nhập hợp lệ và hiện không có ca trực nào đang ở trạng thái mở (OPEN). Điểm kho được chọn phải là cửa hàng bán lẻ (RETAIL).
+Basic Flows (Luồng sự kiện chính) | 1. Đầu ca, thu ngân mở bảng quản lý ca tại màn hình POS, chọn chi nhánh RETAIL, nhập số tiền mặt đầu ca (opening​Cash) và xác nhận mở ca.
+2. Hệ thống khởi tạo bản ghi pos_​shifts trạng thái OPEN với expected​Cash = opening​Cash.
+3. Trong ca làm việc, mọi hóa đơn thanh toán tiền mặt tự động cộng dồn vào cash​Sales và cập nhật expected​Cash; hóa đơn thanh toán Viet​QR cộng riêng vào transfer​Sales.
+4. Cuối ca, thu ngân đếm tiền mặt thực tế trong ngăn kéo, nhập giá trị closing​Cash​Actual kèm ghi chú bàn giao và xác nhận kết ca.
+5. Hệ thống tính chênh lệch cash​Difference = closing​Cash​Actual - expected​Cash, chuyển trạng thái ca sang CLOSED và lưu biên bản kiểm toán.
+Alternative Flows (Luồng rẽ nhánh/​Ngoại lệ) | - Chọn Kho Tổng phân phối (CENTRAL) để mở ca bán lẻ: Hệ thống từ chối với lỗi 400 Bad Request.
+- Bấm mở ca mới khi chưa đóng ca cũ: Hệ thống chặn với mã 409 Conflict.
+Post-Conditions (Điều kiện hậu quyết) | Sổ ca trực được khóa sổ hoàn chỉnh với đầy đủ số liệu tiền đầu ca, thu tiền mặt, thu chuyển khoản, tiền thực đếm và chênh lệch két tiền.
+Special Requirements (Yêu cầu đặc biệt) | Mỗi thu ngân sở hữu bản ghi ca trực độc lập theo employee_​id, đảm bảo nhiều thu ngân thanh toán đồng thời không gây xung đột khóa trên bảng ca trực.
+TABLE 6
+Use Case | Bán hàng tại quầy thu ngân POS
+Actor | Nhân viên thu ngân (STAFF+), Hệ thống AI Vision
+Brief Description (Mô tả tóm tắt) | Ca sử dụng xử lý nghiệp vụ lập hóa đơn bán lẻ tại quầy: quét mã vạch hoặc nhận diện qua ảnh, gợi ý mua kèm, tạm giữ đơn nháp, áp dụng ưu đãi thẻ hội viên tích điểm, tính thuế GTGT đa mức và chốt thu tiền mặt.
+Pre-Conditions (Điều kiện tiên quyết) | Thu ngân đã đăng nhập vào hệ thống; mặt hàng cần bán đang ở trạng thái kinh doanh (active = true) và có tồn kệ khả dụng tại chi nhánh hiện tại.
+Basic Flows (Luồng sự kiện chính) | 1. Thu ngân quét mã Barcode sản phẩm (hoặc tìm theo tên) để thêm mặt hàng vào giỏ hàng; hệ thống hiển thị kèm danh sách sản phẩm khách thường mua chung.
+2. Thu ngân nhập số điện thoại khách hàng để tra cứu thẻ hội viên (hoặc đăng ký nhanh thẻ mới), nhập tỷ lệ chiết khấu % và chọn sử dụng điểm tích lũy nếu khách yêu cầu.
+3. Hệ thống tự động tính tổng tạm tính, trừ giảm giá và điểm quy đổi (1.000 VNĐ/​điểm), phân bổ thuế GTGT (0%, 8%, 10%) theo tỷ trọng dòng hàng để hiển thị tổng tiền thanh toán.
+4. Thu ngân nhập số tiền mặt khách đưa, kiểm tra tiền thừa trả khách và bấm xác nhận thu tiền.
+5. Hệ thống thực thi giao dịch nguyên tử: trừ tồn kệ chi nhánh, cộng/​trừ điểm hội viên, lưu bản ghi payments, cộng doanh thu vào ca trực, chốt hóa đơn PAID và mở phiếu hóa đơn in nhiệt 80mm.
+Alternative Flows (Luồng rẽ nhánh/​Ngoại lệ) | - Tem mã vạch bị mờ/​rách hoặc hàng tươi sống: Thu ngân chọn chức năng quét ảnh; trình duyệt thử giải mã bằng Barcode​Detector cục bộ (< 30ms), nếu không thấy mã vạch sẽ tự động nén ảnh ≤ 860px gửi lên AI Vision để lọc ra tối đa 3 SKU khớp nhất kèm đúng số lượng tồn kệ chi nhánh.
+- Khách đi lấy thêm hàng: Thu ngân bấm Giữ đơn nháp (Hold Bill) để lưu hóa đơn DRAFT (chưa trừ kho) và phục vụ khách tiếp theo, sau đó gọi lại đơn nháp lên quầy.
+- Hai quầy cùng chốt món hàng cuối cùng trên kệ: Cơ chế @Version phát hiện tranh chấp, rollback giao dịch đến sau và báo 409 Conflict để chống bán âm kho.
+Post-Conditions (Điều kiện hậu quyết) | Hóa đơn được lưu trạng thái PAID, tồn kho chi nhánh và điểm hội viên cập nhật chính xác, phiếu in nhiệt sẵn sàng xuất cho khách hàng.
+Special Requirements (Yêu cầu đặc biệt) | Toàn bộ công thức chiết khấu, quy đổi điểm và phân bổ thuế VAT phải được tái tính toán độc lập tại máy chủ Spring Boot, không tin tưởng giá trị tổng tiền gửi từ trình duyệt.
+TABLE 7
+Use Case | Thanh toán chuyển khoản Viet​QR động và đối soát Webhook tự động
+Actor | Nhân viên thu ngân (STAFF+), Cổng thanh toán Viet​QR /​ Webhook
+Brief Description (Mô tả tóm tắt) | Ca sử dụng sinh mã Viet​QR chuẩn Napas 247 gắn số tiền chính xác và mã tham chiếu giao dịch duy nhất cho hóa đơn, tự động hoàn tất đơn hàng ngay khi nhận được thông báo Webhook có chữ ký số HMAC-SHA256 hợp lệ.
+Pre-Conditions (Điều kiện tiên quyết) | Hóa đơn đã có mặt hàng và đang ở trạng thái nháp (DRAFT); hệ thống đã cấu hình thông tin tài khoản thụ hưởng Viet​QR và khóa bí mật Webhook.
+Basic Flows (Luồng sự kiện chính) | 1. Thu ngân chuyển sang phương thức Chuyển khoản QR động và bấm sinh mã Viet​QR.
+2. Hệ thống lưu hóa đơn nháp, hủy các lượt chờ QR cũ của đơn này, tạo bản ghi payment_​attempts (PENDING) với mã đơn duy nhất MC-... và trả về ảnh mã Viet​QR.
+3. Khách hàng quét mã QR bằng ứng dụng ngân hàng và xác nhận chuyển khoản.
+4. Cổng đối soát gửi yêu cầu POST /​api/​payments/​webhook đính kèm chữ ký X-Payment-Signature tính bằng HMAC-SHA256 trên thân dữ liệu gốc.
+5. Hệ thống xác minh chữ ký hợp lệ và số tiền khớp tuyệt đối với hóa đơn, sau đó mở giao dịch trừ tồn kho, tích điểm, ghi payments (TRANSFER), cộng doanh thu QR vào ca trực và chuyển hóa đơn sang PAID.
+6. Giao diện thu ngân tự động nhận trạng thái PAID và bật hộp thoại in hóa đơn nhiệt 80mm.
+Alternative Flows (Luồng rẽ nhánh/​Ngoại lệ) | - Chữ ký HMAC sai hoặc bị giả mạo: Hệ thống từ chối ngay với mã 401 Unauthorized trước khi mở giao dịch cơ sở dữ liệu.
+- Gói tin Webhook bị cổng thanh toán gửi lặp lần thứ hai (Retry): Hệ thống nhận diện trạng thái đã xử lý và trả về 200 OK {"status": "ALREADY_​PROCESSED"}, đảm bảo không trừ kho hay cộng doanh thu đúp.
+- Thu ngân chỉnh sửa giỏ hàng khi khách chưa chuyển khoản: Lượt QR cũ tự động chuyển sang CANCELLED để vô hiệu hóa mã QR cũ.
+Post-Conditions (Điều kiện hậu quyết) | Lượt thanh toán QR và hóa đơn cùng chuyển sang PAID, sự kiện QR_​WEBHOOK_​PAID được lưu vào bảng audit_​logs.
+Special Requirements (Yêu cầu đặc biệt) | Việc đối chiếu chữ ký mật mã bắt buộc sử dụng phép so sánh thời gian hằng số (Message​Digest.is​Equal) nhằm chống tấn công định thời (Timing Attack).
+TABLE 8
+Use Case | Nhập kho AI không chạm từ ảnh phiếu giao hàng (Zero-Touch Receipt Ingestion)
+Actor | Quản lý cửa hàng (MANAGER+), Máy scan thư mục (Watch​Service), Hệ thống AI Vision
+Brief Description (Mô tả tóm tắt) | Ca sử dụng tự động tiếp nhận tệp ảnh phiếu giao hàng nhà cung cấp, kiểm tra chống trùng lặp bằng mã băm SHA-256, sử dụng AI Vision bóc tách danh sách hàng hóa và đơn giá nhập, cảnh báo biến động tăng giá vốn, thông báo tức thời qua SSE và cộng tồn kho khi Quản lý phê duyệt.
+Pre-Conditions (Điều kiện tiên quyết) | Tệp ảnh phiếu giao hàng thuộc định dạng .jpg, .jpeg, .png hoặc .webp và dung lượng không vượt quá 5MB.
+Basic Flows (Luồng sự kiện chính) | 1. Máy scan lưu ảnh phiếu giao hàng mới vào thư mục incoming-receipts/​ (hoặc Quản lý chọn tải ảnh trực tiếp trên giao diện Kho).
+2. Hệ thống tính mã băm SHA-256 của tệp ảnh, xác nhận chưa từng xuất hiện trong bảng receipt_​ingestions và chuyển tệp sang thư mục processed-receipts/​.
+3. Bộ trích xuất Receipt​Vision​Extractor gửi ảnh qua chuỗi AI đa tầng (Ollama LAN → Groq Qwen3.8-VL /​ Mistral Vision → Tesseract OCR vie+eng → Heuristic) để thu thập JSON gồm tên nhà cung cấp và các dòng mặt hàng, số lượng, đơn giá nhập.
+4. Hệ thống khớp mờ (Token Overlap) từng dòng với mã SKU trong danh mục, đồng thời so sánh đơn giá nhập mới với giá nhập gần nhất của SKU đó để gắn cảnh báo nếu nhà cung cấp tăng giá.
+5. Hệ thống lưu phiếu ở trạng thái DRAFT và phát sự kiện RECEIPT_​PARSED qua Sse​Hub lên màn hình Quản lý.
+6. Quản lý kiểm tra/​hiệu chỉnh kho nhận hoặc mã SKU (nếu có dòng độ tin cậy thấp) và bấm Duyệt & Cộng tồn kho để sinh phiếu nhập chính thức và cập nhật số dư tồn kho.
+Alternative Flows (Luồng rẽ nhánh/​Ngoại lệ) | - Ảnh phiếu giao hàng bị thả hoặc tải lên trùng lần hai (dù đổi tên tệp khác): Mã băm SHA-256 trùng khớp, hệ thống chặn tạo bản ghi đúp và bắn thông báo cảnh báo RECEIPT_​DUPLICATE.
+- Quản lý phát hiện phiếu sai lệch thực tế và bấm Từ chối: Phiếu chuyển sang trạng thái REJECTED, tồn kho giữ nguyên không thay đổi.
+Post-Conditions (Điều kiện hậu quyết) | Phiếu nhập kho chính thức (import_​receipts) được khởi tạo liên kết với phiếu AI (APPROVED), tồn kho được cộng nguyên tử và ghi nhận Audit Log.
+Special Requirements (Yêu cầu đặc biệt) | Kết nối nhận thông báo SSE của Quản lý phải được xác thực thông qua vé dùng một lần (sse​Ticket) có thời hạn tối đa 30 giây, không truyền JWT trên URL.
+TABLE 9
+Use Case | Gợi ý và thực thi điều chuyển hàng hóa nội bộ giữa các điểm kho
+Actor | Quản lý cửa hàng (MANAGER), Quản trị viên (ADMIN)
+Brief Description (Mô tả tóm tắt) | Ca sử dụng phân tích sự mất cân đối tồn kho giữa các chi nhánh để đề xuất kéo hàng từ Kho Tổng hoặc kho dư tồn sang cửa hàng bán lẻ sắp hết hàng, thực thi trừ kho xuất và cộng kho nhận trong một giao dịch an toàn không xảy ra khóa chết (Deadlock).
+Pre-Conditions (Điều kiện tiên quyết) | Hệ thống có từ 2 điểm kho trở lên; kho xuất hàng khác kho nhận hàng và có đủ số lượng tồn thực tế cho tất cả các mặt hàng trong phiếu.
+Basic Flows (Luồng sự kiện chính) | 1. Quản lý mở phân hệ Điều chuyển Nội bộ để xem danh sách đề xuất điều chuyển nhanh được hệ thống tính toán tự động.
+2. Quản lý bấm Chuyển ngay trên dòng đề xuất (hoặc tự chọn kho xuất, kho nhận và nhập danh sách mặt hàng cần chuyển).
+3. Hệ thống gộp các dòng trùng mã SKU, khởi tạo dòng tồn kho bằng 0 tại kho nhận nếu mặt hàng lần đầu xuất hiện ở chi nhánh đó.
+4. Hệ thống sắp xếp toàn bộ các bản ghi inventory liên quan theo thứ tự định danh tăng dần cố định, kiểm tra số dư kho xuất, thực hiện trừ kho xuất – cộng kho nhận và lưu phiếu stock_​transfers (TF-...).
+Alternative Flows (Luồng rẽ nhánh/​Ngoại lệ) | - Chọn kho xuất trùng với kho nhận: Hệ thống từ chối ngay với mã 400 Bad Request.
+- Số lượng yêu cầu vượt quá tồn thực tế tại kho xuất: Hệ thống hủy toàn bộ giao dịch và trả lỗi 409 Conflict.
+Post-Conditions (Điều kiện hậu quyết) | Tổng tồn kho toàn chuỗi không đổi; tồn kho tại hai điểm kho được cập nhật đồng bộ và thao tác được lưu vết STOCK_​TRANSFER trong audit_​logs.
+Special Requirements (Yêu cầu đặc biệt) | Thuật toán sắp xếp thứ tự khóa tăng dần phải được duy trì nghiêm ngặt để hai giao dịch chuyển hàng ngược chiều nhau chạy đồng thời không bao giờ gây Deadlock.
+TABLE 10
+Use Case | Thống kê doanh thu, dự báo nhu cầu 7 ngày và hỏi đáp Trợ lý số liệu AI
+Actor | Quản lý cửa hàng (MANAGER+), Hệ thống AI (Groq /​ Mistral /​ Ollama)
+Brief Description (Mô tả tóm tắt) | Ca sử dụng tổng hợp biểu đồ doanh thu, xếp hạng sản phẩm bán chạy, dự báo lượng hàng cần nhập bổ sung trong 7 ngày tới theo mô hình WMA 4 tuần, xuất báo cáo Excel CSV và hỗ trợ hỏi đáp phân tích số liệu đa lượt bằng tiếng Việt.
+Pre-Conditions (Điều kiện tiên quyết) | Người dùng đã đăng nhập với vai trò MANAGER hoặc ADMIN.
+Basic Flows (Luồng sự kiện chính) | 1. Quản lý chọn phạm vi báo cáo (Toàn chuỗi hoặc một chi nhánh cụ thể) và kỳ thống kê (7, 14 hoặc 30 ngày).
+2. Hệ thống tổng hợp các chỉ số KPI doanh thu từ những hóa đơn PAID, vẽ biểu đồ cột theo ngày và hiển thị danh sách sản phẩm bán chạy.
+3. Hệ thống tính toán bảng dự báo nhu cầu 7 ngày tiếp theo dựa trên trọng số 4 tuần gần nhất (0.4, 0.3, 0.2, 0.1) gộp chuẩn theo từng mã SKU kèm đệm an toàn 20%.
+4. Khi Quản lý mở ngăn kéo Trợ lý số liệu và đặt câu hỏi (hoặc hỏi nối tiếp câu trước), hệ thống đóng gói bản chụp số liệu thực từ Report​Service gửi qua Cloud​Ai​Client để sinh câu trả lời tư vấn ngắn gọn kèm nhãn nguồn AI.
+Alternative Flows (Luồng rẽ nhánh/​Ngoại lệ) | - Quản lý bấm Xuất báo cáo Excel (CSV UTF-8): Hệ thống kết xuất tệp .csv đính kèm UTF-8 BOM và tự động tiền tố dấu nháy đơn cho các ô bắt đầu bằng = + - @ để chống thực thi công thức độc hại trong Excel.
+- Kênh Cloud AI bị mất kết nối mạng hoặc quá tải: Hệ thống tự động chuyển đổi không gián đoạn sang Ollama LAN hoặc bộ phân tích nội bộ Java (LOCAL).
+Post-Conditions (Điều kiện hậu quyết) | Quản lý nắm bắt chính xác tình hình kinh doanh và danh mục mặt hàng cần ưu tiên nhập kho hoặc điều chuyển trong tuần tới.
+Special Requirements (Yêu cầu đặc biệt) | AI tuyệt đối không được phép tự sinh hoặc thực thi câu lệnh SQL trực tiếp trên cơ sở dữ liệu; mọi con số trong câu trả lời phải bắt nguồn từ Report​Service.
+TABLE 11
+Cơ chế phân tích | Cơ chế thiết kế (Mẫu thiết kế) | Mô tả cách thực hiện
+Lưu trữ bền vững (Persistency) | Spring Data JPA, Repository Pattern & Flyway Migration | Tách biệt hoàn toàn truy vấn SQL khỏi logic nghiệp vụ qua 25 giao diện Jpa​Repository; quản lý tiến hóa lược đồ tự động, nhất quán giữa môi trường phát triển và sản xuất qua 5 bản ghi Flyway V1–V5.
+Xác thực & Phân quyền đa lớp (Security) | In-Memory JWT + Http​Only Shift Cookie + Idle PIN Lock + RBAC | Access Token JWT HS256 thời hạn ngắn chỉ giữ trên RAM của Vue SPA; Cookie MC_​SHIFT (Http​Only, Same​Site=Lax) duy trì phiên ca 12h gắn với account_​version; tự động phủ màn hình khóa PIN theo chính sách idle_​lock_​minutes của từng chi nhánh mà không làm mất giỏ hàng nháp.
+Giao dịch nguyên tử & Đồng thời (Transaction & Concurrency) | @Transactional + Optimistic Locking (@Version) + Deterministic Lock Ordering | Gói gọn toàn bộ thao tác trừ kho, tích điểm hội viên, ghi hóa đơn và chốt thanh toán trong một giao dịch ACID duy nhất. Khi xuất hoặc điều chuyển nhiều mặt hàng cùng lúc, hệ thống sắp xếp danh sách sku​Id theo thứ tự tăng dần trước khi khóa/​cập nhật nhằm ngăn chặn triệt để Deadlock.
+Đối soát thanh toán bất đồng bộ (Payment Integration) | Dynamic Viet​QR + HMAC-SHA256 Webhook Verification + Idempotency | Khóa cứng số tiền và mã merchant_​order_​ref vào mã Viet​QR động; xác thực chữ ký X-Webhook-Signature bằng Mac.get​Instance("Hmac​SHA256") và Message​Digest.is​Equal chống tấn công định thời gian; kiểm tra trạng thái Payment​Attempt để xử lý lũy đẳng nếu cổng thanh toán gửi lặp gói tin.
+Thông báo đẩy thời gian thực (Real-time Push) | Server-Sent Events (SSE) + Single-Use Ephemeral Ticket | Trình duyệt xin cấp vé dùng một lần thời hạn 30 giây qua POST /​api/​auth/​sse-ticket rồi mở luồng Sse​Emitter mà không phải lộ JWT dài hạn trên chuỗi truy vấn URL; máy chủ đẩy tức thời sự kiện khớp lệnh Viet​QR và hoàn tất nhập kho AI về đúng màn hình quầy/​kho tương ứng.
+Điều phối AI chịu lỗi & Chống nghẽn (Resilient Multi-Model AI) | Fair Semaphore Queue + Multi-Provider Failover + SHA-256 Vision Cache | Sử dụng Semaphore(max​Concurrent, true) xếp hàng công bằng khi nhiều nhân viên quét ảnh cùng lúc; lưu bộ nhớ đệm SHA-256 ảnh trong 15 phút để trả kết quả tức thì cho ảnh trùng; tự động chuyển đổi dự phòng Groq (120B -> 20B /​ Qwen3.8-27B) -> Mistral -> Ollama Local kèm cơ chế cách ly tạm thời (Cooldown 10 phút) nhà cung cấp hết hạn mức.
+TABLE 12
+STT | Lớp kiểm thử | Số ca | Nội dung đối chiếu | Đạt
+1 | Bootstrap​Account​Test | 5 | Khởi tạo và đặt lại tài khoản quản trị, bảo toàn vai trò và trạng thái khóa. | 5
+2 | Jwt​Authentication​Test | 6 | Đăng nhập, đăng xuất, kiểm tra quyền và từ chối mã truy cập không hợp lệ. | 6
+3 | Shift​Session​And​Pin​Otp​Test | 6 | Làm mới phiên, khóa PIN, khôi phục mật khẩu và truy cập nhật ký. | 6
+4 | Inventory​Concurrency​Test | 1 | Hai quầy đồng thời yêu cầu xuất bốn trong năm đơn vị tồn. | 1
+5 | Supermarket​Workflow​Test | 2 | Liên kết danh mục, nhập hàng, bán hàng, báo cáo và phân cấp tài khoản. | 2
+6 | Pos​Shift​Loyalty​And​Qr​Webhook​Test | 1 | Sửa đơn nháp, đổi điểm, phân bổ thuế, nhận thông báo lặp và chốt két. | 1
+7 | Stock​Transfer​And​Policy​Test | 1 | Chuyển kho, từ chối xuất quá tồn và kiểm tra quyền thay đổi chính sách. | 1
+8 | Zero​Touch​Receipt​Ingestion​Test | 1 | Phát hiện phiếu trùng, phê duyệt, đề xuất điều chuyển và xuất dữ liệu. | 1
+9 | Cloud​Ai​Failover​And​Concurrency​Test | 1 | Mô phỏng lỗi nhà cung cấp, chuyển dịch vụ dự phòng và dùng lại kết quả. | 1
+TABLE 13
+Tên gói (Package) | Các thành phần tiêu biểu | Chức năng đảm nhiệm trong hệ thống
+com.supermarket.config | Security​Config, Bootstrap​Runner, Cors​Config | Cấu hình chuỗi bộ lọc bảo mật, phân quyền RBAC, chính sách CORS và khởi tạo dữ liệu hạt giống an toàn khi khởi động lần đầu.
+com.supermarket.security | Jwt​Service, Jwt​Auth​Filter, Sse​Ticket​Service | Cấp phát/​xác thực JWT HS256, kiểm tra thu hồi token, quản lý Cookie MC_​SHIFT và cấp vé một lần cho kết nối SSE.
+com.supermarket.common | Api​Exception, Global​Exception​Handler, Audit​Log​Service | Chuẩn hóa phản hồi lỗi JSON thống nhất toàn cục và ghi nhật ký kiểm toán bất biến cho mọi thao tác nhạy cảm.
+com.supermarket.modules.auth | Auth​Controller, Auth​Service, Otp​Mail​Service | Xử lý đăng nhập, làm mới phiên ca 12h, đăng xuất, khóa/​mở khóa màn hình bằng PIN 4–6 số và khôi phục mật khẩu qua Email OTP.
+com.supermarket.modules.account | Account​Controller, Account​Service, Password​Request​Service | Quản trị hồ sơ nhân viên, tài khoản, phân quyền vai trò, gán kho mặc định và phê duyệt yêu cầu cấp lại mật khẩu nội bộ.
+com.supermarket.modules.catalog | Catalog​Controller, Catalog​Service, Sku​Repository | Quản lý danh mục ngành hàng, sản phẩm gốc, biến thể mã vạch SKU, đơn giá bán, thuế suất GTGT và tra cứu kệ hàng tại quầy.
+com.supermarket.modules.stock | Stock​Controller, Stock​Service, Receipt​Watcher​Service, Receipt​Vision​Extractor | Quản lý đa kho, nhập kho thủ công, điều chuyển nội bộ kho tổng – quầy lẻ và luồng Watch​Service nhập kho AI không chạm.
+com.supermarket.modules.shift | Pos​Shift​Controller, Pos​Shift​Service, Pos​Shift​Repository | Mở ca thu ngân, khai báo tiền mặt đầu ca, cộng dồn doanh thu theo phương thức thanh toán và chốt ca đối soát chênh lệch két.
+com.supermarket.modules.loyalty | Customer​Controller, Customer​Service, Customer​Repository | Định danh khách hàng hội viên theo số điện thoại, tích điểm thưởng tự động và quy đổi điểm trừ trực tiếp vào hóa đơn.
+com.supermarket.modules.pos | Pos​Controller, Pos​Service, Viet​Qr​Webhook​Controller, Pos​Sse​Hub | Lập hóa đơn nháp, tính chiết khấu/​điểm/​VAT, trừ tồn kho nguyên tử, thu tiền mặt, sinh mã Viet​QR động và đối soát Webhook.
+com.supermarket.modules.report | Report​Controller, Report​Service, Audit​Controller | Tổng hợp KPI doanh thu theo thời gian/​chi nhánh, thống kê Top SKU bán chạy, cảnh báo sắp hết hàng và dự báo nhu cầu WMA 4 tuần.
+com.supermarket.modules.ai | Ai​Controller, Ai​Service, Cloud​Ai​Client, Ollama​Client | Nhận diện sản phẩm qua ảnh chụp camera quầy POS, bóc tách phiếu giao hàng Vision JSON và trợ lý hỏi đáp số liệu kinh doanh tiếng Việt.
+TABLE 14
+Tên bảng | Thuộc tính | Kiểu dữ liệu | Khóa | Mô tả
+employees | id | BIGINT | PK | Mã định danh tự tăng của nhân viên.
+ | employee_​code | VARCHAR(32) |  | Mã nhân viên nội bộ duy nhất (UNIQUE, NOT NULL).
+ | full_​name | VARCHAR(120) |  | Họ và tên đầy đủ của nhân viên (NOT NULL).
+ | email | VARCHAR(160) |  | Địa chỉ email duy nhất dùng nhận mã OTP khôi phục mật khẩu (UNIQUE).
+ | default_​warehouse_​id | BIGINT | FK | Kho hoặc chi nhánh làm việc mặc định, tham chiếu warehouses(id).
+accounts | id | BIGINT | PK | Mã định danh tự tăng của tài khoản đăng nhập.
+ | account_​name | VARCHAR(64) |  | Tên đăng nhập duy nhất trên hệ thống (UNIQUE, NOT NULL).
+ | password_​hash | VARCHAR(100) |  | Chuỗi băm mật khẩu thuật toán BCrypt độ mạnh 12 (NOT NULL).
+ | pin_​hash | VARCHAR(100) |  | Chuỗi băm BCrypt của mã PIN 4–6 chữ số dùng mở khóa nhanh màn hình chờ.
+ | role | VARCHAR(20) |  | Vai trò phân quyền: ADMIN, MANAGER hoặc STAFF (NOT NULL).
+ | enabled | BOOLEAN |  | Trạng thái kích hoạt tài khoản (TRUE: hoạt động, FALSE: bị khóa).
+ | employee_​id | BIGINT | FK | Liên kết 1-1 (UNIQUE) tới hồ sơ nhân viên employees(id).
+ | version | BIGINT |  | Số hiệu phiên bản khóa lạc quan @Version, tăng khi đổi quyền/​khóa/​đổi mật khẩu.
+shift_​sessions | id | VARCHAR(36) | PK | Định danh UUID của phiên đăng nhập ca kéo dài tối đa 12 giờ.
+ | account_​id | BIGINT | FK | Tài khoản sở hữu phiên ca, tham chiếu accounts(id) (ON DELETE CASCADE).
+ | token_​hash | VARCHAR(100) |  | Giá trị băm của Refresh Token lưu trong Cookie Http​Only MC_​SHIFT.
+ | account_​version | BIGINT |  | Phiên bản tài khoản tại thời điểm cấp phiên để vô hiệu tức thời khi tài khoản thay đổi.
+ | created_​at | TIMESTAMPTZ |  | Thời điểm khởi tạo phiên đăng nhập ca.
+ | expires_​at | TIMESTAMPTZ |  | Thời điểm hết hạn cứng của phiên ca (sau 12 giờ).
+ | revoked | BOOLEAN |  | Cờ đánh dấu phiên ca đã bị thu hồi chủ động khi đăng xuất (DEFAULT FALSE).
+revoked_​tokens | id | VARCHAR(36) | PK | Mã định danh jti (UUID) của Access Token JWT đã bị thu hồi trước hạn.
+ | expires_​at | TIMESTAMPTZ |  | Thời điểm hết hạn gốc của JWT để tác vụ dọn dẹp tự xóa bản ghi quá hạn.
+password_​otps | id | BIGINT | PK | Mã định danh tự tăng của lượt cấp mã OTP qua Email.
+ | account_​id | BIGINT | FK | Tài khoản yêu cầu đặt lại mật khẩu, tham chiếu accounts(id).
+ | otp_​hash | VARCHAR(100) |  | Chuỗi băm BCrypt của mã OTP 6 chữ số (không lưu OTP dạng rõ).
+ | attempts | INTEGER |  | Số lần nhập sai liên tiếp; tự động hủy hiệu lực OTP khi vượt ngưỡng tối đa (5 lần).
+ | expires_​at | TIMESTAMPTZ |  | Thời điểm hết hạn của mã OTP (5 phút kể từ lúc phát hành).
+ | used_​at | TIMESTAMPTZ |  | Thời điểm mã OTP đã được sử dụng thành công (chống dùng lại lần 2).
+ | created_​at | TIMESTAMPTZ |  | Thời điểm hệ thống sinh mã và gửi thư điện tử.
+password_​requests | id | BIGINT | PK | Mã định danh yêu cầu xin cấp lại mật khẩu gửi Quản lý/​Admin.
+ | account_​id | BIGINT | FK | Tài khoản nhân viên gửi yêu cầu, tham chiếu accounts(id).
+ | full_​name | VARCHAR(120) |  | Họ tên nhân viên khai báo đối chiếu trên phiếu yêu cầu.
+ | employee_​code | VARCHAR(32) |  | Mã nhân viên khai báo đối chiếu xác minh danh tính.
+ | reason | VARCHAR(500) |  | Lý do yêu cầu cấp lại hoặc đổi mật khẩu.
+ | status | VARCHAR(20) |  | Trạng thái xử lý: PENDING, APPROVED hoặc REJECTED.
+ | handled_​by | BIGINT | FK | Tài khoản cấp quản lý thực hiện phê duyệt/​từ chối, tham chiếu accounts(id).
+ | created_​at | TIMESTAMPTZ |  | Thời điểm gửi yêu cầu lên hệ thống.
+ | handled_​at | TIMESTAMPTZ |  | Thời điểm quản lý hoàn tất xử lý yêu cầu.
+audit_​logs | id | BIGINT | PK | Mã định danh tự tăng của bản ghi nhật ký kiểm toán.
+ | actor_​account | VARCHAR(64) |  | Tên tài khoản thực hiện thao tác (lưu chuỗi bất biến kể cả khi xóa tài khoản).
+ | action_​type | VARCHAR(40) |  | Mã hành động nhạy cảm (ví dụ: ROLE_​CHANGE, STOCK_​TRANSFER, AI_​APPROVE).
+ | target_​type | VARCHAR(40) |  | Loại thực thể bị tác động (ACCOUNT, INVOICE, IMPORT_​RECEIPT, WAREHOUSE).
+ | target_​ref | VARCHAR(100) |  | Mã định danh hoặc mã tham chiếu của đối tượng bị tác động.
+ | summary | VARCHAR(1000) |  | Nội dung mô tả chi tiết thay đổi trước và sau thao tác.
+ | created_​at | TIMESTAMPTZ |  | Dấu thời gian ghi nhận sự kiện kiểm toán.
+TABLE 15
+Tên bảng | Thuộc tính | Kiểu dữ liệu | Khóa | Mô tả
+categories | id | BIGINT | PK | Mã định danh tự tăng của nhóm ngành hàng.
+ | name | VARCHAR(120) |  | Tên nhóm ngành hàng duy nhất (UNIQUE, ví dụ: Đồ uống, Sữa, Gia vị).
+products | id | BIGINT | PK | Mã định danh tự tăng của dòng sản phẩm gốc.
+ | category_​id | BIGINT | FK | Ngành hàng phân loại, tham chiếu categories(id).
+ | name | VARCHAR(160) |  | Tên thương mại của sản phẩm (NOT NULL).
+ | description | VARCHAR(1000) |  | Mô tả đặc điểm, quy cách và xuất xứ sản phẩm.
+ | image_​url | VARCHAR(500) |  | Đường dẫn hình ảnh minh họa sản phẩm trên giao diện POS/​Catalog.
+ | active | BOOLEAN |  | Trạng thái kinh doanh (TRUE: đang mở bán, FALSE: ngừng kinh doanh).
+skus | id | BIGINT | PK | Mã định danh tự tăng của biến thể đơn vị lưu kho (SKU).
+ | product_​id | BIGINT | FK | Sản phẩm gốc sở hữu biến thể này, tham chiếu products(id).
+ | code | VARCHAR(64) |  | Mã vạch chuẩn EAN-13/​Code-128 hoặc mã nội bộ duy nhất (UNIQUE, NOT NULL).
+ | variant | VARCHAR(120) |  | Tên quy cách biến thể (ví dụ: Hộp 1L, Lốc 4 hộp 180ml, Thùng 24 lon).
+ | unit | VARCHAR(32) |  | Đơn vị tính chuẩn (Lon, Hộp, Lốc, Chai, Gói, Thùng).
+ | unit_​price | NUMERIC(19,2) |  | Đơn giá bán lẻ niêm yết (chưa hoặc theo cấu hình thuế, ràng buộc >= 0).
+ | vat_​rate | INTEGER |  | Thuế suất thuế GTGT áp dụng cho mặt hàng: 0, 8 hoặc 10 (%).
+suppliers | id | BIGINT | PK | Mã định danh tự tăng của nhà cung cấp/​nhà phân phối.
+ | name | VARCHAR(160) |  | Tên pháp nhân hoặc tên thương mại nhà cung cấp (NOT NULL).
+ | phone | VARCHAR(32) |  | Số điện thoại đầu mối liên hệ đặt hàng.
+ | address | VARCHAR(300) |  | Địa chỉ trụ sở hoặc kho giao nhận của nhà cung cấp.
+TABLE 16
+Tên bảng | Thuộc tính | Kiểu dữ liệu | Khóa | Mô tả
+warehouses | id | BIGINT | PK | Mã định danh tự tăng của kho hàng hoặc cửa hàng bán lẻ.
+ | code | VARCHAR(32) |  | Mã kho viết tắt duy nhất (UNIQUE, ví dụ: WH-CENTRAL, POS-Q1).
+ | name | VARCHAR(120) |  | Tên đầy đủ của kho hoặc chi nhánh siêu thị (NOT NULL).
+ | type | VARCHAR(20) |  | Phân loại điểm kho: CENTRAL (Kho tổng phân phối) hoặc RETAIL (Quầy bán lẻ).
+ | idle_​lock_​minutes | INTEGER |  | Chính sách tự khóa màn hình chờ khi không thao tác: 0 (tắt), 30 hoặc 60 phút.
+inventory | id | BIGINT | PK | Mã định danh bản ghi tồn kho theo từng vị trí kho và SKU.
+ | warehouse_​id | BIGINT | FK | Kho lưu trữ hàng hóa, tham chiếu warehouses(id).
+ | sku_​id | BIGINT | FK | Biến thể hàng hóa lưu kho, tham chiếu skus(id) (UNIQUE(warehouse_​id, sku_​id)).
+ | quantity | INTEGER |  | Số lượng tồn kho khả dụng hiện tại (ràng buộc cứng CHECK (quantity >= 0)).
+ | min_​quantity | INTEGER |  | Ngưỡng định mức tồn tối thiểu để phát cảnh báo nhập bù hàng (DEFAULT 10).
+ | version | BIGINT |  | Số hiệu phiên bản @Version chống xung đột trừ/​cộng kho đồng thời.
+import_​receipts | id | BIGINT | PK | Mã định danh phiếu nhập kho chính thức từ nhà cung cấp.
+ | supplier_​id | BIGINT | FK | Nhà cung cấp giao hàng, tham chiếu suppliers(id).
+ | warehouse_​id | BIGINT | FK | Kho đích tiếp nhận lô hàng nhập, tham chiếu warehouses(id).
+ | employee_​id | BIGINT | FK | Nhân viên/​Quản lý lập hoặc phê duyệt phiếu nhập, tham chiếu employees(id).
+ | created_​at | TIMESTAMPTZ |  | Thời điểm xác nhận ghi sổ phiếu nhập kho.
+ | note | VARCHAR(500) |  | Ghi chú chứng từ gốc hoặc nguồn phê duyệt từ phiếu AI không chạm.
+ | total | NUMERIC(19,2) |  | Tổng giá trị tiền hàng nhập kho tính theo giá vốn (CHECK (total >= 0)).
+import_​lines | id | BIGINT | PK | Mã định danh dòng chi tiết mặt hàng trong phiếu nhập kho.
+ | receipt_​id | BIGINT | FK | Phiếu nhập cha, tham chiếu import_​receipts(id).
+ | sku_​id | BIGINT | FK | Mặt hàng SKU được nhập kho, tham chiếu skus(id).
+ | quantity | INTEGER |  | Số lượng thực nhập của mặt hàng (CHECK (quantity > 0)).
+ | unit_​cost | NUMERIC(19,2) |  | Đơn giá vốn nhập vào trên một đơn vị tính (CHECK (unit_​cost >= 0)).
+receipt_​ingestions | id | BIGINT | PK | Mã định danh phiếu nháp bóc tách tự động bởi luồng AI không chạm.
+ | file_​name | VARCHAR(255) |  | Tên tập tin ảnh phiếu giao hàng gốc thả vào thư mục giám sát.
+ | file_​sha256 | VARCHAR(64) |  | Mã băm SHA-256 duy nhất (UNIQUE) chống quét trùng một ảnh phiếu nhiều lần.
+ | stored_​path | VARCHAR(500) |  | Đường dẫn lưu trữ tập tin ảnh sau khi chuyển sang thư mục lưu trữ nội bộ.
+ | supplier_​name_​raw | VARCHAR(200) |  | Tên nhà cung cấp nguyên bản do mô hình AI đọc từ tiêu đề ảnh phiếu.
+ | matched_​supplier_​id | BIGINT | FK | Nhà cung cấp khớp tự động trong CSDL, tham chiếu suppliers(id).
+ | target_​warehouse_​id | BIGINT | FK | Kho đích dự kiến nhận hàng khi phê duyệt, tham chiếu warehouses(id).
+ | engine_​used | VARCHAR(40) |  | Tên động cơ AI đã thực thi trích xuất (ví dụ: GROQ:qwen/​qwen3.8-27b).
+ | status | VARCHAR(20) |  | Trạng thái phiếu nháp: PROCESSING, DRAFT, APPROVED, REJECTED, FAILED.
+ | warning_​summary | VARCHAR(1000) |  | Tổng hợp cảnh báo bất thường (tăng giá vốn đột biến, SKU độ tin cậy thấp).
+ | approved_​receipt_​id | BIGINT | FK | Liên kết tới phiếu nhập chính thức import_​receipts(id) sau khi quản lý duyệt.
+ | handled_​by | BIGINT | FK | Tài khoản quản lý thực hiện duyệt hoặc từ chối phiếu nháp, tham chiếu accounts(id).
+ | created_​at | TIMESTAMPTZ |  | Thời điểm Watch​Service phát hiện và bắt đầu bóc tách ảnh phiếu.
+ | handled_​at | TIMESTAMPTZ |  | Thời điểm quản lý xác nhận phê duyệt hoặc loại bỏ phiếu nháp.
+receipt_​ingestion_​lines | id | BIGINT | PK | Mã định danh dòng hàng hóa bóc tách trong phiếu nháp AI.
+ | ingestion_​id | BIGINT | FK | Phiếu nháp AI cha, tham chiếu receipt_​ingestions(id).
+ | raw_​name | VARCHAR(255) |  | Tên mặt hàng/​mã vạch thô trích xuất nguyên văn từ ảnh chứng từ giấy.
+ | matched_​sku_​id | BIGINT | FK | Biến thể SKU khớp tự động qua mã vạch hoặc độ tương đồng chuỗi, tham chiếu skus(id).
+ | confidence | VARCHAR(16) |  | Mức độ tin cậy đối sánh SKU: HIGH (khớp chính xác/​rõ ràng) hoặc LOW (cần rà soát).
+ | quantity | INTEGER |  | Số lượng giao hàng đọc được trên dòng chứng từ (CHECK (quantity > 0)).
+ | unit_​cost | NUMERIC(19,2) |  | Đơn giá nhập đọc được từ ảnh chứng từ (CHECK (unit_​cost >= 0)).
+ | prev_​unit_​cost | NUMERIC(19,2) |  | Đơn giá nhập gần nhất trước đó của cùng SKU để đối chiếu biến động giá.
+ | line_​warning | VARCHAR(300) |  | Cảnh báo chi tiết cấp dòng (ví dụ: đơn giá vốn tăng vượt 15% so với lô trước).
+stock_​transfers | id | BIGINT | PK | Mã định danh phiếu điều chuyển hàng hóa nội bộ giữa các điểm kho.
+ | code | VARCHAR(40) |  | Mã phiếu điều chuyển duy nhất (UNIQUE, ví dụ: TRF-2026...).
+ | from_​warehouse_​id | BIGINT | FK | Kho xuất hàng đi, tham chiếu warehouses(id) (from <> to).
+ | to_​warehouse_​id | BIGINT | FK | Kho hoặc cửa hàng lẻ nhận hàng đến, tham chiếu warehouses(id).
+ | employee_​id | BIGINT | FK | Quản lý lập lệnh điều chuyển, tham chiếu employees(id).
+ | note | VARCHAR(500) |  | Ghi chú lý do luân chuyển hoặc biển số phương tiện vận chuyển nội bộ.
+ | created_​at | TIMESTAMPTZ |  | Thời điểm thực thi chuyển dịch tồn kho nguyên tử giữa 2 kho.
+stock_​transfer_​lines | id | BIGINT | PK | Mã định danh dòng mặt hàng điều chuyển nội bộ.
+ | transfer_​id | BIGINT | FK | Phiếu điều chuyển cha, tham chiếu stock_​transfers(id).
+ | sku_​id | BIGINT | FK | Mặt hàng SKU được luân chuyển, tham chiếu skus(id) (UNIQUE(transfer_​id, sku_​id)).
+ | quantity | INTEGER |  | Số lượng đơn vị hàng hóa điều chuyển (CHECK (quantity > 0)).
+TABLE 17
+Tên bảng | Thuộc tính | Kiểu dữ liệu | Khóa | Mô tả
+customers | id | BIGINT | PK | Mã định danh tự tăng của khách hàng thành viên thân thiết.
+ | full_​name | VARCHAR(120) |  | Họ và tên khách hàng hội viên (NOT NULL).
+ | phone | VARCHAR(32) |  | Số điện thoại định danh hội viên duy nhất tại quầy POS (UNIQUE).
+ | points | INTEGER |  | Số dư điểm tích lũy khả dụng hiện tại (CHECK (points >= 0)).
+ | version | BIGINT |  | Phiên bản @Version chống ghi đè khi cộng/​tiêu điểm hội viên đồng thời.
+pos_​shifts | id | BIGINT | PK | Mã định danh ca trực bán hàng của nhân viên thu ngân.
+ | code | VARCHAR(40) |  | Mã ca thu ngân duy nhất (UNIQUE, ví dụ: SHF-2026...).
+ | employee_​id | BIGINT | FK | Thu ngân đứng ca chịu trách nhiệm két tiền, tham chiếu employees(id).
+ | warehouse_​id | BIGINT | FK | Chi nhánh cửa hàng mở ca bán lẻ, tham chiếu warehouses(id).
+ | opening_​cash | NUMERIC(19,2) |  | Số tiền mặt lẻ đầu ca nạp vào két thu ngân (CHECK >= 0).
+ | cash_​sales | NUMERIC(19,2) |  | Tổng doanh thu thanh toán bằng tiền mặt phát sinh trong ca.
+ | transfer_​sales | NUMERIC(19,2) |  | Tổng doanh thu thanh toán chuyển khoản Viet​QR phát sinh trong ca.
+ | expected_​cash | NUMERIC(19,2) |  | Tiền mặt lý thuyết phải có trong két (opening_​cash + cash_​sales).
+ | closing_​cash_​actual | NUMERIC(19,2) |  | Tiền mặt thực tế kiểm đếm được khi thu ngân chốt đóng ca.
+ | cash_​difference | NUMERIC(19,2) |  | Độ lệch quỹ tiền mặt khi kết ca (closing_​cash_​actual - expected_​cash).
+ | status | VARCHAR(20) |  | Trạng thái ca trực: OPEN (đang mở bán) hoặc CLOSED (đã khóa sổ chốt ca).
+ | note | VARCHAR(500) |  | Ghi chú giải trình thừa/​thiếu quỹ hoặc bàn giao ca.
+ | opened_​at | TIMESTAMPTZ |  | Thời điểm thu ngân bắt đầu mở ca làm việc.
+ | closed_​at | TIMESTAMPTZ |  | Thời điểm hoàn tất kiểm quỹ và đóng ca làm việc.
+invoices | id | BIGINT | PK | Mã định danh hóa đơn bán lẻ tại quầy POS.
+ | employee_​id | BIGINT | FK | Nhân viên thu ngân lập hóa đơn, tham chiếu employees(id).
+ | customer_​id | BIGINT | FK | Khách hàng hội viên gắn với đơn hàng (cho phép NULL với khách vãng lai).
+ | warehouse_​id | BIGINT | FK | Cửa hàng xuất bán và trừ tồn kho trực tiếp, tham chiếu warehouses(id).
+ | shift_​id | BIGINT | FK | Ca thu ngân ghi nhận doanh thu hóa đơn này, tham chiếu pos_​shifts(id).
+ | subtotal | NUMERIC(19,2) |  | Tổng tiền hàng gốc trước chiết khấu, điểm thưởng và thuế GTGT.
+ | discount_​percent | INTEGER |  | Tỷ lệ phần trăm chiết khấu khuyến mãi trên đơn (0 đến 100).
+ | discount_​amount | NUMERIC(19,2) |  | Tổng số tiền giảm giá (bao gồm chiết khấu phần trăm và tiền quy đổi điểm thưởng).
+ | points_​redeemed | INTEGER |  | Số điểm hội viên khách hàng đã sử dụng để trừ tiền trên hóa đơn.
+ | points_​earned | INTEGER |  | Số điểm thưởng mới khách hàng tích lũy được sau khi thanh toán hóa đơn.
+ | vat_​amount | NUMERIC(19,2) |  | Tổng tiền thuế GTGT đã phân bổ tỷ lệ sau giảm giá trên toàn bộ dòng hàng.
+ | total | NUMERIC(19,2) |  | Tổng số tiền thanh toán cuối cùng khách phải trả (CHECK (total >= 0)).
+ | status | VARCHAR(20) |  | Trạng thái vòng đời hóa đơn: DRAFT, PAID hoặc CANCELLED.
+ | created_​at | TIMESTAMPTZ |  | Thời điểm khởi tạo hóa đơn trên quầy thu ngân.
+ | paid_​at | TIMESTAMPTZ |  | Thời điểm hóa đơn được xác nhận thanh toán thành công và trừ kho hoàn tất.
+ | version | BIGINT |  | Phiên bản @Version ngăn chặn thanh toán kép hoặc vừa hủy đơn vừa nhận Webhook.
+invoice_​lines | id | BIGINT | PK | Mã định danh dòng sản phẩm chi tiết trong hóa đơn bán lẻ.
+ | invoice_​id | BIGINT | FK | Hóa đơn cha sở hữu dòng hàng, tham chiếu invoices(id).
+ | sku_​id | BIGINT | FK | Mặt hàng SKU được mua, tham chiếu skus(id) (UNIQUE(invoice_​id, sku_​id)).
+ | quantity | INTEGER |  | Số lượng đơn vị mua của mặt hàng (CHECK (quantity > 0)).
+ | unit_​price | NUMERIC(19,2) |  | Đơn giá bán chốt cứng tại thời điểm mua (bảo toàn lịch sử khi giá niêm yết đổi).
+ | vat_​rate | INTEGER |  | Thuế suất GTGT (0, 8, 10 %) của mặt hàng tại thời điểm xuất hóa đơn.
+payments | id | BIGINT | PK | Mã định danh giao dịch thanh toán chốt sổ thành công của hóa đơn.
+ | invoice_​id | BIGINT | FK | Liên kết 1-1 (UNIQUE) tới hóa đơn đã thanh toán invoices(id).
+ | method | VARCHAR(20) |  | Phương thức thanh toán thực tế: CASH (tiền mặt) hoặc TRANSFER (Viet​QR).
+ | amount | NUMERIC(19,2) |  | Số tiền phải thu của hóa đơn (NOT NULL, khớp invoices.total).
+ | received | NUMERIC(19,2) |  | Số tiền thực tế khách đưa hoặc chuyển khoản thành công (received >= amount).
+ | change_​amount | NUMERIC(19,2) |  | Số tiền mặt thừa thối lại cho khách hàng (received - amount).
+ | transfer_​ref | VARCHAR(64) |  | Mã tham chiếu giao dịch chuyển khoản ngân hàng/​Viet​QR (MC-INV...).
+ | created_​at | TIMESTAMPTZ |  | Thời điểm ghi nhận giao dịch thanh toán vào sổ cái.
+payment_​attempts | id | BIGINT | PK | Mã định danh lượt khởi tạo mã Viet​QR động chờ khách quét thanh toán.
+ | merchant_​order_​ref | VARCHAR(64) |  | Mã tham chiếu đơn hàng duy nhất nhúng trong nội dung chuyển khoản (UNIQUE).
+ | invoice_​id | BIGINT | FK | Hóa đơn đang chờ thanh toán, tham chiếu invoices(id).
+ | provider | VARCHAR(32) |  | Định danh chuẩn cổng thanh toán (ví dụ: VIETQR).
+ | amount | NUMERIC(19,2) |  | Số tiền cố định khóa cứng trong mã QR động (CHECK (amount >= 0)).
+ | qr_​payload | VARCHAR(2000) |  | Chuỗi dữ liệu QR hoặc URL hình ảnh Viet​QR hiển thị trên màn hình thu ngân.
+ | status | VARCHAR(20) |  | Trạng thái lượt chờ QR: PENDING, PAID, CANCELLED hoặc EXPIRED.
+ | created_​at | TIMESTAMPTZ |  | Thời điểm phát sinh mã QR động trên quầy.
+ | paid_​at | TIMESTAMPTZ |  | Thời điểm Webhook ngân hàng xác nhận khớp lệnh thanh toán thành công.
+ | version | BIGINT |  | Phiên bản @Version đảm bảo tính lũy đẳng (Idempotent) khi nhận Webhook lặp lại.
+TABLE 18
+Phân hệ | Phương thức & Đường dẫn Endpoint | Quyền truy cập | Chức năng xử lý chính
+Xác thực & Phiên ca | POST /​api/​auth/​login | Công khai | Xác thực tài khoản, trả JWT trên RAM và gán Cookie Http​Only MC_​SHIFT 12h.
+ | POST /​api/​auth/​refresh | Cookie MC_​SHIFT | Cấp lại Access Token mới từ phiên ca hợp lệ khi người dùng tải lại trang.
+ | POST /​api/​auth/​unlock-pin | Đã đăng nhập | Xác thực mã PIN 4–6 chữ số để mở khóa màn hình chờ tại quầy.
+ | POST /​api/​auth/​forgot-password | Công khai | Sinh mã OTP 6 chữ số hiệu lực 5 phút và gửi qua Email nhân viên.
+ | POST /​api/​auth/​reset-password | Công khai | Xác minh mã OTP 6 số và đặt lại mật khẩu mới an toàn.
+ | POST /​api/​auth/​sse-ticket | Đã đăng nhập | Cấp vé dùng một lần (30 giây) để mở kết nối luồng sự kiện đẩy SSE.
+Nhân sự & Tài khoản | GET, POST /​api/​accounts | ADMIN | Danh sách nhân sự/​tài khoản, tạo mới nhân viên và gán vai trò, kho mặc định.
+ | PATCH /​api/​accounts/​{id}/​status | ADMIN | Khóa hoặc mở khóa tài khoản, tự động tăng version để thu hồi phiên tức thì.
+ | GET, POST /​api/​password-requests | Đã đăng nhập /​ MANAGER+ | Nhân viên gửi yêu cầu xin cấp lại mật khẩu; Quản lý/​Admin phê duyệt.
+Danh mục Hàng hóa | GET /​api/​catalog/​skus | Đã đăng nhập | Tìm kiếm nhanh SKU theo mã vạch, tên hàng và tồn kệ theo warehouse​Id.
+ | POST, PUT /​api/​catalog/​products | MANAGER, ADMIN | Tạo mới, cập nhật sản phẩm gốc, ngành hàng, biến thể SKU, giá bán và thuế VAT.
+Ca Thu ngân & Hội viên | POST /​api/​shifts/​open | Đã đăng nhập | Mở ca thu ngân mới tại chi nhánh và khai báo tiền mặt lẻ đầu ca.
+ | POST /​api/​shifts/​{id}/​close | Đã đăng nhập | Kiểm đếm tiền mặt thực tế cuối ca, tính độ lệch két và khóa sổ ca trực.
+ | GET, POST /​api/​customers | Đã đăng nhập | Tra cứu hội viên bằng số điện thoại tại quầy hoặc đăng ký thẻ hội viên mới.
+Bán hàng POS & Viet​QR | POST /​api/​pos/​invoices | Đã đăng nhập | Khởi tạo hóa đơn bán lẻ, tính chiết khấu, quy đổi điểm thưởng và thuế GTGT.
+ | POST /​api/​pos/​invoices/​{id}/​pay-cash | Đã đăng nhập | Thu tiền mặt, tính tiền thừa, trừ kho nguyên tử, cộng điểm và ghi nhận vào ca.
+ | POST /​api/​pos/​invoices/​{id}/​vietqr | Đã đăng nhập | Sinh mã Viet​QR động khóa số tiền và mã đơn MC-INV... chờ khách quét.
+ | POST /​api/​webhooks/​vietqr | Chữ ký HMAC | Tiếp nhận callback ngân hàng, kiểm chứng HMAC-SHA256, chốt đơn và bắn SSE.
+Kho đa điểm & Nhập AI | GET /​api/​stock/​inventory | Đã đăng nhập | Tra cứu tồn kho thực tế và trạng thái cảnh báo dưới định mức theo từng kho.
+ | POST /​api/​stock/​imports | MANAGER, ADMIN | Lập phiếu nhập kho chính thức từ nhà cung cấp và cộng tồn kho nguyên tử.
+ | POST /​api/​stock/​transfers | MANAGER, ADMIN | Điều chuyển hàng hóa nội bộ nguyên tử từ kho tổng sang cửa hàng bán lẻ.
+ | POST /​api/​stock/​ingestions/​upload | MANAGER, ADMIN | Tải ảnh phiếu giao hàng lên để AI tự động đọc, khớp SKU và tạo phiếu nháp.
+ | POST /​api/​stock/​ingestions/​{id}/​approve | MANAGER, ADMIN | Phê duyệt một chạm phiếu nháp AI thành phiếu nhập kho thật và cộng tồn kho.
+Báo cáo & Trợ lý AI | GET /​api/​reports/​summary | MANAGER, ADMIN | Thống kê doanh thu, cơ cấu thanh toán, Top SKU bán chạy và cảnh báo tồn thấp.
+ | GET /​api/​reports/​forecast | MANAGER, ADMIN | Dự báo sản lượng tiêu thụ 7 ngày tới theo thuật toán WMA 4 tuần.
+ | POST /​api/​ai/​vision-sku | Đã đăng nhập | Nhận diện mặt hàng không mã vạch qua ảnh chụp camera tại quầy POS.
+ | POST /​api/​ai/​chat | MANAGER, ADMIN | Hỏi đáp trợ lý AI phân tích số liệu kinh doanh thời gian thực bằng tiếng Việt.
+TABLE 19
+STT | Nội dung công việc | Thời gian thực hiện | Người thực hiện | Kết quả đầu ra
+1 | Khảo sát nghiệp vụ siêu thị chuỗi, xác định phạm vi đề tài, phân tích tác nhân và lập đề cương chi tiết. | Tuần 1 – Tuần 2 | Trần Hồng Quang, Bùi Quốc Trung, Đỗ Anh Hoàng | Tài liệu khảo sát yêu cầu chức năng, phi chức năng và Đề cương thực tập cơ sở được phê duyệt.
+2 | Phân tích hệ thống chuẩn UML: thiết kế 9 biểu đồ Use Case, đặc tả 8 Use Case cốt lõi, vẽ 6 Activity Diagram và 6 BCE Sequence Diagram. | Tuần 3 – Tuần 4 | Trần Hồng Quang, Bùi Quốc Trung, Đỗ Anh Hoàng | Bộ hồ sơ phân tích hành vi và luồng tương tác chuẩn hóa thống nhất toàn nhóm.
+3 | Thiết kế kiến trúc 3 tầng, mô hình miền, biểu đồ lớp ngữ cảnh và thiết kế lược đồ CSDL Postgre​SQL 25 bảng (Flyway V1–V5). | Tuần 5 | Trần Hồng Quang, Bùi Quốc Trung | Sơ đồ kiến trúc, sơ đồ ERD 25 bảng, từ điển dữ liệu chi tiết và bộ script khởi tạo Flyway SQL.
+4 | Phát triển Backend phân hệ Bảo mật (JWT, Cookie MC_​SHIFT 12h, PIN, Email OTP), Nhân sự, Danh mục SKU và Quản lý Kho đa điểm. | Tuần 6 – Tuần 7 | Trần Hồng Quang, Đỗ Anh Hoàng | Các module auth, account, catalog, stock vận hành ổn định kèm nhật ký kiểm toán audit_​logs.
+5 | Phát triển phân hệ Ca thu ngân, Hội viên, Bán hàng POS nguyên tử (@Version), đối soát Viet​QR Webhook HMAC-SHA256 và kênh đẩy SSE. | Tuần 8 – Tuần 9 | Bùi Quốc Trung, Trần Hồng Quang | Các module shift, loyalty, pos chống âm kho, đối soát QR tự động và tách biệt quỹ ca an toàn.
+6 | Tích hợp luồng Nhập kho AI không chạm (Watch​Service), điều phối AI đa tầng (Groq/​Mistral/​Ollama), dự báo WMA 4 tuần và giao diện Vue.js 3 SPA. | Tuần 10 – Tuần 11 | Bùi Quốc Trung, Đỗ Anh Hoàng | Ứng dụng Web SPA hoàn chỉnh 7 phân hệ giao diện, quét mã vạch < 30ms và bộ mẫu phiếu giao hàng AI.
+7 | Xây dựng bộ 24 kịch bản kiểm thử tích hợp & đa luồng JUnit 5, hiệu chỉnh hệ thống và hoàn thiện quyển Báo cáo Thực tập cơ sở. | Tuần 12 | Trần Hồng Quang, Bùi Quốc Trung, Đỗ Anh Hoàng | Bộ test tự động đạt 24/​24 PASS, mã nguồn đóng gói sẵn sàng và Báo cáo hoàn chỉnh nộp Hội đồng.
+TABLE 20
+GIẢNG VIÊN HƯỚNG DẪN | ĐẠI DIỆN NHÓM SINH VIÊN THỰC HIỆN
+(Ký và ghi rõ họ tên) | (Ký và ghi rõ họ tên)
+TS. Lê Anh Tiến | Trần Hồng Quang – CT080245
+Bùi Quốc Trung – CT080257
+Đỗ Anh Hoàng – CT080226

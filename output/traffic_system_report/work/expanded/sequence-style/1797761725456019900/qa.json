@@ -1,0 +1,38 @@
+{
+  "work": "D:\\whateveraboutit\\Traffic_Simulation\\output\\traffic_system_report\\work\\expanded\\sequence-style\\1797761725456019900",
+  "staged_docx": "D:\\whateveraboutit\\Traffic_Simulation\\output\\traffic_system_report\\work\\expanded\\sequence-style\\1797761725456019900\\Bao_cao_mo_phong_giao_thong_mo_rong_bia_KMA.docx",
+  "staged_pdf": "D:\\whateveraboutit\\Traffic_Simulation\\output\\traffic_system_report\\work\\expanded\\sequence-style\\1797761725456019900\\Bao_cao_mo_phong_giao_thong_mo_rong_bia_KMA.pdf",
+  "pages": 94,
+  "diagrams": [
+    "sequence_env.png",
+    "sequence_policy.png",
+    "sequence_import.png",
+    "sequence_config.png"
+  ],
+  "pdf_images": {
+    "sequence_env.png": "/Im3593",
+    "sequence_policy.png": "/Im3602",
+    "sequence_import.png": "/Im3612",
+    "sequence_config.png": "/Im3617"
+  },
+  "pdf_old_image_match_mean_errors": {
+    "sequence_env.png": 0.12107900432900433,
+    "sequence_policy.png": 0.0,
+    "sequence_import.png": 0.11827851549199864,
+    "sequence_config.png": 0.12354220779220777
+  },
+  "changed_pdf_pages": [
+    42,
+    43,
+    44
+  ],
+  "changed_native_word_body_pages": [
+    42,
+    43,
+    44
+  ],
+  "links": 366,
+  "all_word_parts_except_four_images_unchanged": true,
+  "all_pdf_page_content_streams_and_text_unchanged": true,
+  "cover_and_four_student_names_unchanged": true
+}

@@ -1,0 +1,19 @@
+Test project D:/whateveraboutit/Traffic_Simulation/build
+    Start  1: tg_training
+1/7 Test  #1: tg_training ......................   Passed    0.10 sec
+    Start  2: max_red_training
+2/7 Test  #2: max_red_training .................   Passed    0.14 sec
+    Start  3: group_order
+3/7 Test  #3: group_order ......................   Passed    0.09 sec
+    Start  4: camera_observations
+4/7 Test  #4: camera_observations ..............   Passed    0.15 sec
+    Start  7: late_selection
+5/7 Test  #7: late_selection ...................   Passed    0.14 sec
+    Start 11: configuration_bundle
+6/7 Test #11: configuration_bundle .............   Passed    0.18 sec
+    Start 38: training_data
+7/7 Test #38: training_data ....................   Passed    0.09 sec
+
+100% tests passed out of 7
+
+Total Test time (real) =   1.32 sec

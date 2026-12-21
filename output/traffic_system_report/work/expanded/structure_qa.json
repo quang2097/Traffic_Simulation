@@ -1,0 +1,31 @@
+{
+  "pages": 94,
+  "links": 366,
+  "unresolved_links": 0,
+  "bookmarks": 238,
+  "navigation_links": 183,
+  "cached_pagerefs": 183,
+  "bounds_issues": [],
+  "low_text_pages": [
+    [
+      1,
+      88
+    ],
+    [
+      41,
+      78
+    ],
+    [
+      42,
+      35
+    ]
+  ],
+  "cover_pdf_unchanged_outside_student_names": true,
+  "cover_word_unchanged_except_student_names_and_adjacent_spacing": true,
+  "student_names": [
+    "Trần Hồng Quang - CT080245",
+    "Trịnh Việt Cường - CT080209",
+    "Đỗ Anh Hoàng - CT080226",
+    "Bùi Tuấn Hải - CT080218"
+  ]
+}

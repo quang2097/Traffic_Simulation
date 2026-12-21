@@ -1,0 +1,28 @@
+{
+  "work": "D:\\whateveraboutit\\Traffic_Simulation\\output\\traffic_system_report\\work\\expanded\\student-names\\1797762252423697900",
+  "staged_docx": "D:\\whateveraboutit\\Traffic_Simulation\\output\\traffic_system_report\\work\\expanded\\student-names\\1797762252423697900\\Bao_cao_mo_phong_giao_thong_mo_rong_bia_KMA.docx",
+  "staged_pdf": "D:\\whateveraboutit\\Traffic_Simulation\\output\\traffic_system_report\\work\\expanded\\student-names\\1797762252423697900\\Bao_cao_mo_phong_giao_thong_mo_rong_bia_KMA.pdf",
+  "names": [
+    "Trần Hồng Quang - CT080245",
+    "Trịnh Việt Cường - CT080209",
+    "Đỗ Anh Hoàng - CT080226",
+    "Bùi Tuấn Hải - CT080218"
+  ],
+  "pages": 94,
+  "native_body_changed_pages": [],
+  "all_non_document_xml_package_parts_unchanged": true,
+  "word_body_xml_unchanged": true,
+  "pdf_body_content_streams_unchanged": true,
+  "pdf_cover_changed_only_in_student_name_area": true,
+  "cover_pixel_difference_bounds": [
+    298,
+    678,
+    528,
+    776
+  ],
+  "removed_pdf_text_operators": 4,
+  "published_docx": "D:\\whateveraboutit\\Traffic_Simulation\\output\\traffic_system_report\\Bao_cao_mo_phong_giao_thong_mo_rong_bia_KMA.docx",
+  "published_pdf": "D:\\whateveraboutit\\Traffic_Simulation\\output\\traffic_system_report\\Bao_cao_mo_phong_giao_thong_mo_rong_bia_KMA.pdf",
+  "visual_review": "Both changed covers inspected; all 93 native body pages pixel-identical",
+  "verified_pdf_links": 366
+}

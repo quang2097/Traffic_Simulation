@@ -1,0 +1,23 @@
+{
+  "pages": 94,
+  "words": 32311,
+  "figures": 24,
+  "tables": 63,
+  "headings": 151,
+  "docx_bytes": 1353159,
+  "pdf_bytes": 3266045,
+  "native_render": true,
+  "cover": "Approved KMA cover design; student names and spacing revised as requested",
+  "student_names": [
+    "Trần Hồng Quang - CT080245",
+    "Trịnh Việt Cường - CT080209",
+    "Đỗ Anh Hoàng - CT080226",
+    "Bùi Tuấn Hải - CT080218"
+  ],
+  "sequence_diagram_style": "Monochrome UML: activation bars, numbered messages, solid calls and dashed returns",
+  "sequence_style_changed_pages": [
+    42,
+    43,
+    44
+  ]
+}

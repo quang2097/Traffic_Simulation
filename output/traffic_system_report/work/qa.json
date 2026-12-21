@@ -1,0 +1,11 @@
+{
+  "pages": 36,
+  "docx_bytes": 441796,
+  "pdf_bytes": 754098,
+  "source_sha256": "b35703dca9bbc65d8bcfa47d5825906bd311f9f9cf29d6ee05322de5e2ed3d13",
+  "words": 10981,
+  "review_note": "All PDF pages rendered for visual review; native Word/LibreOffice pagination unavailable on host.",
+  "visual_review": "Inspected all 36 PDF pages at full rendered size; re-inspected every changed page after final layout revisions.",
+  "docx_structure": "Verified 42 section anchors/PAGEREF fields, 35 explicit page breaks, native numbering, seven diagrams and no unrelated reference content.",
+  "word_pagination": "Native Word/LibreOffice pagination could not be verified on this host; update page references when opened in Word."
+}

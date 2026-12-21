@@ -1,0 +1,6 @@
+Build verification record, 19 December 2026
+Command: cmake --build build --config Release --target tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_observation_tests configuration_bundle_tests --parallel 4
+Observed exit code: 0
+Observed outputs: seven test executables in build/Release.
+Toolchain reported: MSBuild 18.11.1; Windows SDK 10.0.26100.0.
+CTest raw output is retained separately in native-checks.log.

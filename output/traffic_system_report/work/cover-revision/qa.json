@@ -1,0 +1,22 @@
+{
+  "pages": 36,
+  "changed_pdf_pages": [
+    1,
+    2
+  ],
+  "cover_assets_copied": [
+    "word/media/kma-cover-1.png",
+    "word/media/kma-cover-2.png",
+    "word/media/kma-cover-3.png",
+    "word/media/kma-cover-4.png",
+    "word/media/kma-cover-5.png"
+  ],
+  "cover_title": [
+    "HỆ THỐNG MÔ PHỎNG GIAO THÔNG",
+    "VÀ ĐIỀU KHIỂN ĐÈN BẰNG HỌC TĂNG CƯỜNG"
+  ],
+  "original_reference_unchanged": true,
+  "word_note": "Native original cover elements/formatting copied; Word/LibreOffice pagination unavailable on host.",
+  "docx_bytes": 586413,
+  "pdf_bytes": 1859565
+}
