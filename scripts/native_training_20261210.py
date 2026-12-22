@@ -255,15 +255,18 @@ class CameraGroupQNetwork(nn.Module):
         counts = torch.log1p(self.camera_counts)[None, :, None].expand(x.shape[0], -1, -1) / math.log(1025.)
         tokens = self.group_encoder(torch.cat((pooled, phase_code, age, timer_values, timer_active, since_green, nonempty, counts), 2))
         active = phase >= 0
-        attention = self.query(tokens).matmul(self.key(tokens).transpose(1, 2)) * self.attention_scale
-        attention = attention.masked_fill(~active[:, None, :], -1e9).softmax(2)
-        context = attention.matmul(self.value(tokens))
+        context = self.group_context(tokens, active)
         global_state = (tokens * active[:, :, None]).sum(1) / active.sum(1, keepdim=True).clamp_min(1)
         advantages = torch.cat((self.group_head(torch.cat((tokens, context), 2)).squeeze(2), self.hold_head(global_state)), 1)
         mask = self.compute_action_mask(x)
         centre = (advantages * mask).sum(1, keepdim=True) / mask.sum(1, keepdim=True).clamp_min(1)
         q = self.state_value(global_state) + advantages - centre
         return q.masked_fill(~mask, -1e9)
+
+    def group_context(self, tokens, active):
+        attention = self.query(tokens).matmul(self.key(tokens).transpose(1, 2)) * self.attention_scale
+        attention = attention.masked_fill(~active[:, None, :], -1e9).softmax(2)
+        return attention.matmul(self.value(tokens))
 
 
 class Replay:
@@ -559,7 +562,7 @@ class NativeTrainer:
         if not 2 <= groups <= 64: raise ValueError("This deployment contract requires 2-64 groups")
         if any(not any(camera["group"] == g for camera in layout) for g in range(groups)):
             raise ValueError("Every group must have a camera in this new trainer")
-        self.model = CameraGroupQNetwork(layout, groups, self.cfg.signals, self.cfg.learning.hidden_width).to(self.device)
+        self.model = self.make_model(layout, groups).to(self.device)
         self.target = copy.deepcopy(self.model).eval()
         self.optimizer = torch.optim.AdamW(self.model.parameters(), lr=self.cfg.learning.learning_rate, weight_decay=1e-5)
         self.check_contract(info)
@@ -581,15 +584,23 @@ class NativeTrainer:
         self.used_seeds.add(seed)
         return seed, cap, float(self.traffic_rng.uniform(t.speed_factor_min, t.speed_factor_max))
 
+    def make_model(self, layout, groups):
+        return CameraGroupQNetwork(layout, groups, self.cfg.signals, self.cfg.learning.hidden_width)
+
+    def decision_mask(self, info):
+        """Behavior/replay eligibility; Native safety remains checked separately."""
+        return np.asarray(info["action_mask"], dtype=bool)
+
     def choose(self, info, epsilon=0., policy="model", previous_green=0):
-        legal = np.flatnonzero(info["action_mask"])
+        mask = self.decision_mask(info)
+        legal = np.flatnonzero(mask)
         if len(legal) == 1: return int(legal[0]), False
         if epsilon and self.rng.random() < epsilon: return int(self.rng.choice(legal)), True
         if policy != "model":
-            return heuristic_action(info, self.cfg.evaluation.baseline_green_s, policy == "cyclic", previous_green), False
+            return heuristic_action({**info, "action_mask": mask}, self.cfg.evaluation.baseline_green_s, policy == "cyclic", previous_green), False
         with torch.inference_mode():
             scores = self.model(torch.as_tensor([info["observation"]], dtype=torch.float32, device=self.device))[0].cpu().numpy()
-        return int(np.where(info["action_mask"], scores, -np.inf).argmax()), False
+        return int(np.where(mask, scores, -np.inf).argmax()), False
 
     def update(self, alpha=0.):
         l = self.cfg.learning
@@ -663,9 +674,9 @@ class NativeTrainer:
                 decisions += 1
                 if collect:
                     returns.push(dict(observation=np.asarray(initial["observation"], np.float32), action=action,
-                        action_mask=np.asarray(initial["action_mask"], bool), reward=reward, duration_s=elapsed,
+                        action_mask=self.decision_mask(initial), reward=reward, duration_s=elapsed,
                         discount=self.cfg.learning.gamma_per_second ** elapsed, terminated=bool(info["terminated"]),
-                        next_observation=np.asarray(info["observation"], np.float32), next_action_mask=np.asarray(info["action_mask"], bool),
+                        next_observation=np.asarray(info["observation"], np.float32), next_action_mask=self.decision_mask(info),
                         episode_done=bool(info["done"]), contains_forced_switch=bool(intervened),
                         decision_kind=initial["decision_kind"], source_episode=info["directory"]))
                 if stage == "ddqn":
@@ -1029,6 +1040,9 @@ def export_policy(model, meta, cfg, output):
             max_red_enabled=s.max_red_s > 0, decision_interval=s.decision_interval_s, group_order=s.group_order,
             camera_range=s.camera_range_m, short_limit=s.short_limit_m, moderate_limit=s.moderate_limit_m, switch_penalty=0.),
         reward_profile=reward, simulation=dict(remove_stopped_open_junctions=True, open_junction_timeout_s=cfg.traffic.open_junction_timeout_s))
+    if hasattr(model, "selection_policy_contract"):
+        contract["selection_policy"] = model.selection_policy_contract
+        contract["architecture"] = model.architecture_version
     # Cover green decisions, Tg, yellow, Tr, minimum green, fresh selection and
     # all-empty selection. Independent probes prevent a constant-mask export.
     probes = np.zeros((9, 2*c+5*g), np.float32)
