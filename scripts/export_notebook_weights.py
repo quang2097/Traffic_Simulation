@@ -10,17 +10,23 @@ from pathlib import Path
 
 def training_reward_profile(meta):
     """Validate the objective separately from the neural observation contract."""
+    import math
     version=meta.get('reward_version')
     if version is None:return None
     if version=='max_wait_v1':
         expected=dict(reward_version=version,max_wait_threshold_s=60.,max_wait_penalty_weight=1.,max_wait_penalty_curve='squared_excess')
     elif version=='mean_max_wait_v2':
         expected=dict(reward_version=version,max_wait_threshold_s=0.,max_wait_penalty_weight=1.,max_wait_penalty_curve='squared_wait',
-                      max_wait_scale_s=10.,mean_wait_scale_s=10.,mean_wait_penalty_weight=1.,mean_wait_population='active_vehicles_since_last_signal')
+                      mean_wait_penalty_weight=1.,mean_wait_population='active_vehicles_since_last_signal')
     elif version=='sum_max_wait_v3':
         expected=dict(reward_version=version,max_wait_threshold_s=0.,max_wait_penalty_weight=1.,max_wait_penalty_curve='squared_wait',
-                      max_wait_scale_s=10.,delay_population='camera_visible_stopped_vehicles',reward_discounting='continuous_rate_trace_v1')
+                      delay_population='camera_visible_stopped_vehicles',reward_discounting='continuous_rate_trace_v1')
     else:raise ValueError('Unsupported training reward profile')
+    for key in (('max_wait_scale_s','mean_wait_scale_s') if version=='mean_max_wait_v2' else ('max_wait_scale_s',) if version=='sum_max_wait_v3' else ()):
+        value=meta.get(key)
+        if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value) or value<=0:
+            raise ValueError('Training reward scale must be finite and positive: '+key)
+        expected[key]=value
     if 'green_history_rule' in meta:expected['green_history_rule']='since_last_green_start'
     if any(meta.get(k)!=v or (isinstance(v,(int,float)) and isinstance(meta.get(k),bool)) for k,v in expected.items()):
         raise ValueError('Missing or incompatible training reward profile')

@@ -62,6 +62,7 @@ class TrainConfig:
     replay_capacity: int = 100000
     project_root: str = ""
     live_map: str = ""
+    live_meters_per_pixel: float = 1.
     live_nodes: str = ""
     live_signals: str = ""
     live_groups: str = ""
@@ -97,9 +98,10 @@ class LiveEpisodeSampler:
             raise ValueError('Live vehicle limits require 1 <= minimum <= maximum <= 10000')
         if type(cfg.online_seed) is not int or not 0 <= cfg.online_seed <= 2**31-1:
             raise ValueError('Live starting seed must be an integer in 0..2147483647')
-        for name in ('online_duration','online_min_rate','online_max_rate','online_rate_change_min','online_rate_change_max','online_zero_probability'):
+        for name in ('live_meters_per_pixel','online_duration','online_min_rate','online_max_rate','online_rate_change_min','online_rate_change_max','online_zero_probability'):
             value=getattr(cfg,name)
             if isinstance(value,bool) or not isinstance(value,(int,float)) or not math.isfinite(value):raise ValueError(f'Invalid {name}')
+        if not .01 <= cfg.live_meters_per_pixel <= 100:raise ValueError('LIVE_METERS_PER_PIXEL must be 0.01..100, matching the map scale used to save the network')
         if not .1 <= cfg.online_duration <= 86400:raise ValueError('Live duration must be 0.1..86400 simulated seconds')
         if not 0 <= cfg.online_min_rate <= cfg.online_max_rate <= 100 or cfg.online_max_rate <= 0:
             raise ValueError('Live spawn rates require 0 <= minimum <= maximum <= 100, with maximum > 0')
@@ -791,7 +793,7 @@ def evaluate_live_policy(model, meta, cfg, settings, seeds, step=0,stage='ddqn')
                    open_junction_timeout_s=cfg.online_open_junction_timeout_s)
     overrides.update({f'speed_mean_{i}':v for i,v in enumerate(sampler.speed_means)})
     overrides.update({f'speed_std_{i}':v for i,v in enumerate(sampler.speed_stds)})
-    environment={**settings,'duration':cfg.online_validation_duration,'max_vehicles':cfg.online_validation_max_vehicles}
+    environment={'meters_per_pixel':cfg.live_meters_per_pixel,**settings,'duration':cfg.online_validation_duration,'max_vehicles':cfg.online_validation_max_vehicles}
     output=Path(cfg.output_dir)/('live-validation' if stage=='ddqn' else 'cql-validation')/f'{"step" if stage=="ddqn" else "epoch"}-{step:08d}'
     rows=[];was_training=model.training;model.eval()
     try:
@@ -859,7 +861,7 @@ def make_cql_traffic_validator(data,split,cfg):
     sys.path.insert(0,str(root/'scripts'))
     checked=copy.copy(cfg);checked.online_validation_interval=interval
     seeds=live_validation_seeds(checked,split);meta=data['meta'];run_id=f'cql-{time.time_ns()}'
-    settings=dict(duration=cfg.online_validation_duration,max_vehicles=cfg.online_validation_max_vehicles,
+    settings=dict(duration=cfg.online_validation_duration,max_vehicles=cfg.online_validation_max_vehicles,meters_per_pixel=cfg.live_meters_per_pixel,
         tg=meta['Tg_s'],tr=meta['Tr_s'],yellow=meta['yellow_s'],min_green=meta['min_green_s'],max_red=meta['max_red_s'],
         decision_interval=meta['decision_interval_s'],camera_range=meta['camera_range_m'],short_limit=meta['short_limit_m'],
         moderate_limit=meta['moderate_limit_m'],switch_penalty=meta['switch_penalty'],group_order=meta['group_order'],
@@ -930,12 +932,12 @@ def train_live_ddqn(model, data, split, cfg, reward_scale,offline_history=None):
     if cfg.online_late_selection and not model.green_history:print("Legacy inputs retain committed-phase control. Schema-9 green-history inputs are needed for late selection.",flush=True)
     if not isinstance(model,TrafficQNetwork):raise ValueError('Rebuild the model with the updated TrafficQNetwork and load its saved state before fine-tuning')
     model.late_selection=late_mode
-    settings = dict(duration=cfg.online_duration,max_vehicles=cfg.online_max_vehicles,
+    settings = dict(duration=cfg.online_duration,max_vehicles=cfg.online_max_vehicles,meters_per_pixel=cfg.live_meters_per_pixel,
                     tg=meta['Tg_s'],tr=meta['Tr_s'],yellow=meta['yellow_s'],min_green=meta['min_green_s'],
                     max_red=meta['max_red_s'],decision_interval=meta['decision_interval_s'],camera_range=meta['camera_range_m'],
                     short_limit=meta['short_limit_m'],moderate_limit=meta['moderate_limit_m'],switch_penalty=cfg.online_switch_penalty,
                     group_order=meta['group_order'])
-    dataset_reward=data.setdefault('dataset_reward',dict(reward_version=meta.get('reward_version','legacy'),switch_penalty=meta['switch_penalty'],controller_mode=meta.get('controller_mode','committed_v1')))
+    dataset_reward=data.setdefault('dataset_reward',dict(reward_version=meta.get('reward_version','legacy'),switch_penalty=meta['switch_penalty'],controller_mode=meta.get('controller_mode','committed_v1'),reward_profile=training_reward_profile(meta)))
     dataset_reward.setdefault('controller_mode',meta.get('controller_mode','committed_v1'))
     target_reward=dataset_reward['reward_version'] if cfg.online_reward_profile=='dataset' else cfg.online_reward_profile
     settings['reward_profile']=target_reward
@@ -1016,9 +1018,20 @@ def train_live_ddqn(model, data, split, cfg, reward_scale,offline_history=None):
                 print(f"Training episode {episode['index']}: mean stop={episode.get('mean_stopped_s',0):.2f} s, max stop={episode.get('max_stopped_s',0):.2f} s, arrivals={episode.get('arrivals',0)}, cap={episode['max_vehicles']}, seed={episode['seed']} ({event}).",flush=True)
                 refresh_graphs()
         def reset_episode():
-            nonlocal episode_queued,episode_served
+            nonlocal episode_queued,episode_served,matching_reward
             episode_queued=set();episode_served=set()
             choice=sampler.next();obs,info=env.reset(**choice)
+            actual=json.loads((Path(info['directory'])/'metadata.json').read_text(encoding='utf-8-sig'))
+            actual_profile=training_reward_profile(actual)
+            # A reward-version label alone cannot detect changed physical scales.
+            # Keep the original dataset profile across repeated fine-tuning calls.
+            matching_reward=(target_reward==dataset_reward['reward_version'] and
+                math.isclose(cfg.online_switch_penalty,dataset_reward['switch_penalty']) and
+                dataset_reward['controller_mode']==actual.get('controller_mode','committed_v1') and
+                dataset_reward.get('reward_profile')==actual_profile)
+            history['offline_replay_enabled']=matching_reward
+            history['validation_reward_matches_live']=matching_reward
+            history['live_reward_profile']=actual_profile
             episode=dict(engine=info['engine'],index=len(history['episodes'])+1,**choice,directory=info['directory'],initial_spawn_rates=info['spawn_rates'],vehicle_speed_profiles=info['vehicle_speed_profiles'],
                          steps=0,return_sum=0.,simulated_seconds=0.,completed=False,removed_open_junction_vehicles=info['removed_open_junction_vehicles'],
                          training_step_start=history['steps'],training_step_end=history['steps'],epsilon_start=live_epsilon(cfg,history['steps']),

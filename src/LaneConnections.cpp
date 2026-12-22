@@ -125,6 +125,9 @@ namespace traffic
     }
     void NodeGraph::validateLaneTurns() const
     {
+        for (const auto &node : nodes)
+            if (node.removeArrivingVehicles && !node.destination)
+                throw std::invalid_argument("Arrival removal requires a destination node");
         for (std::size_t r = 0; r < connections.size(); ++r)
         {
             const auto &road = connections[r];
@@ -218,6 +221,16 @@ namespace traffic
     {
         validateLaneTurns();
         std::vector<std::string> missing;
+        // An isolated removal destination inside an open junction already gets
+        // automatic incoming links from compileRoads; no hand-drawn exits are needed.
+        std::set<int> removalJunctions;
+        for (std::size_t n = 0; n < nodes.size(); ++n)
+            if (nodes[n].removeArrivingVehicles && std::none_of(connections.begin(), connections.end(), [&](const auto &road)
+                    { return road.from == static_cast<int>(n) || road.to == static_cast<int>(n); }))
+            {
+                const int junction = junctionAt(static_cast<int>(n));
+                if (nodes[junction].openRadius > 0) removalJunctions.insert(junction);
+            }
         for (std::size_t r = 0; r < connections.size(); ++r)
         {
             const auto &road = connections[r];
@@ -227,7 +240,7 @@ namespace traffic
             {
                 int node = d ? road.from : road.to;
                 // A declared destination may terminate trips without an exit.
-                if (nodes[node].destination)
+                if (nodes[node].destination || removalJunctions.count(junctionAt(node)))
                     continue;
                 for (int lane = 0; lane < directionalLaneCount(static_cast<int>(r), d); ++lane)
                 {

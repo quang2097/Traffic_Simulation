@@ -252,6 +252,7 @@ namespace traffic
         std::vector<LaneChangeSection> changeSections;
         int movementPriority = 1;
         bool semanticTransfer = false;
+        bool removeVehiclesAtEnd = false; // An absorbing destination; never route through this lane end.
     };
     std::array<VehicleProfile, vehicleKindCount> defaultProfiles();
     std::array<VehicleProfile, vehicleKindCount> vietnameseCityProfiles();

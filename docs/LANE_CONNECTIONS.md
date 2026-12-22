@@ -17,7 +17,7 @@ Targets need not share a junction, radius, node connection or nearby position wi
 
 Existing nodes, roads and lane numbers must exist. Permission does not make walls passable or a physically impossible turn feasible. Birth searches the permitted lane graph, selects only reachable trip destinations and validates its free crossings before insertion. An invalid or physically impossible explicit destination inserts no vehicle. SUMO uses the same semantic connectivity with native transfers between SUMO lane segments; it does not require a SUMO connector across every free-space gap.
 
-Play, Step and manual spawning refuse networks with an unassigned non-destination lane. The notification lists the missing node, road, direction and lane. A declared trip destination can terminate without a continuing exit. An empty target list is not a valid continuing exit.
+Manual lane-exit connections are optional. Starting a run with missing assignments shows a warning listing the node, road, direction and lane. Traffic continues using available inferred routes; some destinations may be unreachable. The warning is repeated for each new run, including recording and evaluation. The Native headless runner warns for batch episodes; interactive RESET responses include `connection_warnings`. A declared trip destination can terminate without a continuing exit. An explicitly empty target list still closes that lane's onward movements. Invalid lane references remain errors.
 
 ## Identify nodes
 
@@ -47,7 +47,16 @@ Optional sublane filtering, smooth mixed traffic, RTS refresh, signal spreading,
 
 ## Files and checks
 
-Networks save as **.nodes version 11**; signals save as **.signals version 7**. Older network and signal files still load. Old connections preserve their old target direction, lane numbers and priority; opening the editor displays their corresponding entry-node addresses, and applying stores explicit target-road identities. Old files still need manual exits where they had none. Earlier application builds cannot read the new file versions.
+Networks save as **.nodes version 11**, or **version 12** when **Remove all arriving vehicles** is enabled on a destination node; signals save as **.signals version 7**. Older network and signal files still load. Old connections preserve their old target direction, lane numbers and priority; opening the editor displays their corresponding entry-node addresses, and applying stores explicit target-road identities. Old files retain their existing routing; missing manual assignments now produce a warning. Earlier application builds cannot read the new file versions.
+
+In a node's **General** tab, **Remove all arriving vehicles** makes it a Native
+destination that ends every incoming trip. It needs no manual onward lane exits,
+even if onward roads or exit assignments remain in the design. A standalone
+removal destination inside an open junction receives automatic incoming links.
+Other junctions can also run without manual lane-exit assignments, with a warning. Turning removal
+off restores ordinary destination behavior; clearing **Trip destination** also
+clears removal. Vehicles spawned at the node can still depart. Completed arrivals
+retain their stopped-time statistics and count as destination completions.
 
 The seven-lane example remains available under File -> Examples. Its existing rules are preserved on import.
 

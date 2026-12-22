@@ -165,6 +165,14 @@ combined dataset and keeps Windows recording paths short. Reports link each raw
 recording to its stage, seed and cap. Requests have a wall-clock timeout, and a
 failed STEP is never resent because the simulator may already have advanced.
 
+Both training APIs resolve the executable through `scripts/native_runner.py`.
+Single-config builds use `build/traffic_training.exe` on Windows; multi-config
+builds such as Visual Studio use `build/Release/traffic_training.exe` according to
+`build/CMakeCache.txt`. The trainer prints and fingerprints the selected runner.
+A missing Release executable stops the run even if an older executable remains
+in the build root. Build with `cmake --build build --config Release --target
+traffic_training`; do not copy an old executable over the configured output.
+
 ## Selection, graphs and final testing
 
 Validation has exploration zero, separate Native processes and fixed traffic cases:
@@ -248,10 +256,64 @@ their deployment does not require loading earlier training weights.
 
 ## Maintenance checks
 
+Training integrity guards reject invalid clocks/actions/decision kinds and
+camera-binding mismatches before they reach replay or deployment. Importing a
+batch is transactional: an invalid later session leaves the existing replay,
+priorities, ring position and used seeds unchanged. Correct the source and retry;
+earlier sessions will not be duplicated. All dense reward traces are validated,
+including required-only startup steps that receive no replay label. Live responses
+must also report duration equal to the actual simulated-time advance. Negative
+indices and boolean actions are rejected before any Native `STEP` is sent.
+Camera ages again follow their documented class-change contract: every class
+change resets the affected clock, and stable None classes continue aging. The
+Native `camera_timing` check covers short/moderate transitions, independent clocks
+and recorded event durations; the learner suite also checks real empty-camera
+inputs. Rebuild Native after this C++ fix. Recordings collected with the regressed
+occupied/empty clocks cannot be repaired by changing metadata; recollect those
+episodes for a consistent class-age training dataset.
+
+Keep these guards when editing the loader or export path. In particular, validate
+both the current and next decision kind against their own masks, and compare
+export metadata with the network's actual camera membership buffer. Equal input
+widths and successful numerical export alone cannot detect mislabeled bindings.
+These checks retain the v2 checkpoint format and current valid datasets/weights.
+The configured runner's byte fingerprint must still match when resuming.
+Reward scales come from validated recording metadata, including the current
+Native 6-second scale and historical 10-second recordings. Exports retain that
+actual profile. Earlier live DDQN and the CLI compare the complete offline/live reward
+profiles before reusing offline replay; the same version name with different
+scales is a different learning objective. A dataset still cannot mix profiles.
+They do not retrospectively repair replay already imported by older code; if a
+previous import failed, restart from a checkpoint saved before that import or
+rebuild a fresh run from corrected raw recordings.
+
 ```powershell
-.\.venv-rl313\Scripts\python.exe scripts/create_native_notebook_20261210.py
 .\.venv-rl313\Scripts\python.exe tests/NativeTraining20261210Tests.py
+ctest --test-dir build -C Release --output-on-failure -j 1 -L native-training
 ```
+
+Configure with the correct `TRAFFIC_RL_PYTHON` and build `traffic_training`,
+`tg_training_tests`, `max_red_training_tests`, `group_order_tests`,
+<<<<<<< HEAD
+<<<<<<< HEAD
+`late_selection_tests`, `camera_timing_tests` and `training_data_tests` first. Confirm that
+=======
+`late_selection_tests`, `camera_timing_tests`, `training_data_tests` and
+`destination_removal_tests` first. Confirm that
+>>>>>>> TestBranch
+=======
+`late_selection_tests`, `camera_timing_tests` and `training_data_tests` first. Confirm that
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
+`ctest --test-dir build -C Release -N -L native-training` lists
+`native_training_20261210`; an absent Python interpreter skips that suite.
+Its registration also applies with `TRAFFIC_BUILD_UI=OFF`.
+The current Native notebook imports this trainer module. The four earlier
+classification notebooks embed helpers; their reward-profile and live-replay
+functions were refreshed without changing settings or saved outputs. The suite
+checks these functions against their tested Python sources. When editing them,
+update both embedded helper/export cells while preserving user configuration.
+Use `scripts/create_native_notebook_20261210.py` only when intentionally updating
+the Native notebook template.
 
 The tests exercise real Native collection/learning, continuous-time reward
 accounting, mask parity, group/camera symmetry, both exported formats, full-state

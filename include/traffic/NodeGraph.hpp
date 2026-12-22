@@ -19,6 +19,7 @@ namespace traffic
         bool allowUTurn = false;
         double internalRadius = 0;
         bool roadStation = false;
+        bool removeArrivingVehicles = false; // Destination sink: every incoming trip ends here.
     };
     struct LaneExit
     {

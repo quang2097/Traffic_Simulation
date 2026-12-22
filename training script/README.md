@@ -13,6 +13,12 @@ the actual camera calibration and load in **RL controller → Auto**.
 See [the complete new workflow and recovery guide](../docs/NATIVE_TRAINING_12102026.md).
 The earlier notebooks below remain separate and intact.
 
+Native training changes must pass the bounded `native_training_20261210` suite
+and the `native-training` CTest label, including in headless builds. The suite
+guards atomic dataset imports/retries, clocks and reward traces, action types,
+and exported camera bindings. See the guide's **Maintenance checks** before
+changing import, return reconstruction or export behavior.
+
 **v2 Hold fix:** restart the kernel and training from a new output folder; do not
 resume the v1 checkpoint. Forced maximum-red outcomes now remain in replay under
 the requested action, and observed returns span 60 simulated seconds by default.
@@ -54,12 +60,21 @@ workflow writes results. Replace these user-specific paths when sharing the note
 
 | Cell | Controls |
 | --- | --- |
-| **3A — Files and live-training switch** | Dataset/output folders, `RESUME_WEIGHTS`, `RUN_LIVE_TRAINING`, map/nodes/signals and group mapping |
+| **3A — Files and live-training switch** | Dataset/output folders, `RESUME_WEIGHTS`, `RUN_LIVE_TRAINING`, map/nodes/signals, `LIVE_METERS_PER_PIXEL` and group mapping |
 | **3B — Offline CQL and shared learning** | Offline epochs/sampling, learning rates, discount and architecture |
 | **3C — Live DDQN and training traffic** | Live step budget, episode seconds, exploration, vehicle-cap range, spawn rates, seeds and speeds |
 | **3D — Greedy simulator validation** | Validation interval, fixed seeds, episode seconds, fixed vehicle cap and best-checkpoint selection |
 
 After editing, run **3A → 3B → 3C → 3D**, then **4 → 5 → 6 → 7 → 8**. Cell 3D applies the settings, so rerun it after changing the earlier settings cells. Set `RUN_LIVE_TRAINING = True` in 3A to enable live training; there is no need to uncomment a call in Title 6. Set it to `False` for offline CQL only. To fine-tune previous weights, also set `RESUME_WEIGHTS` to the exported `traffic_policy.pt`; offline CQL is then skipped. Choose a new output folder to retain earlier model exports.
+
+Set **3A → LIVE_METERS_PER_PIXEL** to the same physical scale used when saving
+the map/network in **Project → Files and map scale → Meters / pixel**. The value
+is passed to Native for offline CQL validation, live DDQN and greedy validation.
+For example, a 1024-pixel image at `0.08` represents 81.92 meters. If this value
+defaults to `1.0` for a network authored at `0.08`, reset can fail with “Lane 0
+leaves the road mask.” Keep the map, nodes, signals and physical scale matched.
+After updating notebook helpers, reload the notebook from disk and rerun the
+helpers, settings and model-creation cells before training.
 
 **Periodic simulator validation is in the local notebook, not the viewer's Training data section.** Example settings in 3D:
 

@@ -21,6 +21,8 @@ import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
+from native_runner import native_runner_path
+from export_notebook_weights import training_reward_profile
 
 VERSION = "native-20261210-v2"
 RETURN_FORMAT = "timed_stratified_returns_with_interventions_v2"
@@ -170,6 +172,14 @@ def discounted_cost(info, gamma):
     if not math.isclose(elapsed, duration, abs_tol=1e-5) or not math.isclose(total, -info["reward"], abs_tol=1e-5, rel_tol=1e-6):
         raise ValueError("Reward trace disagrees with elapsed time / physical cost")
     return discounted
+
+
+def validate_transition_times(start, end, duration):
+    """Keep the discount clock tied to Native's actual elapsed physics time."""
+    if (any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+            for v in (start, end, duration)) or start < 0 or end < start or duration < 0 or
+        not math.isclose(end-start, duration, rel_tol=1e-9, abs_tol=1e-5)):
+        raise ValueError("Transition duration must equal next_time - time with finite nonnegative clocks")
 
 
 class CameraGroupQNetwork(nn.Module):
@@ -344,7 +354,7 @@ class NativeSession:
     """One process/recording collection per episode; never recopy a huge history."""
     def __init__(self, cfg, output, seed, cap, duration, speed_factor=1., rates=None):
         p, s, t = cfg.paths, cfg.signals, cfg.traffic
-        binary = Path(p.project_root) / "build" / ("traffic_training.exe" if os.name == "nt" else "traffic_training")
+        binary = native_runner_path(p.project_root)
         settings = dict(map=p.map, nodes=p.nodes, signals=p.signals, output=str(output), append=False,
             groups=p.groups, duration=duration, max_vehicles=cap, meters_per_pixel=s.meters_per_pixel,
             tg=s.tg_s, yellow=s.yellow_s, tr=s.tr_s, min_green=s.min_green_s, max_red=s.max_red_s,
@@ -392,7 +402,10 @@ class NativeSession:
         return response
 
     def step(self, action):
-        if not self.last["action_mask"][action]: raise ValueError("Illegal action rejected before Native STEP")
+        # Python negative indices and booleans must never alias legal actions.
+        if (isinstance(action, (bool, np.bool_)) or not isinstance(action, (int, np.integer)) or
+            not 0 <= action < len(self.last["action_mask"]) or not self.last["action_mask"][action]):
+            raise ValueError("Illegal action rejected before Native STEP")
         return self.call(f"STEP {action}")
 
     def close(self):
@@ -460,7 +473,7 @@ class NativeTrainer:
                 value = getattr(section, item.name)
                 if isinstance(value, (float, int)) and not math.isfinite(value): raise ValueError(item.name + " must be finite")
         for path in (p.map, p.nodes, p.signals): require(Path(path).is_file(), "File not found: " + path)
-        require((Path(p.project_root)/"build"/("traffic_training.exe" if os.name == "nt" else "traffic_training")).is_file(), "Build the current Native traffic_training executable first")
+        native_runner_path(p.project_root)
         require(s.group_order in ("free", "fixed"), "group_order must be free or fixed")
         require(0 <= s.tg_s <= 120 and .1 <= s.yellow_s <= 30 and .1 <= s.tr_s <= 120 and 0 <= s.min_green_s <= 120, "Invalid safety timers")
         require(s.max_red_s == 0 or max(5, s.tr_s+s.min_green_s) <= s.max_red_s <= 3600, "Invalid maximum-red guard")
@@ -513,6 +526,12 @@ class NativeTrainer:
             (observation[cameras:2*cameras] < 0).any() or not np.isin(state[:, 0], [-1, 0, 1, 2]).all() or
             (state[:, [1, 4]] < 0).any() or (state[:, 2:4] < -1).any() or (state[:, 0] == 2).sum() > 1):
             raise ValueError("Invalid camera classes, controller phase or signed timing inputs")
+        mask = np.asarray(info["action_mask"])
+        if mask.shape != (info["group_count"]+1,) or not np.isin(mask, [0, 1]).all() or not mask.any():
+            raise ValueError("Invalid Native action mask")
+        if (info.get("decision_kind") not in ("locked", "green", "select_green") or
+            (info["decision_kind"] == "select_green") != (not mask[-1])):
+            raise ValueError("Native decision kind disagrees with the selection mask")
         if hasattr(self, "model"):
             with torch.no_grad(): expected = self.model.compute_action_mask(torch.from_numpy(observation[None]).to(self.device)).cpu().numpy()[0]
             if not np.array_equal(expected, info["action_mask"]): raise ValueError("Native and neural safety masks disagree")
@@ -528,13 +547,14 @@ class NativeTrainer:
         torch.set_num_threads(1)
         torch.backends.cudnn.benchmark = False
         self.input_hashes = {name: hashlib.sha256(Path(getattr(self.cfg.paths, name)).read_bytes()).hexdigest() for name in ("map", "nodes", "signals")}
-        binary = Path(self.cfg.paths.project_root)/"build"/("traffic_training.exe" if os.name == "nt" else "traffic_training")
+        binary = native_runner_path(self.cfg.paths.project_root)
         self.input_hashes["native_runner"] = hashlib.sha256(binary.read_bytes()).hexdigest()
         with NativeSession(self.cfg, self.output / "preflight" / str(time.time_ns()), 7, 1, 1.) as env:
             info = env.last; self.check_contract(info)
             self.meta = json.loads((Path(info["directory"])/"metadata.json").read_text(encoding="utf-8-sig"))
             while not info["done"]: info = env.step(int(np.flatnonzero(info["action_mask"])[0]))
         if self.meta.get("schema") != 9: raise ValueError("Rebuild Native: schema 9 recordings are required")
+        training_reward_profile(self.meta)
         layout, groups = self.meta["camera_layout"], self.meta["group_count"]
         if not 2 <= groups <= 64: raise ValueError("This deployment contract requires 2-64 groups")
         if any(not any(camera["group"] == g for camera in layout) for g in range(groups)):
@@ -547,6 +567,7 @@ class NativeTrainer:
         atomic_json(self.output/"configuration.json", dict(version=VERSION, config=asdict(self.cfg), input_sha256=self.input_hashes))
         self.save_checkpoint(); self.report()
         print(f"Native ready: {groups} groups, {len(layout)} cameras, {self.model.obs_dim} inputs; device={self.device}", flush=True)
+        print("Native runner:", binary, flush=True)
         print("Training inputs: camera classes/ages + controller phases/timers/time-since-green. Physical waits are reward/diagnostics only.")
         return self
 
@@ -611,7 +632,7 @@ class NativeTrainer:
             def advance(action):
                 nonlocal reward_sum, forced, raw_steps, previous_green, last_time, stagnant
                 result = env.step(action); self.check_contract(result)
-                if result["time"] < info["time"] - 1e-6: raise ValueError("Native time moved backwards")
+                validate_transition_times(info["time"], result["time"], result["duration_s"])
                 reward_sum += result["reward"]; forced += int(result["forced_switch"]); raw_steps += 1
                 stagnant = stagnant + 1 if result["time"] <= last_time + 1e-9 else 0
                 last_time = result["time"]
@@ -740,6 +761,14 @@ class NativeTrainer:
             sessions = sorted(root.glob("*/metadata.json"))
             if (root/"metadata.json").is_file(): sessions = [root/"metadata.json"]
         if not sessions: raise ValueError("Dataset needs per-session metadata.json and transitions.jsonl")
+        # Import is one transaction. A later bad session must not leave earlier
+        # rows/seeds in the learner, or retrying bootstrap silently duplicates them.
+        # Rows are immutable here; copy the containers, not every observation.
+        replay = copy.copy(self.replay)
+        replay.rows = self.replay.rows.copy()
+        replay.priorities = self.replay.priorities.copy()
+        replay.strata = self.replay.strata.copy()
+        used_seeds = self.used_seeds.copy()
         keys = ("schema", "observation_schema", "controller_mode", "group_count", "camera_layout", "feature_names",
                 "Tg_s", "yellow_s", "Tr_s", "min_green_s", "max_red_s", "max_red_enabled", "decision_interval_s",
                 "camera_range_m", "short_limit_m", "moderate_limit_m", "switch_penalty", "group_order", "reward_version",
@@ -749,6 +778,8 @@ class NativeTrainer:
             meta = json.loads(path.read_text(encoding="utf-8-sig"))
             if any(meta.get(k) != self.meta.get(k) for k in keys):
                 raise ValueError("Dataset differs from this fresh schema-9 training contract: " + str(path))
+            if training_reward_profile(meta) != training_reward_profile(self.meta):
+                raise ValueError("Dataset physical reward profile differs from this Native run: " + str(path))
             if (meta.get("remove_stopped_open_junctions") is not True or
                 meta.get("open_junction_timeout_s") != self.cfg.traffic.open_junction_timeout_s):
                 raise ValueError("Dataset cleanup differs from this Native run: " + str(path))
@@ -758,10 +789,10 @@ class NativeTrainer:
             if environment.get("engine") != "Native": raise ValueError("Only Native-generated data is accepted")
             if environment.get("meters_per_pixel") != self.cfg.signals.meters_per_pixel:
                 raise ValueError("Dataset map scale differs from this Native run")
-            self.used_seeds.add(meta["seed"])
+            used_seeds.add(meta["seed"])
             rows = [json.loads(line) for line in (path.parent/"transitions.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
             if not rows or not rows[-1]["done"]: raise ValueError("Incomplete dataset episode: " + str(path.parent))
-            returns = DecisionReturns(self.cfg.learning.return_horizon_s, self.cfg.learning.return_max_decisions, self.replay.add)
+            returns = DecisionReturns(self.cfg.learning.return_horizon_s, self.cfg.learning.return_max_decisions, replay.add)
             pending = None; previous = None
             for row in rows:
                 if (row.get("schema") != 9 or row.get("controller_mode") != "late_green_v1" or
@@ -772,16 +803,24 @@ class NativeTrainer:
                     raise ValueError("Transition boundary/intervention flags must be booleans")
                 if row["done"] != (row["terminated"] or row["truncated"]): raise ValueError("Inconsistent episode boundary flags")
                 if previous and previous["done"]: raise ValueError("Dataset has rows after an episode boundary")
+                validate_transition_times(row["time"], row["next_time"], row["duration_s"])
+                if previous is None and not math.isclose(row["time"], 0., abs_tol=1e-5):
+                    raise ValueError("Dataset episode must start at time zero")
                 current = dict(row, observation_schema=SCHEMA, controller_mode="late_green_v1", reward_version="sum_max_wait_v3")
                 self.check_contract({**current, "camera_layout": meta["camera_layout"]})
-                self.check_contract({**current, "observation": row["next_observation"], "action_mask": row["next_action_mask"], "camera_layout": meta["camera_layout"]})
+                self.check_contract({**current, "observation": row["next_observation"], "action_mask": row["next_action_mask"],
+                                     "decision_kind": row["next_decision_kind"], "camera_layout": meta["camera_layout"]})
                 if previous and (not math.isclose(previous["next_time"], row["time"], abs_tol=1e-5) or previous["next_observation"] != row["observation"]):
                     raise ValueError("Dataset episode has a time/observation discontinuity")
-                if not row["action_mask"][row["action"]]: raise ValueError("Dataset contains an illegal action")
+                action = row["action"]
+                if type(action) is not int or not 0 <= action <= meta["group_count"] or not row["action_mask"][action]:
+                    raise ValueError("Dataset contains an illegal action")
+                # Validate startup/required-only traces too, even when they do
+                # not receive a replay action label.
+                reward = discounted_cost(row, self.cfg.learning.gamma_per_second)
                 if row["done"] and abs(row["duration_s"]) <= 1e-10:
                     # Native manual-close boundary marker has no actual action
                     # consequence; keep the preceding valid transition only.
-                    discounted_cost(row, self.cfg.learning.gamma_per_second)
                     if pending: pending["episode_done"] = True; pending["terminated"] = row["terminated"]
                     previous = row; continue
                 decision = is_decision({**row, "done": False})
@@ -791,7 +830,7 @@ class NativeTrainer:
                         action_mask=np.asarray(row["action_mask"], bool), reward=0., duration_s=0., discount=1., terminated=False,
                         contains_forced_switch=False, decision_kind=row["decision_kind"], source_episode=str(path.parent))
                 if pending:
-                    pending["reward"] += pending["discount"] * discounted_cost(row, self.cfg.learning.gamma_per_second)
+                    pending["reward"] += pending["discount"] * reward
                     pending["duration_s"] += row["duration_s"]
                     pending["discount"] = self.cfg.learning.gamma_per_second ** pending["duration_s"]
                     pending.update(next_observation=np.asarray(row["next_observation"], np.float32), next_action_mask=np.asarray(row["next_action_mask"], bool), terminated=bool(row["terminated"]), episode_done=bool(row["done"]))
@@ -799,6 +838,7 @@ class NativeTrainer:
                 previous = row
             if pending: added += len(returns.push(pending))
             added += len(returns.finish())
+        self.replay = replay; self.used_seeds = used_seeds
         print(f"Imported {added:,} current-contract decision transitions from {len(sessions)} complete Native sessions.")
 
     def bootstrap(self):
@@ -969,12 +1009,18 @@ def export_policy(model, meta, cfg, output):
     if (model.group_count != meta.get("group_count") or model.camera_count != len(meta.get("camera_layout", [])) or
         model.min_green != cfg.signals.min_green_s or model.fixed_order != (cfg.signals.group_order == "fixed")):
         raise ValueError("Export model and current camera/controller contract differ")
+    from camera_observations import validate_camera_layout
+    layout = validate_camera_layout(meta["camera_layout"], model.group_count)
+    membership = torch.zeros(model.camera_count, model.group_count)
+    for i, camera in enumerate(layout): membership[i, camera["group"]] = 1
+    if not torch.equal(model.membership.detach().cpu(), membership):
+        raise ValueError("Export camera bindings differ from the model's trained camera/group mapping")
     output = Path(output); output.mkdir(parents=True, exist_ok=True)
     model = copy.deepcopy(model).cpu().eval(); s = cfg.signals
     g, c = model.group_count, model.camera_count
-    reward = dict(reward_version="sum_max_wait_v3", max_wait_threshold_s=0, max_wait_penalty_weight=1,
-        max_wait_penalty_curve="squared_wait", max_wait_scale_s=10., delay_population="camera_visible_stopped_vehicles",
-        reward_discounting="continuous_rate_trace_v1", green_history_rule="since_last_green_start")
+    if meta.get("reward_version") != "sum_max_wait_v3" or meta.get("green_history_rule") != "since_last_green_start":
+        raise ValueError("Export requires the actual current Native reward metadata")
+    reward = training_reward_profile(meta)
     contract = dict(schema=1, algorithm="DuelingDQN", architecture=VERSION, observation_schema=SCHEMA,
         group_count=g, camera_count=c, camera_layout=meta["camera_layout"], observation_size=2*c+5*g,
         feature_names=feature_names(meta["camera_layout"], g), layout="joint", action_mode="joint_hold_scores",

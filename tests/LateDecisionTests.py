@@ -19,11 +19,12 @@ from camera_observations import LATE_CAMERA_SCHEMA,LATE_GROUP_SCHEMA,classified_
 from export_notebook_weights import export_notebook_weights
 from rl_policy_worker import Policy
 from traffic_rl_env import TrafficLightEnv
+from native_runner import native_runner_path
 from WaitFairnessTests import fair_fixture
 
 
 def record(root,late=True,reward="sum_max_wait_v3"):
-    with TrafficLightEnv(ROOT/'Map/hallo.png',ROOT/'Map/hallo.nodes',ROOT/'Map/hallo.nodes.signals',root,
+    with TrafficLightEnv(ROOT/'tests/fixtures/native-camera-groups/map.png',ROOT/'tests/fixtures/native-camera-groups/network.nodes',ROOT/'tests/fixtures/native-camera-groups/network.nodes.signals',root,
             observation_schema='cameras-timed',late_selection=late,reward_profile=reward,duration=40,tg=2,tr=2,yellow=1,min_green=1,
             max_red=0,max_vehicles=1,min_rate=2,max_rate=2,zero_probability=0) as env:
         for seed in (170,171,172):
@@ -88,14 +89,27 @@ class LateDecisionTests(unittest.TestCase):
                     self.assertTrue(r['action_mask'][requests.index(1)])
             command=[sys.executable,str(ROOT/'scripts/train_traffic_policy.py'),str(root/'data'),'--output',str(root/'cli'),
                      '--updates','1','--batch-size','4','--gamma-per-second','.97','--online-steps','2','--online-duration','8',
-                     '--map',str(ROOT/'Map/hallo.png'),'--nodes',str(ROOT/'Map/hallo.nodes'),'--signals',str(ROOT/'Map/hallo.nodes.signals')]
+                     '--map',str(ROOT/'tests/fixtures/native-camera-groups/map.png'),'--nodes',str(ROOT/'tests/fixtures/native-camera-groups/network.nodes'),'--signals',str(ROOT/'tests/fixtures/native-camera-groups/network.nodes.signals')]
+            # A historical dataset can share the reward version yet have a
+            # different physical scale. CLI live replay must exclude it too.
+            for path in (root/'data').glob('*/metadata.json'):
+                recorded=json.loads(path.read_text());recorded['max_wait_scale_s']*=2
+                path.write_text(json.dumps(recorded))
             trained=subprocess.run(command,cwd=ROOT,capture_output=True,text=True,timeout=120)
             self.assertEqual(trained.returncode,0,trained.stdout+trained.stderr)
-            self.assertTrue(Policy(root/'cli/traffic_policy.pt').late_selection)
-            result=subprocess.run([str(ROOT/'build/sumo_ui_smoke.exe'),'policy-cameras',sys.executable,str(root/'weights/traffic_policy.pt')],cwd=ROOT/'build',capture_output=True,text=True,timeout=90)
+            deployed=Policy(root/'cli/traffic_policy.pt');self.assertTrue(deployed.late_selection)
+            self.assertEqual(deployed.config['reward_profile']['max_wait_scale_s'],meta['max_wait_scale_s'])
+            self.assertFalse(json.loads((root/'cli/training_report.json').read_text())['validation_reward_matches_live'])
+
+    def test_native_camera_ui_deployment(self):
+        binary=native_runner_path(ROOT).with_name('sumo_ui_smoke.exe')
+        if not binary.is_file():self.skipTest('Build the optional sumo_ui_smoke target for Native UI deployment checks')
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);data=record(root/'data');meta=data['meta']
+            model=TrafficQNetwork(4,(16,),1,'free',meta['camera_layout'],True,True,True)
+            export_notebook_weights(model,meta,root/'weights',np.asarray([data['rows'][0]['observation']],dtype=np.float32))
+            result=subprocess.run([str(binary),'policy-cameras',sys.executable,str(root/'weights/traffic_policy.pt')],cwd=binary.parent,capture_output=True,text=True,timeout=90)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-            sumo=subprocess.run([str(ROOT/'build/sumo_ui_smoke.exe'),'policy-cameras-sumo',sys.executable,str(root/'weights/traffic_policy.pt')],cwd=ROOT/'build',capture_output=True,text=True,timeout=90)
-            self.assertEqual(sumo.returncode,0,sumo.stdout+sumo.stderr)
 
     def test_upgrade_old_weights_and_do_not_replay_old_decisions(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -105,7 +119,7 @@ class LateDecisionTests(unittest.TestCase):
             model=TrafficQNetwork(4,(16,),1,'free',meta['camera_layout'],True,True)
             restore_policy_weights(model,root/'old-weights/traffic_policy.pt',meta)
             cfg=TrainConfig(device='cpu',online_steps=2,online_duration=8,online_batch_size=2,project_root=str(ROOT),output_dir=str(root/'live'),
-                live_map=str(ROOT/'Map/hallo.png'),live_nodes=str(ROOT/'Map/hallo.nodes'),live_signals=str(ROOT/'Map/hallo.nodes.signals'))
+                live_map=str(ROOT/'tests/fixtures/native-camera-groups/map.png'),live_nodes=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes'),live_signals=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes.signals'))
             history=train_live_ddqn(model,data,split_dataset(data),cfg,1)
             self.assertTrue(model.late_selection);self.assertEqual(len(history['ddqn_loss']),2)
             self.assertFalse(history['offline_replay_enabled']);self.assertEqual(history['dataset_reward']['controller_mode'],'committed_v1')
@@ -124,17 +138,24 @@ class LateDecisionTests(unittest.TestCase):
                     module=types.ModuleType(f'late_notebook_{index}');sys.modules[module.__name__]=module
                     try:
                         exec(compile(cells['helpers'],name,'exec'),module.__dict__)
-                        config=ast.parse(cells['configuration']);values={'ROOT_DIR':str(root/'data'),'OUTPUT_DIR':str(root/f'nb-{index}'),'CQL_EPOCHS':1,'CQL_BATCH_SIZE':4,'ONLINE_STEPS':0,'RESUME_WEIGHTS':''}
-                        for n in config.body:
-                            if isinstance(n,ast.Assign) and len(n.targets)==1 and isinstance(n.targets[0],ast.Name) and n.targets[0].id in values:n.value=ast.Constant(values[n.targets[0].id])
-                        exec(compile(ast.fix_missing_locations(config),name,'exec'),module.__dict__);module.cfg.hidden_dims=(16,)
+                        values={'ROOT_DIR':str(root/'data'),'OUTPUT_DIR':str(root/f'nb-{index}'),'CQL_EPOCHS':1,'CQL_BATCH_SIZE':4,
+                                'ONLINE_STEPS':0,'RESUME_WEIGHTS':'','RUN_LIVE_TRAINING':False,'VALIDATION_ENABLED':False,
+                                'SHOW_TRAINING_PLOTS':False,'USE_GPU':False}
+                        for key in ('configuration-files','configuration-offline','configuration-live','configuration'):
+                            if key not in cells:continue
+                            config=ast.parse(cells[key])
+                            for n in config.body:
+                                if isinstance(n,ast.Assign) and len(n.targets)==1 and isinstance(n.targets[0],ast.Name) and n.targets[0].id in values:n.value=ast.Constant(values[n.targets[0].id])
+                            exec(compile(ast.fix_missing_locations(config),name,'exec'),module.__dict__)
+                        module.cfg.hidden_dims=(16,)
                         for key in ('dataset','network','training','diagnostics','export-helper','export'):exec(compile(cells[key],name,'exec'),module.__dict__)
                         self.assertTrue(Policy(root/f'nb-{index}/traffic_policy.pt').late_selection)
                         if index==0:
+                            module.RUN_LIVE_TRAINING=True
                             module.cfg.resume_weights=str(root/'nb-0/traffic_policy.pt');module.cfg.output_dir=str(root/'resumed')
                             module.cfg.cql_epochs=0;module.cfg.online_steps=2;module.cfg.online_duration=8;module.cfg.online_batch_size=2
-                            module.cfg.project_root=str(ROOT);module.cfg.live_map=str(ROOT/'Map/hallo.png')
-                            module.cfg.live_nodes=str(ROOT/'Map/hallo.nodes');module.cfg.live_signals=str(ROOT/'Map/hallo.nodes.signals')
+                            module.cfg.project_root=str(ROOT);module.cfg.live_map=str(ROOT/'tests/fixtures/native-camera-groups/map.png')
+                            module.cfg.live_nodes=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes');module.cfg.live_signals=str(ROOT/'tests/fixtures/native-camera-groups/network.nodes.signals')
                             exec(compile(cells['network'],name,'exec'),module.__dict__)
                             exec(compile(cells['training'],name,'exec'),module.__dict__)
                             self.assertEqual(module.cql_hist['td_loss'],[]);self.assertEqual(len(module.ddqn_hist['ddqn_loss']),2)

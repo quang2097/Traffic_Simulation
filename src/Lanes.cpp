@@ -146,6 +146,8 @@ namespace traffic
             throw std::invalid_argument("Reset traffic before editing lanes");
         for (auto &lane : lanes)
         {
+            if (lane.removeVehiclesAtEnd && (!lane.destination || !lane.allowTripEnd))
+                throw std::invalid_argument("Arrival removal requires a destination lane");
             for (const auto &c : lane.turnControls)
                 if (!std::isfinite(c.point.x) || !std::isfinite(c.point.y) || !std::isfinite(c.radius) || c.radius < .5 || c.radius > 500 || !std::isfinite(c.braking) || c.braking < .1 || c.braking > 20)
                     throw std::invalid_argument("Invalid turn control");
@@ -217,6 +219,7 @@ namespace traffic
                 if (i + 1 < lanes[k].points.size())
                 {
                     segment.destination = false;
+                    segment.removeVehiclesAtEnd = false;
                     segment.allowTripEnd = false;
                     segment.destinationNode = -1;
                 }
@@ -231,6 +234,12 @@ namespace traffic
             for (int to : lanes[k].successors)
                 split[last[k]].successors.push_back(first[to]);
         lanes = std::move(split);
+        for (auto &lane : lanes)
+            if (lane.removeVehiclesAtEnd)
+            {
+                lane.successors.clear();
+                lane.inferConnections = false;
+            }
         // Endpoint connections are directed; never infer an immediate U-turn.
         for (std::size_t i = 0; i < lanes.size(); ++i)
             if (lanes[i].inferConnections)
@@ -246,13 +255,16 @@ namespace traffic
     void Simulation::saveLanes(const std::string &file) const
     {
         std::ofstream out(file);
-        out << std::setprecision(17) << "TRAFFIC_LANES 9 " << lanes_.size() << '\n';
+        const int version = std::any_of(lanes_.begin(), lanes_.end(), [](const auto &lane) { return lane.removeVehiclesAtEnd; }) ? 10 : 9;
+        out << std::setprecision(17) << "TRAFFIC_LANES " << version << ' ' << lanes_.size() << '\n';
         for (const auto &lane : lanes_)
         {
             out << lane.width << ' ' << lane.speedLimit << ' ' << lane.entry << ' ' << lane.points.size() << ' ' << lane.successors.size() << '\n';
             out << lane.turnDeceleration << ' ' << lane.spawnRate << ' ' << lane.turnSmoothing << ' ' << lane.inferConnections << '\n';
             out << lane.roadGroup << ' ' << lane.travelDirection << ' ' << lane.openJunction << ' ' << lane.junctionCenter.x << ' ' << lane.junctionCenter.y << ' ' << lane.junctionRadius << '\n';
-            out << lane.allowTripEnd << ' ' << lane.destination << '\n';
+            out << lane.allowTripEnd << ' ' << lane.destination;
+            if (version >= 10) out << ' ' << lane.removeVehiclesAtEnd;
+            out << '\n';
             out << lane.explicitTurns << ' ' << lane.turnControls.size() << '\n';
             for (const auto &c : lane.turnControls)
                 out << c.point.x << ' ' << c.point.y << ' ' << c.radius << ' ' << c.braking << '\n';
@@ -275,7 +287,7 @@ namespace traffic
         std::string magic;
         int version;
         std::size_t count;
-        if (!(in >> magic >> version >> count) || magic != "TRAFFIC_LANES" || version < 1 || version > 9 || count > 4096)
+        if (!(in >> magic >> version >> count) || magic != "TRAFFIC_LANES" || version < 1 || version > 10 || count > 4096)
             throw std::runtime_error("Invalid lane network file");
         std::vector<DirectedLane> lanes(count);
         std::size_t total = 0;
@@ -294,6 +306,8 @@ namespace traffic
                 throw std::runtime_error("Invalid hybrid lane metadata");
             if (version >= 6 && !(in >> lane.allowTripEnd >> lane.destination))
                 throw std::runtime_error("Invalid trip destination metadata");
+            if (version >= 10 && !(in >> lane.removeVehiclesAtEnd))
+                throw std::runtime_error("Invalid arrival-removal metadata");
             if (version >= 7)
             {
                 std::size_t controls;

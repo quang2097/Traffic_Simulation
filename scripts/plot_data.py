@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-DATASET_DIR = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("build/training-data")
+DATASET_DIR = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("C:/Users/Uokbr/Downloads/dataset 12132026")
 TRANSITIONS_PATH = DATASET_DIR / "transitions.jsonl"
 
 # 1. Load transitions and aggregate per episode (session_id)

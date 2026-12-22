@@ -4,6 +4,7 @@ import math
 import subprocess
 from pathlib import Path
 import numpy as np
+from native_runner import native_runner_path
 from traffic_observations import SCHEMA, sensor_noise, queue_action_mask
 from camera_observations import CAMERA_SCHEMA, GREEN_GROUP_SCHEMA, LATE_GROUP_SCHEMA, CAMERA_SCHEMAS, group_summary_observation,camera_group_observation,camera_sensor_noise
 
@@ -25,7 +26,7 @@ class TrafficLightEnv:
         self.camera_range = float(settings.get("camera_range", 50))
         self.rng = np.random.default_rng(42)
         root = Path(__file__).resolve().parents[1]
-        binary = root / "build" / ("traffic_training.exe" if __import__("os").name == "nt" else "traffic_training")
+        binary = native_runner_path(root)
         command = [str(binary), "--interactive", "--map", str(Path(map_path).resolve()), "--nodes", str(Path(nodes_path).resolve()), "--signals", str(Path(signals_path).resolve()), "--output", str(Path(output).resolve())]
         for key, value in settings.items():
             command.extend(["--" + key.replace("_", "-"), str(value)])

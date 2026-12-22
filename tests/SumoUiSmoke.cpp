@@ -125,7 +125,7 @@ struct SimulationViewTestAccess {
         for(int group=0;group<4;++group)require(view.policyGroupObservation_.mask[group] && view.policyGroupObservation_.density[group]>0,"Configured group has no density measurement");
         const auto legacy=observeSignals(view.lights_,view.simulation_.entities(),view.policyRegions_);
         require(view.policyObservation_.density==legacy.density && view.policyObservation_.mask==legacy.mask,"Group display changed the legacy two-group policy inputs");
-        auto panel=[&](){ImGui::NewFrame();ImGui::Begin("Group observations test");ImGui::LogToBuffer();view.policyPanel();const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();return text;};
+        auto panel=[&](){ImGui::NewFrame();ImGui::Begin("Group observations test");ImGui::GetStateStorage()->SetInt(ImGui::GetID("Live policy observations"),1);ImGui::LogToBuffer();view.policyPanel();const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();return text;};
         auto text=panel();require(text.find("Configured groups: 4")!=std::string::npos,"Panel does not identify the configured group count");
         for(int group=1;group<=4;++group)require(text.find("Group "+std::to_string(group)+":")!=std::string::npos,"A configured density group is missing from the panel");
         view.lights_.back().trGroup=5;view.simulation_.setTrafficLights(view.lights_);view.pollPolicy(false);text=panel();
@@ -486,14 +486,14 @@ struct SimulationViewTestAccess {
         require(read(std::filesystem::u8path(first)/"transitions.jsonl")==original,"Later episode replaced the first run");
         view.trainingEpisodes_.automaticReset=false;view.trainingEpisodes_.randomizeSeed=false;view.trainingAppend_=true;view.startTraining();view.advanceTick(.1);view.restartTrainingEpisode();
         require(view.trainingEpisode_.seed==321 && view.runSeed_==321 && view.maximumVehicles_>=3 && view.maximumVehicles_<=7,"Disabling randomized seeds did not keep the chosen seed");
-        view.stopTraining();view.workspace_=7;ImGui::NewFrame();ImGui::LogToBuffer();view.frame(0);const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
+        view.stopTraining();view.workspace_=7;render(view);ImGui::NewFrame();ImGui::Begin("Episode settings test");ImGui::GetStateStorage()->SetInt(ImGui::GetID("Vehicle speed sampling"),1);ImGui::LogToBuffer();view.trainingPanel();const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();
         require(text.find("Randomize maximum vehicles per episode")!=std::string::npos && text.find("Randomize seed on each training reset")!=std::string::npos,"Episode randomization controls are missing");require(text.find("Vehicle speed sampling")!=std::string::npos && text.find("Randomize speed factor per episode")!=std::string::npos,"Speed controls are missing from Training data");
         std::cout<<"Episode dataset: "<<folder.u8string()<<'\n';
     }
     static void cameraPolicy(SimulationView& view,const char* python,const char* weights){
-        const auto root=std::filesystem::path(TRAFFIC_PROJECT_ROOT)/"Map";
-        view.source_=Map::fromPng((root/"hallo.png").u8string(),1);view.graph_=NodeGraph::load((root/"hallo.nodes").u8string());view.lights_.clear();view.running_=false;view.reset();
-        view.simulation_.loadTrafficLights((root/"hallo.nodes.signals").u8string());view.lights_=view.simulation_.trafficLights();view.policyRegions_=defaultSignalRegions(view.lights_);view.automatic_=false;view.workspace_=6;
+        const auto root=std::filesystem::path(TRAFFIC_PROJECT_ROOT)/"tests/fixtures/native-camera-groups";
+        view.source_=Map::fromPng((root/"map.png").u8string(),1);view.graph_=NodeGraph::load((root/"network.nodes").u8string());view.lights_.clear();view.running_=false;view.reset();
+        view.simulation_.loadTrafficLights((root/"network.nodes.signals").u8string());view.lights_=view.simulation_.trafficLights();view.policyRegions_=defaultSignalRegions(view.lights_);view.automatic_=false;view.workspace_=6;
         view.policyRuntime_.load(python,std::string(TRAFFIC_PROJECT_ROOT)+"/scripts/rl_policy_worker.py",weights,"Auto");
         const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(30);
         while(!view.policyRuntime_.loaded() || view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Camera policy load timed out: "+view.policyStatus_);std::this_thread::sleep_for(std::chrono::milliseconds(5));}
@@ -504,7 +504,11 @@ struct SimulationViewTestAccess {
         while(view.policyRuntime_.busy()){render(view);if(std::chrono::steady_clock::now()>deadline)throw std::runtime_error("Camera policy inference timed out");std::this_thread::sleep_for(std::chrono::milliseconds(5));}
         require(view.policyHoldEnabled_,"Camera model could not control the simulation");
         auto state=view.trainingSnapshot();const auto& contract=view.policyRuntime_.contract();auto values=cameraClassificationFeatures(state,contract.cameras,contract.cameraTiming,contract.greenHistory);require(values.size()==(contract.greenHistory?36:contract.cameraTiming?32:24) && state.lights.size()==8,"Camera inference width differs from recording");
-        ImGui::NewFrame();ImGui::LogToBuffer();view.frame(0);const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
+        // Observations are intentionally collapsed in the normal sidebar. Open
+        // that section explicitly, as the group-observation smoke test does.
+        ImGui::NewFrame();ImGui::Begin("Camera policy observations test");
+        ImGui::GetStateStorage()->SetInt(ImGui::GetID("Live policy observations"),1);
+        ImGui::LogToBuffer();view.policyPanel();const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();
         require(text.find("Individual camera classifications")!=std::string::npos,"RL section does not display individual camera classes");
         if(contract.cameraTiming)require(text.find("queue ages")!=std::string::npos,"RL section omits the timed camera inputs");
         require(text.find("Loaded policy groups: 4")!=std::string::npos && text.find("Model actions: 4 group requests + Hold = 5")!=std::string::npos,"Panel reports the wrong model group/action count");
@@ -588,6 +592,10 @@ struct SimulationViewTestAccess {
     }
     static void startup(SimulationView& view){
         require(view.engineReady_,"Engine failed to initialize");
+        if(!view.running_){
+            render(view,.1);require(!view.isAdvancing() && view.elapsed_==0,"Paused startup advanced traffic");
+            view.running_=true;
+        }
         for(int frame=0;frame<50;++frame){render(view,.1);require(view.isAdvancing(),"Simulation paused during startup");}
         require(view.elapsed_>.5,"Simulation clock did not advance");
         require(view.spawned_>0,"Selected engine did not spawn vehicles");
@@ -597,6 +605,63 @@ struct SimulationViewTestAccess {
         require(view.simulation_.seconds()>time && view.running_,"Hiding the simulation display paused or reset the simulation");
         require(ImGui::GetDrawData()->TotalVtxCount<visibleVertices,"Hidden display still rendered the simulation canvas");
         time=view.simulation_.seconds();view.simulationDisplay_=true;render(view,.1);require(view.simulation_.seconds()>time,"Restoring display stopped physics");
+    }
+    static void destinationRemoval(SimulationView& view){
+        NodeGraph graph;graph.explicitDestinations=true;
+        for(Vec2 point:{Vec2{15,40},Vec2{100,40},Vec2{185,40}})graph.addNode(point);
+        graph.nodes[0].spawn=true;graph.nodes[2].destination=true;
+        graph.connect(0,1,5,8);graph.connect(1,2,5,8);for(auto& road:graph.connections)road.roadType=1;
+        view.source_=Map(200,80,std::vector<Tile>(16000,Tile::Road));view.graph_=graph;view.lights_.clear();view.running_=false;view.reset();
+        view.workspace_=1;view.selectedNode_=1;view.nodePopupTab_=0;
+        auto panel=[&](const char* activate=nullptr){
+            ImGui::NewFrame();ImGui::Begin("Destination removal UI test");ImGui::OpenPopup("Node settings");
+            if(activate){
+                ImGuiWindow* content=nullptr;for(auto* window:GImGui->Windows)if(window->WasActive && std::string(window->Name).find("/Node content_")!=std::string::npos)content=window;
+                require(content!=nullptr,"Node settings content is missing");
+                GImGui->NavActivateId=GImGui->NavActivateDownId=content->GetID(activate);GImGui->NavInputSource=ImGuiInputSource_Keyboard;
+            }
+            ImGui::LogToBuffer();view.nodePopup();const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();return text;
+        };
+        panel();auto text=panel();require(text.find("Remove all arriving vehicles")!=std::string::npos,"Per-node removal checkbox is missing");
+        panel("Remove all arriving vehicles");
+        require(view.graph_.nodes[1].removeArrivingVehicles && view.graph_.nodes[1].destination,"Enabling removal did not mark the node as a destination");
+        require(!view.graph_.nodes[2].removeArrivingVehicles && view.laneExitsReady_ && !view.running_,"Checkbox affected another node or still requires exits");
+        require(view.graph_.connections.size()==2 && view.graph_.connections[0].laneTurns.empty(),"Checkbox modified the authored roads or invented manual exits");
+        const auto file=std::filesystem::temp_directory_path()/("traffic-arrival-removal-"+newSimulationRunId()+".traffic");
+        view.configurationIncludeWeights_=false;view.saveConfiguration(file.u8string());view.loadConfiguration(file.u8string());
+        require(view.graph_.nodes[1].removeArrivingVehicles && view.graph_.nodes[1].destination && !view.running_,"Configuration round trip lost the node checkbox");
+        std::filesystem::remove(file);view.selectedNode_=1;view.nodePopupTab_=0;panel();panel();
+        panel("Remove all arriving vehicles");require(!view.graph_.nodes[1].removeArrivingVehicles && view.graph_.nodes[1].destination,"Disabling removal unexpectedly cleared the destination");
+        panel();panel("Remove all arriving vehicles");panel();panel("Trip destination");
+        require(!view.graph_.nodes[1].destination && !view.graph_.nodes[1].removeArrivingVehicles,"Clearing the destination left arrival removal enabled");
+    }
+    static void nativeWorkspace(){
+        SimulationView view;
+        require(view.engine_==SimulationEngine::Native && view.engineReady_ && !view.sumo_ && !view.running_,"Default desktop must start paused on Native without a SUMO runtime");
+        for(int page:{0,1,2,3,4,5,6,7,8,9,10}){
+            view.workspace_=page;ImGui::NewFrame();ImGui::LogToBuffer();view.frame(0);
+            const std::string text=GImGui->LogBuffer.c_str();ImGui::LogFinish();ImGui::Render();
+            for(const char* name:{"Design","Simulate","Train","Evaluate","Project"})require(text.find(name)!=std::string::npos,"A workflow is missing from navigation");
+            require(view.engine_==SimulationEngine::Native && !view.sumo_ && !view.running_,"Browsing workflows activated a legacy engine or advanced traffic");
+            if(page==7)require(text.find("Add traffic lights ->")!=std::string::npos,"Training setup has no direct link for missing lights");
+            if(page==8)require(text.find("Run first comparison")!=std::string::npos && text.find("Current simulation snapshot")!=std::string::npos,"Results empty state or snapshot cards are missing");
+        }
+        view.workspace_=0;render(view);ImGuiWindow* settings=nullptr;
+        for(auto* window:GImGui->Windows)if(window->Active && std::string(window->Name).find("/Controls_")!=std::string::npos)settings=window;
+        require(settings!=nullptr,"Settings panel is missing");
+        auto& io=ImGui::GetIO();const ImVec2 divider{settings->Pos.x+settings->Size.x+5,settings->Pos.y+50};
+        io.AddMousePosEvent(divider.x,divider.y);render(view);
+        io.AddMouseButtonEvent(0,true);render(view);
+        require(std::abs(view.sidebarWidth_-440)<.1,"Starting a resize jumped the settings width");
+        io.AddMousePosEvent(divider.x+90,divider.y);render(view);io.AddMouseButtonEvent(0,false);render(view);
+        require(view.sidebarResized_ && std::abs(view.sidebarWidth_-530)<.1,"Dragging the divider did not resize settings");
+        // Follow the missing-light checklist action using an actual pointer click.
+        auto checklist=[&](){ImGui::NewFrame();ImGui::SetNextWindowPos({20,20});ImGui::SetNextWindowSize({500,400});ImGui::Begin("Checklist action test");view.setupChecklist();auto rect=GImGui->LastItemData.Rect;ImGui::End();ImGui::Render();return rect.GetCenter();};
+        view.workspace_=7;auto point=checklist();
+        io.AddMousePosEvent(point.x,point.y);checklist();
+        io.AddMouseButtonEvent(0,true);checklist();
+        io.AddMouseButtonEvent(0,false);checklist();
+        require(view.workspace_==2 && view.setupFocus_==1,"Missing-light action did not open light placement");
     }
     static void switching(SimulationView& view){
         auto tiles=view.source_.tiles;auto nodes=view.graph_.nodes.size(),roads=view.graph_.connections.size();auto speed=view.profiles_[2].motion.speedMean;
@@ -683,8 +748,14 @@ struct SimulationViewTestAccess {
         auto& editorIo=ImGui::GetIO();editorIo.AddKeyEvent(ImGuiKey_Escape,true);render(view);editorIo.AddKeyEvent(ImGuiKey_Escape,false);render(view);
         require(!view.laneExitEditorOpen_,"Escape left the map in lane-picking mode");
         view.graph_.connections[0].laneTurns.clear();view.running_=true;
-        require(!view.validateRun() && !view.running_ && !view.validationIssues_.empty(),"Unassigned exits did not refuse simulation");
-        render(view);require(ImGui::FindWindowByName("Lane exits required")->Active,"Missing-exit notification did not open");
+        require(view.validateRun() && view.running_ && !view.validationIssues_.empty() && !view.validationBlocking_,"Optional missing connections still block simulation");
+        auto time=view.simulation_.seconds();render(view,.1);
+        require(ImGui::FindWindowByName("Lane connection warning")->Active && view.simulation_.seconds()>time,"Missing-connection warning did not open or stopped ticking");
+        require(!view.validationNotice_,"Run warning was not consumed");
+        view.advanceTick(.1);require(!view.validationNotice_,"Missing connections warned again during an ordinary tick");
+        require(view.validateRun() && view.validationNotice_,"A later run with missing connections did not warn again");
+        view.graph_.connections[0].laneTurns.push_back({0,99,{}});
+        require(!view.validateRun() && !view.running_ && view.validationBlocking_,"Malformed lane connections were treated as merely missing");
     }
 };
 }
@@ -695,7 +766,7 @@ int main(int argc,char** argv){
         unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);
         std::string mode=argc>1?argv[1]:"sumo";
         {
-            traffic::SimulationView view(nullptr,mode=="audit-policy-setup" || mode=="policy-latency" || mode=="group-observations" || mode=="configuration" || mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-cleanup" || mode=="policy-notebook" || mode=="policy-notebook-native" || mode=="policy-cameras" || mode=="training" || mode=="training-episodes" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
+            traffic::SimulationView view(nullptr,mode=="destination-nodes" || mode=="audit-policy-setup" || mode=="policy-latency" || mode=="group-observations" || mode=="configuration" || mode=="native" || mode=="testing" || mode=="lane-timers" || mode=="normal-tr" || mode=="tools" || mode=="policy" || mode=="policy-masked" || mode=="policy-select" || mode=="policy-practical" || mode=="policy-cleanup" || mode=="policy-notebook" || mode=="policy-notebook-native" || mode=="policy-cameras" || mode=="training" || mode=="training-episodes" || mode=="results" || mode=="green-clear" || mode=="delete-vehicle"?traffic::SimulationEngine::Native:traffic::SimulationEngine::Sumo);
             if(mode=="audit-policy-setup"){require(argc==10,"Expected configuration, Python, weights, output, duration, controller (model/fixed), seed and vehicle cap");const std::string controller=argv[7];require(controller=="model" || controller=="fixed","Expected controller model or fixed");traffic::SimulationViewTestAccess::auditSavedPolicy(view,argv[2],argv[3],argv[4],argv[5],std::stod(argv[6]),controller=="fixed",std::stoi(argv[8]),std::stoi(argv[9]));}
             else if(mode=="policy-latency" || mode=="policy-latency-sumo"){require(argc==6,"Expected Python, worker, weights and report path");traffic::SimulationViewTestAccess::policyLatency(view,argv[2],argv[3],argv[4],argv[5]);}
             else if(mode=="group-observations")traffic::SimulationViewTestAccess::groupObservations(view);
@@ -716,7 +787,9 @@ int main(int argc,char** argv){
             else if(mode=="green-clear")traffic::SimulationViewTestAccess::greenCompletion(view);
             else if(mode=="delete-vehicle")traffic::SimulationViewTestAccess::deleteVehicle(view);
             else if(mode=="tools")traffic::SimulationViewTestAccess::tools(view);
+            else if(mode=="destination-nodes")traffic::SimulationViewTestAccess::destinationRemoval(view);
             else if(mode=="switch")traffic::SimulationViewTestAccess::switching(view);
+            else if(mode=="native"){traffic::SimulationViewTestAccess::nativeWorkspace();traffic::SimulationViewTestAccess::startup(view);}
             else traffic::SimulationViewTestAccess::startup(view);
         }
         ImGui::DestroyContext();std::cout<<mode<<" UI checks passed\n";return 0;

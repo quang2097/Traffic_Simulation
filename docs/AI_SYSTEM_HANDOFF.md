@@ -155,15 +155,15 @@ The main CMake library target is `traffic`. Desktop target `traffic_ui` links it
 - Native/display coordinates use screen-down Y. SUMO conversion handles its upward Y axis; preserve the conversion at the engine boundary.
 - The PNG is the road/background/collision mask. A `.nodes` graph supplies authored roads, spawn/destination nodes, lane widths, directions, exits and junction properties.
 - Road nodes can be spawn points, destinations, signal stations, marked turns, open junctions, or guided/internal junctions. Not every lane endpoint is a trip destination.
-- Explicit lane-exit rules can close or constrain movements. Missing exits must be resolved before recording/training. The runner checks these rather than inventing reachable routes.
+- Explicit lane-exit rules can close or constrain movements. Missing manual exits warn at each run start and do not block Native simulation, recording or evaluation. Existing inferred connectivity is used where available; explicitly closed exits remain closed, and invalid references are still rejected. Interactive Native resets report missing assignments in `connection_warnings`.
 - Road compilation creates directed lanes and internal connections; native planning still respects body width, road masks, dividers, permitted turns and destination reachability.
 
 Current text formats written by the source:
 
 | File | Format |
 | --- | --- |
-| `*.nodes` | `TRAFFIC_NODES 11`; readers retain older supported versions |
-| Saved engine lane network | `TRAFFIC_LANES 9` |
+| `*.nodes` | `TRAFFIC_NODES 11`, or 12 when per-node arrival removal is enabled; readers retain older supported versions |
+| Saved engine lane network | `TRAFFIC_LANES 9`, or 10 when arrival removal is enabled |
 | `*.signals` | `TRAFFIC_SIGNALS 9` |
 | Complete setup | Versioned, checksummed binary `.traffic` bundle |
 
@@ -371,10 +371,14 @@ Never reset queue age because a signal changes phase unless the camera's class a
 
 ```text
 cost = delta(camera_visible_stopped_vehicle_seconds)
-     + delta(integral((current_max_stop_s / 10)^2 dt))
+     + delta(integral((current_max_stop_s / max_wait_scale_s)^2 dt))
      + switch_penalty * actual_switches
 raw reward = -cost
 ```
+
+Use the recording's validated `max_wait_scale_s`: the current Native build uses
+6 seconds, while historical recordings can use 10. Preserve this value through
+loading/export and reject mixed-profile replay even when reward versions match.
 
 Stopped vehicles seen by overlapping cameras are deduplicated within each group before accumulating the visible-delay term. Group rewards partition the global terms and sum to the joint reward. Maximum-wait urgency uses the current simulator-wide since-light maximum, including waits outside a particular camera's visibility.
 
@@ -800,6 +804,10 @@ The deployment eligibility rule has multiple implementations that must remain eq
 - Current since-light stop timers, current stopped bursts and lifetime/trip statistics remain separate.
 - Whole-seed data separation survives augmentation and live replay.
 - Model metadata describes the graph/data actually used; changing a label alone does not convert it.
+- Dataset import failure leaves replay/priorities/ring position and used seeds unchanged; retrying cannot duplicate a partially committed batch.
+- Native transition duration agrees with the actual episode-clock advance. Validate all traces, including startup steps, and match export bindings to the network's membership buffer rather than input width alone.
+- Both Python training APIs use `native_runner.py` to select the configured single-config or Release output. Do not restore hard-coded build-root paths that can select an old executable after a generator change.
+- Preserve finite positive reward scales from recording metadata through export. Equal reward-version labels do not make different scales compatible for live/offline replay; compare full profiles and refresh embedded notebook helpers together.
 - Saving/loading or optimizing code must not silently change demand, camera framing or enabled removal/completion rules.
 
 ### Implemented boundaries and unresolved validation questions

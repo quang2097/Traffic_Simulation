@@ -1,0 +1,101 @@
+# TRAFFIC LAB - WINDOWS POWERSHELL BUILD COMMANDS
+# Use steps 1-4 for the normal Release build. Later blocks are optional.
+# The primary commands match this checkout's Visual Studio 2026 build folder.
+# Requires CMake, Git and Visual Studio 2026 with Desktop development with C++.
+# Close the executable being rebuilt before building it again.
+
+# 1. Open the project and initialize its ImGui submodule.
+Set-Location -LiteralPath 'D:\whateveraboutit\Traffic_Simulation'
+git submodule update --init --recursive
+
+# 2. Configure the desktop application and Native training runner.
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64 -DTRAFFIC_BUILD_UI=ON -DTRAFFIC_UI_OUTPUT_NAME=traffic_lab
+
+# 3. Build Release: the usual build/rebuild command after source changes.
+cmake --build build --config Release --target traffic_ui traffic_training --parallel 4
+
+# 4. Launch the Release desktop application from the project folder.
+.\build\Release\traffic_lab.exe
+
+# 5. Build just one program when needed.
+# Desktop UI only:
+cmake --build build --config Release --target traffic_ui --parallel 4
+# Native headless training runner only:
+cmake --build build --config Release --target traffic_training --parallel 4
+# Console demo only:
+cmake --build build --config Release --target traffic_demo --parallel 4
+
+# 6. Build and run the short Native checks (no Python or SUMO runtime needed).
+# sumo_ui_smoke is a legacy executable name; native_ui_startup uses Native.
+<<<<<<< HEAD
+cmake --build build --config Release --target sumo_ui_smoke tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests destination_removal_tests --parallel 4
+ctest --test-dir build -C Release --output-on-failure -j 1 -R '^(native_ui_startup|tg_training|max_red_training|group_order|late_selection|training_data|camera_timing|destination_removal)$'
+=======
+cmake --build build --config Release --target sumo_ui_smoke tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests --parallel 4
+ctest --test-dir build -C Release --output-on-failure -j 1 -R '^(native_ui_startup|tg_training|max_red_training|group_order|late_selection|training_data|camera_timing)$'
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
+
+# 7. Optional Python setup and complete Native training regression checks.
+# Create the environment once; install/update requirements when they change.
+py -3.13 -m venv .venv-rl313
+.\.venv-rl313\Scripts\python.exe -m pip install -r requirements-training.txt
+# Reconfigure after Python exists so CMake registers the Python checks.
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64 -DTRAFFIC_BUILD_UI=ON -DTRAFFIC_UI_OUTPUT_NAME=traffic_lab "-DTRAFFIC_RL_PYTHON=$PWD/.venv-rl313/Scripts/python.exe"
+<<<<<<< HEAD
+cmake --build build --config Release --target traffic_training tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests destination_removal_tests --parallel 4
+=======
+cmake --build build --config Release --target traffic_training tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests --parallel 4
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
+# Confirm native_training_20261210 appears in the test list below.
+ctest --test-dir build -C Release -N -L native-training
+ctest --test-dir build -C Release --output-on-failure -j 1 -L native-training
+# Python training APIs select build/Release/traffic_training.exe for this generator.
+
+# 8. Build all configured targets, including the available test executables.
+# This compiles targets; it does not launch a SUMO runtime or run legacy tests.
+cmake --build build --config Release --parallel 4
+
+# 9. Optional Debug build for debugging the program.
+# The normal Python training APIs continue to select the Release runner.
+cmake --build build --config Debug --target traffic_ui traffic_training --parallel 4
+.\build\Debug\traffic_lab.exe
+
+# 10. Clean rebuild when ordinary incremental rebuilding does not resolve a problem.
+# Recompiles the programs in the selected configuration; keeps project source/data.
+cmake --build build --config Release --clean-first --target traffic_ui traffic_training --parallel 4
+
+# 11. Optional headless-only build in a separate Visual Studio build folder.
+# The standard Python training APIs still use the main build/Release runner.
+# Requires the Python setup in step 7; confirm native_training_20261210 is listed.
+cmake -S . -B build-headless -G "Visual Studio 18 2026" -A x64 -DTRAFFIC_BUILD_UI=OFF "-DTRAFFIC_RL_PYTHON=$PWD/.venv-rl313/Scripts/python.exe"
+<<<<<<< HEAD
+cmake --build build-headless --config Release --target traffic_training tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests destination_removal_tests --parallel 4
+=======
+cmake --build build-headless --config Release --target traffic_training tg_training_tests max_red_training_tests group_order_tests late_selection_tests training_data_tests camera_timing_tests --parallel 4
+>>>>>>> 0805818a04309cb52f7ebf25f06cd408828eecc0
+ctest --test-dir build-headless -C Release -N -L native-training
+ctest --test-dir build-headless -C Release --output-on-failure -j 1 -L native-training
+# Standalone headless runner output: build-headless/Release/traffic_training.exe.
+
+# 12. Alternative: build with MSYS2 UCRT64 GCC and Ninja instead of Visual Studio.
+# Requires MSYS2 UCRT64 GCC and Ninja installed under C:\msys64\ucrt64\bin.
+# Uses the separate ui-workflows folder; never change generators inside build.
+# Python training APIs still use the main build/Release runner, not this folder.
+$env:Path = "C:\msys64\ucrt64\bin;$env:Path"
+cmake -S . -B build/ui-workflows -G Ninja -DCMAKE_BUILD_TYPE=Release -DTRAFFIC_BUILD_UI=ON -DTRAFFIC_UI_OUTPUT_NAME=traffic_lab -DCMAKE_CXX_COMPILER=C:/msys64/ucrt64/bin/g++.exe -DCMAKE_MAKE_PROGRAM=C:/msys64/ucrt64/bin/ninja.exe
+cmake --build build/ui-workflows --config Release --target traffic_ui traffic_training --parallel 4
+.\build\ui-workflows\traffic_lab.exe
+# Show every available Ninja build target:
+cmake --build build/ui-workflows --target help
+
+# 13. Optional optimized build with debug symbols, using the main Visual Studio folder.
+cmake --build build --config RelWithDebInfo --target traffic_ui traffic_training --parallel 4
+.\build\RelWithDebInfo\traffic_lab.exe
+
+# 14. Optional build optimized for a smaller executable.
+cmake --build build --config MinSizeRel --target traffic_ui traffic_training --parallel 4
+.\build\MinSizeRel\traffic_lab.exe
+
+# 15. Optional Native simulation benchmark build (separate folder).
+cmake -S . -B build-benchmarks -G "Visual Studio 18 2026" -A x64 -DTRAFFIC_BUILD_UI=OFF -DTRAFFIC_BUILD_BENCHMARKS=ON
+cmake --build build-benchmarks --config Release --target simulation_benchmark --parallel 4

@@ -136,7 +136,7 @@ namespace traffic
                     if (degree[from] > 1 || graph.nodes[from].allowUTurn)
                         trimStart(p, graph.nodes[from].openRadius > 0 ? extent(from) : std::min(distance * .4, extent(from)));
                     std::reverse(p.begin(), p.end());
-                    if (degree[to] > 1 || graph.nodes[to].allowUTurn)
+                    if (!graph.nodes[to].removeArrivingVehicles && (degree[to] > 1 || graph.nodes[to].allowUTurn))
                         trimStart(p, graph.nodes[to].openRadius > 0 ? extent(to) : std::min(distance * .4, extent(to)));
                     std::reverse(p.begin(), p.end());
                     if (p.size() < 2)
@@ -168,6 +168,7 @@ namespace traffic
                     }
                     lane.width = *std::min_element(lane.pointWidths.begin(), lane.pointWidths.end());
                     lane.destination = graph.nodes[to].destination;
+                    lane.removeVehiclesAtEnd = graph.nodes[to].removeArrivingVehicles;
                     lane.sourceNode = from;
                     lane.destinationNode = to;
                     lane.excludeOwnDestination = graph.nodes[from].excludeOwnDestination;
@@ -243,6 +244,8 @@ namespace traffic
         for (const auto &incoming : ports)
             for (const auto &outgoing : ports)
             {
+                if (result.lanes[incoming.lane].removeVehiclesAtEnd)
+                    continue;
                 int junction = junctionAt(incoming.to);
                 bool shared = junction == junctionAt(outgoing.from);
                 auto rule = graph.laneTurnRule(incoming.road, result.lanes[incoming.lane].travelDirection, incoming.index);
@@ -323,6 +326,8 @@ namespace traffic
             }
         for (const auto &incoming : ports)
         {
+            if (result.lanes[incoming.lane].removeVehiclesAtEnd)
+                continue;
             int junction = junctionAt(incoming.to);
             if (graph.nodes[junction].openRadius <= 0)
                 continue;
@@ -342,6 +347,7 @@ namespace traffic
                     result.lanes[incoming.lane].destination = true;
                     result.lanes[incoming.lane].allowTripEnd = true;
                     result.lanes[incoming.lane].destinationNode = static_cast<int>(node);
+                    result.lanes[incoming.lane].removeVehiclesAtEnd = graph.nodes[node].removeArrivingVehicles;
                     continue;
                 }
                 DirectedLane link;
@@ -354,6 +360,7 @@ namespace traffic
                 link.junctionCenter = graph.nodes[junction].position;
                 link.junctionRadius = graph.nodes[junction].openRadius;
                 link.destination = true;
+                link.removeVehiclesAtEnd = graph.nodes[node].removeArrivingVehicles;
                 result.lanes[incoming.lane].successors.push_back(static_cast<int>(result.lanes.size()));
                 result.lanes.push_back(std::move(link));
                 result.originNodes.push_back(-1);
