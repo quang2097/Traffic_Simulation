@@ -368,3 +368,9 @@ New `traffic_queue_cameras_v4` / `traffic_queue_class_v3` weights use `controlle
 The worker, embedded network masks and native controller agree on eligibility. UI inference pauses simulated time at the selection boundary, avoiding additional simulated delay from worker latency. Stale replies of another decision kind are ignored. Older weights retain V5–V8 committed-phase control. To initialize the new decision rules from old learned parameters, use the local notebook's `RESUME_WEIGHTS` workflow and fine-tune before exporting; editing a sidecar cannot convert an old inference graph.
 
 New late-selection graphs retain signed inactive timer values in the network input (`input_preprocessing: signed_timers_v1`), so an inactive Tr value of -1 is distinguishable from the completed-clearance marker 0. This keeps the pending/fallback group visible without adding inputs. Older graphs retain their original nonnegative clamping.
+
+The loader also accepts `clamped_signed_timers_v1` exports. These graphs cap
+elapsed timers while retaining the signed inactive markers; their clamping is
+embedded in the ONNX/TorchScript model. Load the existing weights again after
+updating the policy worker; retraining or changing the metadata is unnecessary.
+Nonnegative-only preprocessing remains incompatible with late green selection.

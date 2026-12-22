@@ -15,7 +15,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'scripts'));sys.path.insert(0,str(ROOT/'tests'))
 from classification_notebook import (TrainConfig,TrafficQNetwork,learning_reward,validate_reward_trace,
     load_schema5_dataset,split_dataset,train_live_ddqn,validation_metrics,decision_coverage,restore_policy_weights)
-from camera_observations import LATE_CAMERA_SCHEMA,LATE_GROUP_SCHEMA,classified_action_mask
+from camera_observations import LATE_CAMERA_SCHEMA,LATE_GROUP_SCHEMA,classified_action_mask,validate_camera_layout
 from export_notebook_weights import export_notebook_weights
 from rl_policy_worker import Policy
 from traffic_rl_env import TrafficLightEnv
@@ -66,6 +66,52 @@ class LateDecisionTests(unittest.TestCase):
         state[2,0]=0;check([1,0,0,0,0])  # All-empty fallback after completed clearance.
         state[2,0]=1;state[0,3]=.1;check([0,0,0,0,1])
         state[0,3]=-1;state[0,1]=2;state[0,4]=2;check([0,0,0,0,1])
+
+    def test_clamped_signed_notebook_exports_preserve_late_selection(self):
+        # Execute only the inference class and exporter, never notebook training
+        # or user settings. Cover the exact elapsed-timer variant in the UI.
+        path=ROOT/'training script/train_1232026_updated.ipynb'
+        book=json.loads(path.read_text(encoding='utf-8'))
+        cells={c.get('id'):''.join(c['source']) for c in book['cells']}
+        network=next(n for n in ast.parse(cells['helpers']).body if isinstance(n,ast.ClassDef) and n.name=='TrafficQNetwork')
+        scope=dict(torch=torch,nn=torch.nn,validate_camera_layout=validate_camera_layout)
+        exec(compile(ast.Module(body=[network],type_ignores=[]),str(path),'exec'),scope)
+        exec(compile(cells['export-helper'],str(path),'exec'),scope)
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary);data=record(root/'data');meta=data['meta']
+            model=scope['TrafficQNetwork'](4,(16,),1,'free',meta['camera_layout'],True,True,True).eval()
+            self.assertTrue((model.obs_min.reshape(-1)[18:20]==-1).all())
+            rows=[r for r in data['rows'] if r['decision_kind']=='select_green']
+            samples=np.asarray([r['observation'] for r in rows],dtype=np.float32)
+            aged=samples[:1].copy();aged[:,8:16]=300
+            aged[:,16:].reshape(-1,4,5)[:,:,1]=300
+            aged[:,16:].reshape(-1,4,5)[:,:,4]=300
+            samples=np.concatenate((samples,aged))
+            scope['export_notebook_weights'](model,meta,root/'weights',samples)
+            with torch.inference_mode():expected=model(torch.from_numpy(samples)).numpy()
+            for extension in ('pt','onnx'):
+                exported=root/f'weights/traffic_policy.{extension}'
+                with self.subTest(format=extension):
+                    policy=Policy(exported)
+                    self.assertEqual(policy.config['input_preprocessing'],'clamped_signed_timers_v1')
+                    self.assertTrue(policy.late_selection)
+                    if extension=='pt':
+                        with torch.inference_mode():actual=policy.model(torch.from_numpy(samples)).numpy()
+                    else:actual=policy.model.run(None,{'observation':samples})[0]
+                    np.testing.assert_allclose(actual,expected,atol=1e-4,rtol=1e-4)
+                    for row in rows:
+                        request=policy.predict(row['observation'],row['action_mask'])
+                        self.assertEqual(sum(request),1)
+                        self.assertTrue(row['action_mask'][request.index(1)])
+                    sidecar=Path(str(exported)+'.json');config=json.loads(sidecar.read_text())
+                    for invalid in (None,'clamped_timers_v1','clamp_nonnegative_v1','unknown'):
+                        sidecar.write_text(json.dumps({**config,'input_preprocessing':invalid}))
+                        with self.subTest(preprocessing=invalid),self.assertRaisesRegex(ValueError,'signed controller timer'):
+                            Policy(exported)
+                    sidecar.write_text(json.dumps({**config,'input_preprocessing':'signed_timers_v1'}))
+                    with self.assertRaisesRegex(ValueError,'input_preprocessing conflicts'):Policy(exported)
+                    sidecar.unlink()
+                    self.assertTrue(Policy(exported).late_selection)
 
     def test_real_episode_trace_and_new_contract_export(self):
         with tempfile.TemporaryDirectory() as temporary:
