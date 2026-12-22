@@ -189,7 +189,10 @@ class Policy:
         if self.schema not in ("density_v1", "traffic_v2", "traffic_practical_v1", "traffic_queue_class_v1", "traffic_queue_cameras_v1", "traffic_queue_cameras_v2", "traffic_queue_cameras_v3", "traffic_queue_class_v2", "traffic_queue_class_v3", "traffic_queue_cameras_v4", "traffic_v3"):
             raise ValueError("Unknown observation_schema")
         self.late_selection=self.schema in ("traffic_queue_cameras_v4","traffic_queue_class_v3")
-        if self.late_selection and self.config.get('input_preprocessing')!='signed_timers_v1':raise ValueError('Late selection requires signed controller timer inputs')
+        # Both contracts preserve -1 inactive timers versus the zero selection
+        # marker. Elapsed-time clamping is already embedded in the model graph.
+        if self.late_selection and self.config.get('input_preprocessing') not in ('signed_timers_v1','clamped_signed_timers_v1'):
+            raise ValueError('Late selection requires signed controller timer inputs (signed_timers_v1 or clamped_signed_timers_v1)')
         if (self.config.get("controller_mode","committed_v1")=="late_green_v1")!=self.late_selection:raise ValueError("Controller mode does not match the policy schema")
         self.green_history = self.schema in ("traffic_queue_cameras_v3","traffic_queue_class_v2","traffic_queue_cameras_v4","traffic_queue_class_v3")
         profile=self.config.get('reward_profile',{})
