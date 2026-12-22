@@ -1,0 +1,21 @@
+{
+  "paths": {
+    "map": "Map/4_way_2.png",
+    "nodes": "Map/4_way.nodes",
+    "signals": "Map/4_way.nodes.signals",
+    "groups": "0,1,0,1",
+    "dataset_dir": ""
+  },
+  "signals": {
+    "meters_per_pixel": 0.08,
+    "tg_s": 8.0,
+    "yellow_s": 3.0,
+    "tr_s": 3.0,
+    "min_green_s": 0.0,
+    "max_red_s": 120.0,
+    "group_order": "free",
+    "camera_range_m": 20.0,
+    "short_limit_m": 5.0,
+    "moderate_limit_m": 10.0
+  }
+}

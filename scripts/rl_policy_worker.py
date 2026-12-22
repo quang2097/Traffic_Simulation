@@ -32,7 +32,7 @@ def merge_embedded_config(config, encoded):
     embedded = json.loads(encoded)
     if not isinstance(embedded, dict) or embedded.get("schema") != 1 or not canonical(embedded.get("algorithm")):
         raise ValueError("Invalid embedded traffic policy metadata")
-    for key in ("algorithm", "observation_schema", "group_count", "feature_names", "layout", "action_mode", "observation_input", "output", "camera_layout", "camera_count", "observation_size", "reward_profile", "simulation", "controller_mode", "input_preprocessing"):
+    for key in ("algorithm", "observation_schema", "group_count", "feature_names", "layout", "action_mode", "observation_input", "output", "camera_layout", "camera_count", "observation_size", "reward_profile", "simulation", "controller_mode", "input_preprocessing", "selection_policy"):
         if key in config and key in embedded and config[key] != embedded[key]:
             raise ValueError(f"Sidecar {key} conflicts with the embedded policy contract")
     recorded_order=embedded.get("controller",{}).get("group_order")
@@ -117,8 +117,10 @@ class Policy:
                                len(self.inputs["observation"].shape) == 2 and
                                len(outputs) == 1 and outputs[0].name == "q_values" and
                                len(outputs[0].shape) == 2 and outputs[0].shape[1] == 3)
-            if notebook_export:
+            if notebook_export and not self.grouped:
                 # ONNX exposes the inference contract, not the training method.
+                # Explicit camera metadata takes precedence: nine cameras and
+                # two groups also have the historical 28-input / 3-score shape.
                 family = self.algorithm if self.algorithm in ("DQN", "DuelingDQN") else "DQN"
                 self.use_notebook_contract(requested, family)
             elif (not self.grouped and list(self.inputs) == ["observation"] and len(self.inputs["observation"].shape) == 2
@@ -213,6 +215,8 @@ class Policy:
             raise ValueError("group_count must be an integer from 2 to 64")
         from camera_observations import validate_camera_layout,camera_feature_names
         self.camera_layout=validate_camera_layout(self.config.get('camera_layout'),self.groups) if self.camera_schema else []
+        from group_selection_rules import validate_selection_policy
+        self.selection_policy=validate_selection_policy(self.config.get('selection_policy'),self.schema,self.config.get('controller',{}).get('group_order','free'))
         self.observation_size=len(self.camera_layout)*(2 if self.camera_timing else 1)+(5 if self.green_history else 4)*self.groups if self.camera_schema else self.features*self.groups if self.grouped else 28 if self.training else 2
         if self.camera_schema and (self.config.get('camera_count')!=len(self.camera_layout) or self.config.get('observation_size')!=self.observation_size):
             raise ValueError("Camera count/input width differs from the recorded camera layout")
@@ -302,6 +306,9 @@ class Policy:
             from camera_observations import classified_action_mask
             mask = (np.asarray(mask, dtype=bool) & classified_action_mask(self.camera_groups_observation(densities),self.timing['min_green'],self.timing['group_order'],self.late_selection)).astype(int).tolist()
             if not any(mask):raise ValueError('Controller/model have no common legal action')
+        if self.selection_policy is not None:
+            from group_selection_rules import selection_mask
+            mask=selection_mask(densities,mask,self.camera_layout,self.groups,self.selection_policy).astype(int).tolist()
         if self.legacy_groups:
             groups = np.asarray(densities).reshape(self.groups, 14)
             eligible = np.concatenate(((groups[:, 0] > 0) & (groups[:, 4] == 0), [True]))

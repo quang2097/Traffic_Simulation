@@ -374,3 +374,12 @@ elapsed timers while retaining the signed inactive markers; their clamping is
 embedded in the ONNX/TorchScript model. Load the existing weights again after
 updating the policy worker; retraining or changing the metadata is unnecessary.
 Nonnegative-only preprocessing remains incompatible with late green selection.
+<<<<<<< HEAD
+=======
+
+Optional `selection_policy` metadata applies a narrower service mask while
+retaining Native safety eligibility. Separate no-repeat and oldest-first exports
+are described in [group-selection solutions](GROUP_SELECTION_SOLUTIONS.md).
+Their constraints are embedded in the model and checked against sidecar metadata;
+ordinary exports retain their original behavior.
+>>>>>>> origin/kma_only_branch

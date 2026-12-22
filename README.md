@@ -16,6 +16,10 @@ selects weights using measured traffic rollouts, and saves full learning state.
 It does not load older policies or convert older datasets. See the
 [new training guide](docs/NATIVE_TRAINING_12102026.md).
 
+For repeated green → red → same-green loops, separate [group-selection scripts](docs/GROUP_SELECTION_SOLUTIONS.md)
+provide no-repeat and oldest-first wrappers for existing weights, fresh training
+variants, and a shared model for larger group layouts.
+
 For developers and AI collaborators, start with the detailed
 [system implementation handoff](docs/AI_SYSTEM_HANDOFF.md), covering architecture,
 signal safety, dataset/model contracts, training, augmentation, persistence and tests.
